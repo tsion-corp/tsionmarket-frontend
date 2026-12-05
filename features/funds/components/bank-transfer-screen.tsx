@@ -6,6 +6,8 @@ import { usePrivy } from "@privy-io/react-auth";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { BankIcon, CheckIcon, CopyIcon } from "@/components/ui/icons";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { BankDepositKycFlow } from "@/features/funds/components/bank-deposit-kyc-flow";
+import { isReusableSession, loadKycSession } from "@/features/funds/lib/session";
 import {
   markRampOrderPaid,
   useCreateOnrampOrder,
@@ -102,6 +104,7 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
   const rate = rates?.onrampRate ?? null;
 
   const walletAddress = getWalletAddress(user, "ethereum");
+  const [kycRequired, setKycRequired] = useState(() => !isReusableSession(loadKycSession()));
 
   const [amountNgn, setAmountNgn] = useState("");
   // After the user says they have paid, we show a brief confirming state and
@@ -195,6 +198,20 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
     const id = setTimeout(() => setHandoff("enroute"), 15000);
     return () => clearTimeout(id);
   }, [handoff]);
+
+  if (kycRequired && walletAddress && !created && !reused) {
+    return (
+      <BankDepositKycFlow
+        walletAddress={walletAddress}
+        defaultEmail={user?.email?.address ?? ""}
+        onBack={onBack}
+        onVerified={(amount) => {
+          setAmountNgn(amount);
+          setKycRequired(false);
+        }}
+      />
+    );
+  }
 
   // Settlement can land while the handoff screens are up; done wins over them.
   // Amount entry.
