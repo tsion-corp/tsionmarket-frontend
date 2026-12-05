@@ -6,7 +6,8 @@ import { isCatalogAsset } from "@/lib/server/rwa-registry";
 // Price history for one RWA, for the detail sheet chart. The RWA backend only
 // serves yield history, and only for the three yield-bearing assets, so an
 // equity or a metal would otherwise have no chart at all.
-// It spends our Alchemy key, so signed-out callers only get catalogue assets.
+// It reaches metered market data, so signed-out callers only get catalogue
+// assets.
 
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;

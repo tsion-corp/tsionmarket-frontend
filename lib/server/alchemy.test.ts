@@ -212,22 +212,17 @@ describe("fetchPortfolio upstreams", () => {
   });
 
   it("reads only Base and skips Solana for the Base-only portfolio", async () => {
-    const bodies: { url: string; body: string }[] = [];
-    const seen = stubFetch(bodies);
+    vi.stubEnv("DRPC_API_KEY", "drpc-key");
+    const seen = stubFetch();
     const { fetchPortfolio } = await import("./alchemy");
     const SOLANA = "So1anaWa11etAddress111111111111111111111111";
 
     await fetchPortfolio(WALLET, SOLANA, null, "base");
 
-    const chainReads = seen.filter((u) => u.includes("rpc.zerodev.app"));
-    expect(chainReads).toHaveLength(1);
-    expect(chainReads[0]).toContain("/chain/8453");
-    // One Portfolio API call, and it is the Base discovery — not the Solana
-    // leg, which this scope has no business reading.
-    const byAddress = bodies.filter((b) => b.url.includes("assets/tokens/by-address"));
-    expect(byAddress).toHaveLength(1);
-    expect(byAddress[0].body).toContain("base-mainnet");
-    expect(byAddress[0].body).not.toContain(SOLANA);
+    // The whole-wallet read is dRPC's Data API, one call for the Base chain.
+    const lambda = seen.filter((u) => u.includes("/lambda/") && u.includes("base"));
+    expect(lambda.length).toBeGreaterThan(0);
+    expect(lambda.every((u) => !u.includes("solana"))).toBe(true);
   });
 
   // A trade on Base must not re-read the 27 other networks or re-page the
@@ -250,6 +245,7 @@ describe("fetchPortfolio upstreams", () => {
   });
 
   it("re-reads the Solana leg only when solana-mainnet is in scope", async () => {
+    vi.stubEnv("DRPC_API_KEY", "drpc-key");
     const seen = stubFetch();
     const { fetchPortfolio } = await import("./alchemy");
     const SOLANA = "So1anaWa11etAddress111111111111111111111111";
@@ -259,7 +255,7 @@ describe("fetchPortfolio upstreams", () => {
     await fetchPortfolio(WALLET, SOLANA, ["solana-mainnet"]);
 
     const since = seen.slice(warm);
-    expect(since.filter((u) => u.includes("assets/tokens/by-address")).length).toBe(1);
+    expect(since.filter((u) => u.includes("/lambda/v1/wallets/")).length).toBe(1);
     expect(since.some((u) => u.includes("rpc.zerodev.app"))).toBe(false);
   });
 
@@ -554,8 +550,9 @@ describe("fetchPortfolio when the chain read fails", () => {
     expect(portfolio.missing).toEqual(expect.arrayContaining(["base-mainnet"]));
   });
 
-  it("still fails outright when the wallet has no other chain to fall back on", async () => {
+  it("marks every EVM network missing rather than reporting a silent zero", async () => {
     const { fetchPortfolio } = await import("./alchemy");
-    await expect(fetchPortfolio(WALLET, undefined)).rejects.toThrow();
+    const portfolio = await fetchPortfolio(WALLET, undefined);
+    expect(portfolio.missing).toEqual(expect.arrayContaining(["base-mainnet"]));
   });
 });

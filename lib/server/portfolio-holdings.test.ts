@@ -349,7 +349,9 @@ describe("readEvmPortfolioTokens", () => {
       (c) => c.url.includes("rpc.zerodev.app") && c.methods[0] === "eth_call"
     );
     expect(metaCalls).toHaveLength(1);
-    const logoCalls = calls.filter((c) => c.methods.every((m) => m === "alchemy_getTokenMetadata"));
+    const logoCalls = calls.filter(
+      (c) => c.methods.length > 0 && c.methods.every((m) => m === "alchemy_getTokenMetadata")
+    );
     expect(logoCalls).toHaveLength(1);
     expect(logoCalls[0].methods).toHaveLength(2);
   });

@@ -11,6 +11,8 @@ import {
 } from "viem";
 import { readEvm, type RpcCall, type RpcEnvelope } from "@/lib/server/evm-read";
 import { alchemyFetch, hasAlchemyKey } from "@/lib/server/alchemy-keys";
+import { walletPriceFeed, evmHoldings, iconFor } from "@/lib/server/drpc-data";
+import { fetchContractPrices } from "@/lib/server/llama-prices";
 import type { AlchemyToken } from "@/lib/server/alchemy";
 
 /**
@@ -398,12 +400,13 @@ async function contractMetadata(
   return out;
 }
 
-// A logo is cosmetic: Alchemy's token metadata has one for most listed
-// tokens, at 10 CU once per token per day process-wide. One batch per
-// network for the tokens without a cached answer, on a short timeout; a
-// failure costs nothing but the icon, and is retried after ten minutes, so a
-// slow moment never blanks logos for a day. The icon component has built-in
-// icons and a badge fallback.
+// A logo is cosmetic. The dRPC Data API carries an icon per token when the
+// operator names a treasury wallet (lib/server/drpc-data), and Alchemy's token
+// metadata has one for most listed tokens (10 CU, once per token per day,
+// process-wide). One batch per network for the tokens without a cached
+// answer, on a short timeout; a failure costs nothing but the icon, and is
+// retried after ten minutes, so a slow moment never blanks logos for a day.
+// The icon component has built-in icons and a badge fallback.
 const logoCache = new Map<string, { expires: number; logo: string | null }>();
 
 async function logos(network: string, addresses: string[]): Promise<Map<string, string | null>> {
@@ -414,6 +417,20 @@ async function logos(network: string, addresses: string[]): Promise<Map<string, 
     const hit = logoCache.get(`${network}:${address}`);
     if (hit && hit.expires > now) out.set(address, hit.logo);
     else missing.push(address);
+  }
+  if (missing.length === 0) return out;
+  // The Data API's icons first: one wallet read per network, already paid for
+  // by the price lookup above, so a token it knows costs no extra call.
+  const wallet = process.env.DRPC_LAMBDA_PRICE_WALLET?.trim();
+  if (wallet) {
+    const holdings = await evmHoldings(wallet, [network]).catch(() => null);
+    for (const address of [...missing]) {
+      const icon = holdings ? iconFor(holdings.holdings, network, address) : null;
+      if (!icon) continue;
+      logoCache.set(`${network}:${address}`, { expires: Date.now() + LOGO_TTL_MS, logo: icon });
+      out.set(address, icon);
+      missing.splice(missing.indexOf(address), 1);
+    }
   }
   if (missing.length === 0 || !hasAlchemyKey()) return out;
   try {
@@ -481,8 +498,11 @@ const metaCache = new Map<string, { expires: number; meta: TokenMeta }>();
 
 const priceCache = new Map<string, { expires: number; value: number | null }>();
 
-// USD prices for held tokens through Alchemy's by-address endpoint, in
-// chunks of 25, cached per token so every user holding USDC shares one call.
+// USD prices for held tokens: the dRPC Data API's prices when the operator
+// names a treasury wallet to read them from (lib/server/drpc-data), then
+// DefiLlama's free by-contract feed (lib/server/llama-prices), then Alchemy's
+// metered by-address endpoint in chunks of 25. Cached per token so every user
+// holding USDC shares one call.
 export async function tokenPrices(
   items: { network: string; address: string }[]
 ): Promise<Map<string, number>> {
@@ -498,7 +518,37 @@ export async function tokenPrices(
       missing.push(item);
     }
   }
-  if (missing.length === 0 || !hasAlchemyKey()) return out;
+  if (missing.length === 0) return out;
+
+  // One wallet read per network answers every contract on it, so it is the
+  // cheapest source by far; DefiLlama covers what the treasury wallet does not
+  // hold. Whatever neither prices falls through to Alchemy.
+  const byNetwork = new Map<string, string[]>();
+  for (const item of missing) {
+    const list = byNetwork.get(item.network) ?? [];
+    list.push(item.address.toLowerCase());
+    byNetwork.set(item.network, list);
+  }
+  const stillMissing: { network: string; address: string }[] = [];
+  for (const [network, addresses] of byNetwork) {
+    const [feed, llama] = await Promise.all([
+      walletPriceFeed(network).catch(() => null),
+      fetchContractPrices(network, addresses).catch(() => new Map<string, number>()),
+    ]);
+    for (const address of addresses) {
+      const price = feed?.get(address) ?? llama.get(address);
+      if (price === undefined) {
+        stillMissing.push({ network, address });
+        continue;
+      }
+      const key = `${network}:${address}`;
+      priceCache.set(key, { expires: Date.now() + PRICE_TTL_MS, value: price });
+      out.set(key, price);
+    }
+  }
+  if (stillMissing.length === 0 || !hasAlchemyKey()) return out;
+  missing.length = 0;
+  missing.push(...stillMissing);
 
   for (let i = 0; i < missing.length; i += PRICES_PER_REQUEST) {
     const batch = missing.slice(i, i + PRICES_PER_REQUEST);

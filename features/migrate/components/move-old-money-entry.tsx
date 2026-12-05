@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { WalletIcon } from "@/components/ui/icons";
 import { openMigration } from "@/features/migrate/lib/migration-card-store";
 import { useMigrationStatus } from "@/features/migrate/hooks/use-migration-status";
@@ -11,9 +12,12 @@ import { useLocalPrivyHistory } from "@/features/migrate/lib/visibility";
 // The row on its own, with what the tap does left to the caller.
 export function MoveOldMoneyButton({
   onClick,
+  href,
   className,
 }: {
-  onClick: () => void;
+  onClick?: () => void;
+  /** When set, the row navigates (the new wallet-upgrade flow) instead of opening the old sheet. */
+  href?: string;
   className: string;
 }) {
   const t = useTranslations("migrate");
@@ -58,8 +62,8 @@ export function MoveOldMoneyButton({
   const knownAbsent = legacy.certain && !legacy.has;
   if (!linked && (knownAbsent || (!localHistory && !legacy.has))) return null;
 
-  return (
-    <button onClick={onClick} className={`${className} text-white`}>
+  const content = (
+    <>
       <WalletIcon size={20} />
       <span className="min-w-0 flex-1 truncate">{t("entry")}</span>
       {left > 0 ? (
@@ -67,6 +71,19 @@ export function MoveOldMoneyButton({
           {t("entryBadge")}
         </span>
       ) : null}
+    </>
+  );
+
+  if (href) {
+    return (
+      <Link href={href} className={`${className} text-white`}>
+        {content}
+      </Link>
+    );
+  }
+  return (
+    <button onClick={onClick} className={`${className} text-white`}>
+      {content}
     </button>
   );
 }

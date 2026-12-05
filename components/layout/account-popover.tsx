@@ -13,6 +13,7 @@ import Link from "next/link";
 // which mounts the whole Privy SDK. The row itself is light; the sheet is not,
 // so only the sheet is deferred — and this popover is mounted on every route.
 import { MoveOldMoneyButton } from "@/features/migrate/components/move-old-money-entry";
+import { readUpgradeEnv, walletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
 import { HelpIcon, SignOutIcon } from "@/components/ui/icons";
 import { openSupportChat } from "@/lib/support-chat/open";
 import { toast } from "@/lib/toast";
@@ -74,6 +75,9 @@ export function AccountPopover({ open, onClose, triggerRef }: AccountPopoverProp
   const { canUsePasskey } = useSocialAuth();
   const { addPasskey } = useSocialWallet();
   const reduce = useReducedMotion();
+  // With the wallet upgrade live, the door belongs to the new flow: it moves
+  // money out of the legacy Decane wallet, not the retired Privy one.
+  const upgradeEnabled = walletUpgradeConfig(readUpgradeEnv()).enabled;
 
   // Pages are open without a session, so signing out stays on the page.
   const logout = () => sessionLogout();
@@ -188,7 +192,8 @@ export function AccountPopover({ open, onClose, triggerRef }: AccountPopoverProp
                   the same place. Only the row lives here — the sheet is a
                   sibling below, for the reason given there. */}
               <MoveOldMoneyButton
-                onClick={() => openMigration("account_modal")}
+                href={upgradeEnabled ? "/legacy-wallet" : undefined}
+                onClick={upgradeEnabled ? undefined : () => openMigration("account_modal")}
                 className={itemClass}
               />
 
