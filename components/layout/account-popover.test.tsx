@@ -46,9 +46,8 @@ vi.mock("decane-connect-kit", () => ({
 // re-exports UpdateBalanceButton, which mounts the whole Privy SDK, and this
 // popover renders on every signed-in route.
 vi.mock("@/features/migrate/components/move-old-money-entry", () => ({
-  MoveOldMoneyButton: ({ onClick }: { onClick: () => void }) => (
-    <button onClick={onClick}>open-migration</button>
-  ),
+  MoveOldMoneyButton: ({ onClick, href }: { onClick?: () => void; href?: string }) =>
+    href ? <a href={href}>open-migration</a> : <button onClick={onClick}>open-migration</button>,
 }));
 vi.mock("@/components/layout/modals/wallet-addresses", () => ({
   WalletAddresses: () => <div data-testid="wallet-addresses" />,
@@ -142,10 +141,26 @@ function Request() {
 afterEach(() => resetMigrationRequest());
 
 describe("the migration row", () => {
-  // The popover mounts no card of its own. The one card lives on the session
-  // and portals to document.body, so the popover closing behind a tap in it —
-  // every click there reads as "outside the popover" — takes nothing down.
-  it("asks the one card to open, from the account menu", () => {
+  // With the wallet upgrade live, the account menu must open the NEW flow
+  // (legacy Decane wallet → crypto-wallet), not the retired Privy sheet.
+  it("links to the new legacy-wallet flow when the wallet upgrade is live", () => {
+    vi.stubEnv("NEXT_PUBLIC_WALLET_UPGRADE_ENABLED", "true");
+    vi.stubEnv("NEXT_PUBLIC_WALLET_UPGRADE_AUTH", "decane");
+    const triggerRef = { current: null };
+    render(
+      <>
+        <AccountPopover open={true} onClose={() => {}} triggerRef={triggerRef} />
+        <Request />
+      </>
+    );
+    const row = screen.getByText("open-migration");
+    expect(row.closest("a")).toHaveAttribute("href", "/legacy-wallet");
+    expect(screen.getByTestId("request")).not.toHaveTextContent("account_modal");
+    vi.unstubAllEnvs();
+  });
+
+  it("still opens the old sheet when the wallet upgrade is switched off", () => {
+    vi.stubEnv("NEXT_PUBLIC_WALLET_UPGRADE_ENABLED", "false");
     const triggerRef = { current: null };
     render(
       <>
@@ -155,5 +170,6 @@ describe("the migration row", () => {
     );
     fireEvent.click(screen.getByText("open-migration"));
     expect(screen.getByTestId("request")).toHaveTextContent("account_modal");
+    vi.unstubAllEnvs();
   });
 });

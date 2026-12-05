@@ -16,6 +16,13 @@ import { HOT_NETWORKS, readEvmPortfolioTokens } from "@/lib/server/portfolio-hol
 import { freshFor, type FreshScope } from "@/lib/portfolio/fresh-scope";
 import { fetchSolanaMintPrices } from "@/lib/server/solana-prices";
 import { fetchNativePrices } from "@/lib/server/native-prices";
+import { fetchSymbolPrices } from "@/lib/server/llama-prices";
+import {
+  evmHoldings,
+  lambdaChain,
+  solanaHoldings,
+  type LambdaHolding,
+} from "@/lib/server/drpc-data";
 
 // Alchemy Portfolio API. One call returns native + ERC-20 + SPL balances with
 // USD prices across every requested network. Key stays server-side.
@@ -118,15 +125,28 @@ async function discoverHeldBaseTokens(
   rwa: RwaRegistry,
   buyable: BuyableRegistry
 ): Promise<Map<string, MemeTokenInfo>> {
-  const read = await fetchTokensByAddressPaged([
-    { address: wallet, networks: [DISCOVERY_NETWORK] },
-  ]);
-  const unknown = read.tokens.filter((t) => {
-    if (t.network !== DISCOVERY_NETWORK || !t.tokenAddress) return false;
-    const address = t.tokenAddress.toLowerCase();
-    if (isAllowedHolding(t.network, address, false, rwa, buyable)) return false;
-    const decimals = t.tokenMetadata?.decimals ?? 18;
-    return toNumber(toRawUnits(t.tokenBalance), decimals) >= LEGACY_MIN_BALANCE;
+  // dRPC's Data API is the indexed "what does this wallet hold" read; the
+  // Alchemy Portfolio read is only reached on a deployment that still uses it
+  // (no dRPC key, or PORTFOLIO_TOKEN_SOURCE=alchemy).
+  const lambda = await evmHoldings(wallet, [DISCOVERY_NETWORK]).catch(() => null);
+  const rows = lambda
+    ? lambda.holdings
+        .filter((h) => h.network === DISCOVERY_NETWORK && h.contractAddress !== null)
+        .map((h) => ({
+          address: h.contractAddress!,
+          raw: h.amountRaw,
+          decimals: h.decimals,
+        }))
+    : (await fetchTokensByAddressPaged([{ address: wallet, networks: [DISCOVERY_NETWORK] }])).tokens
+        .filter((t) => t.network === DISCOVERY_NETWORK && t.tokenAddress)
+        .map((t) => ({
+          address: t.tokenAddress!.toLowerCase(),
+          raw: t.tokenBalance,
+          decimals: t.tokenMetadata?.decimals ?? 18,
+        }));
+  const unknown = rows.filter((t) => {
+    if (isAllowedHolding(DISCOVERY_NETWORK, t.address, false, rwa, buyable)) return false;
+    return toNumber(toRawUnits(t.raw), t.decimals) >= LEGACY_MIN_BALANCE;
   });
   // Largest balance first, so a capped pass spends its lookups on the
   // holdings most likely to matter rather than on whatever Alchemy listed
@@ -134,8 +154,8 @@ async function discoverHeldBaseTokens(
   // what the catalogue is for), so value would sort them all at zero.
   const byBalance = unknown
     .map((t) => ({
-      address: t.tokenAddress!.toLowerCase(),
-      balance: toNumber(toRawUnits(t.tokenBalance), t.tokenMetadata?.decimals ?? 18),
+      address: t.address,
+      balance: toNumber(toRawUnits(t.raw), t.decimals),
     }))
     .sort((a, b) => b.balance - a.balance);
   return confirmBaseTokens(
@@ -581,18 +601,122 @@ export function isRateLimitError(error: unknown): boolean {
 // half the time. Prices are keyed by the symbol set and shared by every user,
 // so this is close to free; balances are per wallet, and a background read of
 // a balance up to 75s old is the same staleness the 60s poll already implies.
-const PRICES_CACHE_TTL_MS = 75_000;
 // Transaction flows bypass this cache explicitly (`fresh=1`) when they need to
 // observe their own writes, so lengthening it cannot make a trade look like it
 // did nothing. It also makes the snapshot activity borrows actually warm: that
 // read shares this key, and at 15s it missed on nearly every sweep.
 const PORTFOLIO_CACHE_TTL_MS = 75_000;
 const INCOMPLETE_CACHE_TTL_MS = 5_000;
-// How long past expiry a snapshot may still stand in when the upstream call
-// fails. Slightly stale balances beat an error flash — but a snapshot old
-// enough to be from a different world must not.
-function cachedPrices<T>(cacheKey: string, load: () => Promise<T>): Promise<T> {
-  return cached(cacheKey, load, PRICES_CACHE_TTL_MS);
+// How long a price is trusted. Matches the response-cache window the DefiLlama
+// feed itself uses (lib/server/llama-prices), so a poll never outlives it.
+
+// Which indexed provider a portfolio is read from. dRPC's Data API is the
+// default (lib/server/drpc-data.ts); "alchemy" keeps the older Portfolio API
+// read for a deployment that still has Alchemy capacity and for the fallback
+// below when dRPC cannot answer at all.
+export type TokenSource = "lambda" | "alchemy";
+
+function tokenSource(): TokenSource {
+  return process.env.PORTFOLIO_TOKEN_SOURCE?.trim().toLowerCase() === "alchemy"
+    ? "alchemy"
+    : "lambda";
+}
+
+// The dRPC Data API rows, in the shape the Alchemy read produced so the one
+// normaliser below handles both. Balances become raw decimal strings and the
+// price a single usd entry, which is exactly what the Alchemy rows carry.
+function lambdaTokens(holdings: readonly LambdaHolding[]): AlchemyToken[] {
+  return holdings.map((h) => ({
+    network: h.network,
+    tokenAddress: h.contractAddress,
+    tokenBalance: h.amountRaw,
+    tokenMetadata: {
+      decimals: h.decimals,
+      ...(h.symbol ? { symbol: h.symbol } : {}),
+      ...(h.name ? { name: h.name } : {}),
+      ...(h.iconUrl ? { logo: h.iconUrl } : {}),
+    },
+    tokenPrices: h.priceUsd > 0 ? [{ currency: "usd", value: String(h.priceUsd) }] : [],
+  }));
+}
+
+// Read a wallet through dRPC's Data API. One chain failing yields the other
+// chains plus that chain's name in `missing`, exactly as a partial Alchemy
+// answer did; a total dRPC failure returns null so the caller can fall back.
+async function readLambdaPortfolio(
+  evm: string | undefined,
+  solana: string | undefined,
+  evmNetworks: readonly string[],
+  includeSolana: boolean
+): Promise<{ tokens: AlchemyToken[]; missing: string[] } | null> {
+  const [evmRead, solanaRead] = await Promise.allSettled([
+    evm ? evmHoldings(evm, evmNetworks) : Promise.resolve(null),
+    includeSolana && solana ? solanaHoldings(solana) : Promise.resolve(null),
+  ]);
+  const tokens: AlchemyToken[] = [];
+  const missing: string[] = [];
+  let answered = 0;
+  if (evmRead.status === "fulfilled" && evmRead.value) {
+    answered += 1;
+    missing.push(...evmRead.value.missing);
+    tokens.push(...lambdaTokens(evmRead.value.holdings));
+  } else if (evmRead.status === "rejected") {
+    console.error("fetchPortfolio: dRPC Data API EVM read failed", evmRead.reason);
+    missing.push(...(evm ? evmNetworks.filter((n) => lambdaChain(n) !== null) : []));
+  }
+  if (solanaRead.status === "fulfilled" && solanaRead.value) {
+    answered += 1;
+    tokens.push(...lambdaTokens(solanaRead.value));
+  } else if (solanaRead.status === "rejected") {
+    console.error("fetchPortfolio: dRPC Data API Solana read failed", solanaRead.reason);
+    missing.push(SOLANA_NETWORK);
+  }
+  return answered === 0 ? null : { tokens, missing };
+}
+
+// The Alchemy Portfolio API read, kept as the fallback for a deployment that
+// still has Alchemy capacity (PORTFOLIO_TOKEN_SOURCE=alchemy).
+async function readAlchemyTokens(
+  evm: string | undefined,
+  solana: string | undefined,
+  evmNetworks: readonly string[],
+  includeSolana: boolean,
+  fresh: FreshScope | null
+): Promise<AlchemyToken[]> {
+  const requests: Promise<AlchemyToken[]>[] = [];
+  const missing: string[] = [];
+  if (evm) {
+    requests.push(
+      fetchTokensByAddressPaged([{ address: evm, networks: [...evmNetworks] }]).then((read) => {
+        if (read.truncated) missing.push(...evmNetworks);
+        return read.tokens;
+      })
+    );
+  }
+  if (includeSolana && solana) {
+    requests.push(
+      cached(
+        `portfolio:solana:${solana}`,
+        () => fetchTokensByAddress([{ address: solana, networks: [SOLANA_NETWORK] }]),
+        PORTFOLIO_CACHE_TTL_MS,
+        freshFor(fresh, SOLANA_NETWORK)
+      )
+    );
+  }
+  const batchResults = await Promise.allSettled(requests);
+  const failed = batchResults.filter((r) => r.status === "rejected");
+  if (failed.length > 0 && failed.length === batchResults.length) {
+    throw (failed[0] as PromiseRejectedResult).reason;
+  }
+  if (failed.length > 0) {
+    console.error(
+      `fetchPortfolio: ${failed.length}/${batchResults.length} Alchemy batches failed`,
+      failed.map((r) => (r as PromiseRejectedResult).reason)
+    );
+  }
+  return batchResults
+    .filter((r): r is PromiseFulfilledResult<AlchemyToken[]> => r.status === "fulfilled")
+    .flatMap((r) => r.value);
 }
 
 // Alchemy's by-symbol price endpoint refuses more than 25 symbols in one
@@ -601,37 +725,17 @@ function cachedPrices<T>(cacheKey: string, load: () => Promise<T>): Promise<T> {
 // list now runs well past 25, so the split has to happen here.
 export const PRICE_SYMBOLS_PER_REQUEST = 25;
 
+/**
+ * USD per trading symbol, from DefiLlama's free feed (lib/server/llama-prices).
+ *
+ * This used to be Alchemy's Prices API, which is metered per compute unit and
+ * answered 429 to every user once the app's monthly capacity was spent. Symbols
+ * DefiLlama does not know are left out, which the caller reads as unpriced.
+ */
 export async function fetchPrices(symbols: string[]): Promise<SymbolPrice[]> {
   if (symbols.length === 0) return [];
-  const unique = [...new Set(symbols)].sort();
-  const cacheKey = `prices:${unique.join(",")}`;
-  return cachedPrices(cacheKey, async () => {
-    const pages = await Promise.all(
-      chunk(unique, PRICE_SYMBOLS_PER_REQUEST).map(async (page) => {
-        const params = new URLSearchParams();
-        for (const s of page) params.append("symbols", s);
-        const res = await alchemyFetch(
-          (key) =>
-            `https://api.g.alchemy.com/prices/v1/${key}/tokens/by-symbol?${params.toString()}`
-        );
-        return res.json();
-      })
-    );
-    const out: SymbolPrice[] = [];
-    for (const data of pages) {
-      for (const item of data?.data ?? []) {
-        const usd = item?.prices?.find((p: { currency: string }) => p.currency === "usd");
-        out.push({ symbol: item.symbol, priceUsd: usd ? parseFloat(usd.value) : 0 });
-      }
-    }
-    return out;
-  });
-}
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
+  const prices = await fetchSymbolPrices(symbols);
+  return [...prices.entries()].map(([symbol, priceUsd]) => ({ symbol, priceUsd }));
 }
 
 // The API paginates: a wallet queried across many networks at once easily
@@ -729,73 +833,76 @@ export async function fetchPortfolio(
         admit(await heldBeyondAllowlist(evm, rwa, registries.buyable), registries);
       }
 
-      const requests: Promise<AlchemyToken[]>[] = [];
+      // Token balances come from an indexed provider, because only an index
+      // answers "what does this wallet hold" — the chain itself can only
+      // answer for contracts we already name. dRPC's Data API is the default
+      // (lib/server/drpc-data.ts); the allowlist-scoped EVM path still reads
+      // through the on-chain pool (lib/server/portfolio-holdings), and the
+      // Alchemy Portfolio API remains the fallback when dRPC cannot answer.
+      const source = tokenSource();
+      let tokensFromBatches: AlchemyToken[] = [];
       let missing: string[] = [];
-      if (evm && scope === "legacy") {
-        // The whole wallet, so a token outside the allowlist's contract list
-        // is still seen. `fresh` is always set by the migration callers, so
-        // this is not cached separately from the portfolio entry itself.
-        requests.push(
-          fetchTokensByAddressPaged([{ address: evm, networks: [...evmNetworks] }]).then((read) => {
-            if (read.truncated) missing = [...missing, ...evmNetworks];
-            return read.tokens;
-          })
+      if (source === "lambda" && (scope !== "all" || !evm)) {
+        // Whole-wallet scopes ("base", "legacy") and the Solana-only read:
+        // the indexed provider is the read, and the allowlist below decides
+        // what is shown.
+        const read = await readLambdaPortfolio(
+          evm,
+          solana,
+          evmNetworks,
+          includeSolana ? true : false
         );
-      } else if (evm) {
-        requests.push(
+        if (read) {
+          tokensFromBatches = read.tokens;
+          missing = [...new Set([...missing, ...read.missing])];
+        } else if (!evm && !includeSolana) {
+          tokensFromBatches = [];
+        } else {
+          console.error("fetchPortfolio: dRPC Data API unavailable; using the Alchemy read");
+          tokensFromBatches = await readAlchemyTokens(
+            evm,
+            solana,
+            evmNetworks,
+            includeSolana,
+            fresh
+          );
+        }
+      } else if (source === "lambda" && evm) {
+        // The "all" scope keeps the on-chain read for EVM — it asks only the
+        // allowlisted contracts, so no spam token is ever priced or shown —
+        // and takes Solana from the indexed provider.
+        const [evmSweep, solanaRead] = await Promise.allSettled([
           readEvmPortfolioTokens(
             evm,
             evmNetworks,
             (network) => allowedContracts(network, rwa, registries.buyable),
             fresh
-          ).then(
-            (sweep) => {
-              missing = sweep.missing;
-              return sweep.tokens;
-            },
-            (error: unknown) => {
-              // The whole EVM leg failed. Solana may still answer, and a
-              // snapshot with no EVM balances and nothing marked missing reads
-              // as a complete zero: it is cached for 75s here, kept forever by
-              // the browser, and the user watches their money disappear. Name
-              // every EVM network instead, which shortens both lifetimes.
-              missing = [...evmNetworks];
-              throw error;
-            }
-          )
-        );
+          ),
+          includeSolana && solana
+            ? cached(
+                `portfolio:solana:${solana}`,
+                async () => lambdaTokens((await solanaHoldings(solana)) ?? []),
+                PORTFOLIO_CACHE_TTL_MS,
+                freshFor(fresh, SOLANA_NETWORK)
+              )
+            : Promise.resolve([] as AlchemyToken[]),
+        ]);
+        if (evmSweep.status === "fulfilled") {
+          missing = evmSweep.value.missing;
+          tokensFromBatches.push(...evmSweep.value.tokens);
+        } else {
+          // Never a silent zero for a chain the wallet lives on.
+          missing = [...evmNetworks];
+        }
+        if (solanaRead.status === "fulfilled") {
+          tokensFromBatches.push(...solanaRead.value);
+        } else {
+          console.error("fetchPortfolio: Solana read failed", solanaRead.reason);
+          missing.push(SOLANA_NETWORK);
+        }
+      } else {
+        tokensFromBatches = await readAlchemyTokens(evm, solana, evmNetworks, includeSolana, fresh);
       }
-      if (includeSolana && solana) {
-        // The Portfolio API pages through every spam token the wallet has
-        // ever received; a Base trade must not pay for that again.
-        requests.push(
-          cached(
-            `portfolio:solana:${solana}`,
-            () => fetchTokensByAddress([{ address: solana, networks: [SOLANA_NETWORK] }]),
-            PORTFOLIO_CACHE_TTL_MS,
-            freshFor(fresh, SOLANA_NETWORK)
-          )
-        );
-      }
-
-      const batchResults = await Promise.allSettled(requests);
-      // One source failing should not blank holdings from the other — log it
-      // and keep going with what came back. Only every source failing
-      // propagates, so cached()'s stale-serve fallback still applies to a
-      // total outage.
-      const failed = batchResults.filter((r) => r.status === "rejected");
-      if (failed.length > 0 && failed.length === batchResults.length) {
-        throw (failed[0] as PromiseRejectedResult).reason;
-      }
-      if (failed.length > 0) {
-        console.error(
-          `fetchPortfolio: ${failed.length}/${batchResults.length} network batches failed`,
-          failed.map((r) => (r as PromiseRejectedResult).reason)
-        );
-      }
-      const tokensFromBatches = batchResults
-        .filter((r): r is PromiseFulfilledResult<AlchemyToken[]> => r.status === "fulfilled")
-        .flatMap((r) => r.value);
       if (scope === "legacy") {
         // Held Base tokens the paged catalogue never reached: ask about each by
         // address, and treat the ones the platform can sell exactly like a

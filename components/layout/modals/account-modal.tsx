@@ -12,6 +12,7 @@ import { LanguageSelect } from "@/components/ui/language-select";
 // which mounts the whole Privy SDK. The row is light; the sheet it opens is
 // deferred below.
 import { MoveOldMoneyButton } from "@/features/migrate/components/move-old-money-entry";
+import { readUpgradeEnv, walletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
 import { HelpIcon, LockIcon, PasskeyIcon, SignOutIcon } from "@/components/ui/icons";
 import { useAuthSession } from "@/hooks/use-auth-session";
 import { useDisplayName } from "@/hooks/use-display-name";
@@ -49,6 +50,9 @@ export function AccountModal({ onClose }: AccountModalProps) {
   const displayName = useDisplayName();
   const passkey = useDevicePasskey();
   const unlockPassword = useUnlockPassword();
+  // With the wallet upgrade live, the door belongs to the new flow: it moves
+  // money out of the legacy Decane wallet, not the retired Privy one.
+  const upgrade = walletUpgradeConfig(readUpgradeEnv());
 
   // Pages are open without a session, so signing out stays on the page.
   const signOut = async () => {
@@ -89,7 +93,11 @@ export function AccountModal({ onClose }: AccountModalProps) {
           </span>
           {t("inviteFriends")}
         </Link>
-        <MoveOldMoneyButton onClick={() => openMigration("account_modal")} className={item} />
+        <MoveOldMoneyButton
+          href={upgrade.enabled ? "/legacy-wallet" : undefined}
+          onClick={upgrade.enabled ? undefined : () => openMigration("account_modal")}
+          className={item}
+        />
         {/* Only for a device that fell back to a PIN and could hold a passkey
             now. Hidden otherwise, so it is an answer to a problem the user has
             rather than a setting to wonder about. */}

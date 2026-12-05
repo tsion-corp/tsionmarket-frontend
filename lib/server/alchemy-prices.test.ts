@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchPrices, PRICE_SYMBOLS_PER_REQUEST } from "@/lib/server/alchemy";
+import { fetchPrices } from "@/lib/server/alchemy";
 
-// Alchemy answers with the symbols it was asked for, priced at 1 each.
-function alchemyReply(url: string) {
-  const symbols = new URL(url).searchParams.getAll("symbols");
+// DefiLlama answers with a price for each CoinGecko id it was asked for.
+function llamaReply(url: string) {
+  const ids = decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "").split(",");
   return new Response(
     JSON.stringify({
-      data: symbols.map((symbol) => ({ symbol, prices: [{ currency: "usd", value: "1" }] })),
+      coins: Object.fromEntries(
+        ids.filter(Boolean).map((id) => [id, { price: 1, confidence: 0.99 }])
+      ),
     }),
     { status: 200, headers: { "content-type": "application/json" } }
   );
@@ -16,13 +18,12 @@ describe("fetchPrices", () => {
   const calls: string[] = [];
   beforeEach(() => {
     calls.length = 0;
-    vi.stubEnv("ALCHEMY_API_KEY", "test-key");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         calls.push(url);
-        return alchemyReply(url);
+        return llamaReply(url);
       })
     );
   });
@@ -31,22 +32,22 @@ describe("fetchPrices", () => {
     vi.unstubAllEnvs();
   });
 
-  it("splits a long symbol list into requests of at most 25 and merges the pages", async () => {
-    // Unique symbols so the module cache cannot serve another test's answer.
-    const symbols = Array.from({ length: 30 }, (_, i) => `PT${i}`);
-    const prices = await fetchPrices(symbols);
-    expect(calls).toHaveLength(2);
-    for (const url of calls) {
-      expect(new URL(url).searchParams.getAll("symbols").length).toBeLessThanOrEqual(
-        PRICE_SYMBOLS_PER_REQUEST
-      );
-    }
-    expect(prices).toHaveLength(30);
-    expect(prices.find((p) => p.symbol === "PT29")?.priceUsd).toBe(1);
+  it("prices known symbols from the DefiLlama feed in one request", async () => {
+    const prices = await fetchPrices(["ETH", "SOL", "USDC"]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("coins.llama.fi");
+    expect(decodeURIComponent(calls[0])).toContain("coingecko:ethereum");
+    expect(prices).toEqual(
+      expect.arrayContaining([
+        { symbol: "ETH", priceUsd: 1 },
+        { symbol: "SOL", priceUsd: 1 },
+        { symbol: "USDC", priceUsd: 1 },
+      ])
+    );
   });
 
-  it("asks once for a short list", async () => {
-    await fetchPrices(["PA", "PB"]);
-    expect(calls).toHaveLength(1);
+  it("leaves out a symbol the feed cannot price rather than reporting zero", async () => {
+    const prices = await fetchPrices(["ETH", "NOTACOIN"]);
+    expect(prices.map((p) => p.symbol)).toEqual(["ETH"]);
   });
 });

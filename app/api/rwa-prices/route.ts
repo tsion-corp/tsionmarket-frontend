@@ -4,8 +4,8 @@ import { fetchRwaMarket, type PriceRequestItem } from "@/lib/server/rwa-prices";
 import { isCatalogAsset } from "@/lib/server/rwa-registry";
 
 // Batched market lookup (price, 24h change, liquidity, market cap) for catalog
-// assets the RWA backend serves thin. It spends our Alchemy key, so signed-out
-// callers only get catalogue assets.
+// assets the RWA backend serves thin. It reaches metered market data, so
+// signed-out callers only get catalogue assets.
 const MAX_ITEMS = 120;
 
 export async function POST(req: NextRequest) {
