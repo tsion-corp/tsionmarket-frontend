@@ -83,8 +83,14 @@ export function BankDepositKycFlow({
   const effectiveFields = fields.length > 0 ? fields : fallbackKycFields();
   const accountFields = effectiveFields.filter((field) => !isIdentityField(field));
   const identityFields = effectiveFields.filter((field) => isIdentityField(field));
+  const formValues = {
+    ...values,
+    ...Object.fromEntries(
+      effectiveFields.filter((field) => field.kind === "email").map((field) => [field.key, email])
+    ),
+  };
   const amountOk = Number(values.amountNgn) >= 2000;
-  const formReady = isFormSubmittable(effectiveFields, values as Record<string, string>);
+  const formReady = isFormSubmittable(effectiveFields, formValues);
   const identityReady = identityFields.every(
     (field) => validateKycValue(field, values[fieldKey(field)] ?? "") == null
   );
@@ -133,7 +139,7 @@ export function BankDepositKycFlow({
       const result = await submit.mutateAsync({
         token: verified.token,
         countryCode: KYC_COUNTRY_CODE,
-        documents: buildKycDocuments(effectiveFields, values as Record<string, string>),
+        documents: buildKycDocuments(effectiveFields, formValues),
       });
       setSubmitted(true);
       if (result.state === "approved") {
@@ -218,7 +224,10 @@ export function BankDepositKycFlow({
                 field={field}
                 value={values[fieldKey(field)] ?? ""}
                 error={null}
-                onChange={(value) => update({ [fieldKey(field)]: value })}
+                onChange={(value) => {
+                  if (field.kind === "email") setEmail(value);
+                  update({ [fieldKey(field)]: value });
+                }}
               />
             ))}
           </div>
