@@ -12,6 +12,19 @@
     "activity": "Arkivity",
     "tokenMoves": "Stay Ahead of Token Moves"
   },
+  "mobileNav": {
+    "overview": "Visão geral",
+    "portfolio": "Portfólio",
+    "trade": "Negociar",
+    "arkade": "Arkade",
+    "menu": "Menu",
+    "tradeTitle": "Escolha um mercado",
+    "tradeBody": "Selecione onde deseja negociar.",
+    "spot": "Spot",
+    "leverage": "Negociação com alavancagem",
+    "realAssets": "Ativos reais",
+    "memecoins": "Memecoins"
+  },
   "explore": {
     "predictionTitle": "Mercados de previsão",
     "predictionBody": "Negocie política, esportes e eventos mundiais.",

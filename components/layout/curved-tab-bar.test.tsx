@@ -48,9 +48,8 @@ vi.mock("@/lib/market-square", () => ({
 
 const { CurvedTabBar } = await import("./curved-tab-bar");
 
-// Stands in for buildNav's output: the dock reads the active section's localized
-// name off these. The bar's own icon labels (Home, Market, Square, Arkade,
-// Activity) are its own, and are what the tests click by.
+// Stands in for buildNav's output. The mobile dock owns its primary actions,
+// while the shell still supplies the full desktop/sidebar navigation separately.
 const NAV: NavItem[] = [
   { id: "portfolio", label: "Portfolio", icon: () => null },
   { id: "spot", label: "Spot", icon: () => null },
@@ -61,7 +60,12 @@ const NAV: NavItem[] = [
 
 function renderBar(onNavigate = vi.fn(), activeSection: SectionId = "portfolio") {
   const { container } = render(
-    <CurvedTabBar items={NAV} activeSection={activeSection} onNavigate={onNavigate} />
+    <CurvedTabBar
+      items={NAV}
+      activeSection={activeSection}
+      onNavigate={onNavigate}
+      onOpenMenu={vi.fn()}
+    />
   );
   return { onNavigate, container };
 }
@@ -76,61 +80,74 @@ describe("CurvedTabBar", () => {
     expect(screen.getAllByRole("button")).toHaveLength(5);
   });
 
-  it("sends the Market seat to the phone Market page", () => {
+  it("shows Overview, Portfolio, Trade, Arkade and Menu", () => {
+    renderBar();
+    expect(screen.getByRole("button", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Portfolio" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Trade" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Arkade" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
+  });
+
+  it("navigates Overview and Portfolio through the shell dispatcher", () => {
     const { onNavigate } = renderBar();
-    fireEvent.click(screen.getByRole("button", { name: "Market" }));
-    expect(router.push).toHaveBeenCalledWith("/market");
-    expect(onNavigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Portfolio" }));
+    expect(onNavigate.mock.calls.map((call) => call[0])).toEqual(["overview", "portfolio"]);
   });
 
-  it("opens Market Square beside the app from the Square seat", () => {
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    renderBar();
-    fireEvent.click(screen.getByRole("button", { name: "Square" }));
-    expect(open).toHaveBeenCalledWith("https://square.example", "_blank", "noopener,noreferrer");
-    open.mockRestore();
+  it("opens the Trade launcher with the four trading destinations", () => {
+    const { onNavigate } = renderBar();
+    fireEvent.click(screen.getByRole("button", { name: "Trade" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Spot" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Leverage trading" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Real assets" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Memecoins" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Spot" }));
+    expect(onNavigate).toHaveBeenCalledWith("spot");
   });
 
-  it("sends the Activity seat to Activity, since the phone has no drawer", () => {
-    renderBar();
-    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
-    expect(router.push).toHaveBeenCalledWith("/activity");
-  });
-
-  it("raises the active section's icon into the centre seat", () => {
-    // The centre seat is SEATS[2] = { x: 50, y: 30 }, and the stub folds the
-    // animated position into the element's style. Whichever section owns the
-    // page rides up there and reads as the current page.
+  it("keeps Trade in the centre seat and marks the active destination", () => {
     const home = within(renderBar(vi.fn(), "portfolio").container).getByRole("button", {
-      name: "Home",
+      name: "Portfolio",
     });
     expect(home).toHaveAttribute("aria-current", "page");
-    expect(home.style.left).toBe("50%");
-    expect(home.style.top).toBe("30%");
+    expect(home.style.left).toBe("32.3%");
 
-    const activity = within(renderBar(vi.fn(), "activity").container).getByRole("button", {
-      name: "Activity",
+    const trade = within(renderBar(vi.fn(), "casino").container).getByRole("button", {
+      name: "Trade",
     });
-    expect(activity).toHaveAttribute("aria-current", "page");
-    expect(activity.style.left).toBe("50%");
+    expect(trade.style.left).toBe("50%");
+    expect(trade.style.top).toBe("30%");
+
+    const arkade = within(renderBar(vi.fn(), "casino").container).getByRole("button", {
+      name: "Arkade",
+    });
+    expect(arkade).toHaveAttribute("aria-current", "page");
   });
 
   it("names the active section under the dock", () => {
     renderBar(vi.fn(), "casino");
-    expect(screen.getByText("Casino")).toBeInTheDocument();
+    expect(screen.getByText("Arkade")).toBeInTheDocument();
   });
 
-  it("raises no icon and names nothing where no seat owns the page", () => {
+  it("marks Trade for a trade destination", () => {
     const { container } = renderBar(vi.fn(), "meme");
-    expect(container.querySelector('[aria-current="page"]')).toBeNull();
-    // No section owns the page, so the dock carries no name.
-    expect(screen.queryByText("Memecoins")).toBeNull();
+    expect(container.querySelector('[aria-current="page"]')).toHaveAccessibleName("Trade");
   });
 
-  it("scroll-spies portfolio and casino, which are sections of the shell", () => {
-    const { onNavigate } = renderBar();
-    fireEvent.click(screen.getByRole("button", { name: "Home" }));
-    fireEvent.click(screen.getByRole("button", { name: "Arkade" }));
-    expect(onNavigate.mock.calls.map((c) => c[0])).toEqual(["portfolio", "casino"]);
+  it("opens the existing mobile sidebar from Menu", () => {
+    const onOpenMenu = vi.fn();
+    render(
+      <CurvedTabBar
+        items={NAV}
+        activeSection="portfolio"
+        onNavigate={vi.fn()}
+        onOpenMenu={onOpenMenu}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(onOpenMenu).toHaveBeenCalledOnce();
   });
 });

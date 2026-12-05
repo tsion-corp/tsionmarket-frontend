@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Sidebar } from "@/components/layout/sidebar";
 import { markKnownUser } from "@/lib/known-user";
 import { Topbar } from "@/components/layout/topbar";
@@ -34,6 +35,7 @@ interface DashboardShellProps {
 // anchor that only exists on /dashboard, so it scrolls in-page when already
 // there and otherwise navigates to /dashboard#id first.
 export function DashboardShell({ nav, activeSection, children }: DashboardShellProps) {
+  const tMobile = useTranslations("mobileNav");
   const [accountOpen, setAccountOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // Funding from the phone tab bar's round button. The shell owns this one so
@@ -94,7 +96,25 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
           the note in the component for why it is not one per panel. */}
       <ConnectionBanner />
 
-      <CurvedTabBar items={nav} activeSection={activeSection} onNavigate={navigate} />
+      <CurvedTabBar
+        items={nav}
+        activeSection={activeSection}
+        onNavigate={navigate}
+        onOpenMenu={() => setMenuOpen(true)}
+        labels={{
+          overview: tMobile("overview"),
+          portfolio: tMobile("portfolio"),
+          trade: tMobile("trade"),
+          arkade: tMobile("arkade"),
+          menu: tMobile("menu"),
+          tradeTitle: tMobile("tradeTitle"),
+          tradeBody: tMobile("tradeBody"),
+          spot: tMobile("spot"),
+          leverage: tMobile("leverage"),
+          realAssets: tMobile("realAssets"),
+          memecoins: tMobile("memecoins"),
+        }}
+      />
 
       {/* The live indicator and the minimised self-view. Docked, never
           floating over content: the dock reserves its own height so the page
