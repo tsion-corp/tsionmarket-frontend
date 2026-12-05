@@ -53,7 +53,7 @@ export function BalanceCardDesktop({
     // the stack itself keeps the spacing the design gave it.
     <div
       data-tour="balance"
-      className="relative isolate flex h-full flex-col overflow-hidden rounded-[18px] bg-[#0f0f0f] px-7 pt-[80px] pb-[37px]"
+      className="relative isolate flex min-h-[280px] flex-col overflow-hidden rounded-[18px] bg-[#0f0f0f] px-5 py-5 sm:px-6 sm:py-6"
     >
       {/* Decorative only. The star field is exported at the card's own 551x370
           frame and stretches with it, which keeps every star the design drew
@@ -179,7 +179,7 @@ export function BalanceCardDesktop({
           <button
             data-tour="add-funds"
             onClick={onOpenFunds}
-            className="ws-pressable ws-chrome-pill text-ink flex grow basis-[191px] cursor-pointer items-center justify-center gap-[12.23px] px-[24px] py-[19.88px] font-serif text-[21px] leading-[1.1] font-semibold tracking-[-0.21px] whitespace-nowrap"
+            className="ws-pressable ws-chrome-pill text-ink flex grow basis-[150px] cursor-pointer items-center justify-center gap-2 px-4 py-3.5 font-serif text-base leading-[1.1] font-semibold tracking-[-0.21px] whitespace-nowrap"
           >
             <span className="block size-[26.49px] shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -190,7 +190,7 @@ export function BalanceCardDesktop({
           <button
             onClick={onOpenWithdraw}
             disabled={withdrawHeld}
-            className="ws-pressable flex grow basis-[177px] cursor-pointer items-center justify-center gap-[8px] rounded-full border-[1.53px] border-white bg-white/6 px-[24px] py-[19.88px] font-serif text-[21px] leading-[1.1] font-semibold tracking-[-0.21px] whitespace-nowrap text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="ws-pressable flex grow basis-[140px] cursor-pointer items-center justify-center gap-2 rounded-full border border-white bg-white/6 px-4 py-3.5 font-serif text-base leading-[1.1] font-semibold tracking-[-0.21px] whitespace-nowrap text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
             <span className="block size-[26.49px] shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}

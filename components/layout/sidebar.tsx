@@ -21,6 +21,8 @@ interface SidebarProps {
   /** Phone drawer state. Ignored from `md` up, where the sidebar is always shown. */
   open: boolean;
   onClose: () => void;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 // The app's left rail. From `md` up it is fixed and always visible. On a phone
@@ -28,7 +30,16 @@ interface SidebarProps {
 // slides in over a dimmed page with the logo at its top, and closes on a
 // choice, on the backdrop, on Escape, or on its own close button. One
 // component for both, so the nav can never differ between the two.
-export function Sidebar({ items, activeSection, onNavigate, open, onClose }: SidebarProps) {
+export function Sidebar({
+  items,
+  activeSection,
+  onNavigate,
+  open,
+  onClose,
+  collapsed,
+  onToggleCollapsed = () => {},
+}: SidebarProps) {
+  const isCollapsed = collapsed ?? false;
   const { user } = usePrivy();
   const profile = deriveProfile(user);
   // The footer's second line is the wallet, not the email: the topbar shows
@@ -79,15 +90,19 @@ export function Sidebar({ items, activeSection, onNavigate, open, onClose }: Sid
       <button
         key={n.id}
         data-tour-nav={n.id}
+        title={isCollapsed ? n.label : undefined}
+        aria-label={isCollapsed ? n.label : undefined}
         onClick={() => choose(n.id)}
         className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-[11px] text-left font-sans text-[14.5px] font-medium transition-colors ${
+          isCollapsed ? "md:justify-center md:px-0" : ""
+        } ${
           active ? "bg-accent/14 text-white" : "text-white/60 hover:bg-white/6 hover:text-white"
         }`}
       >
         <span className="grid h-5 w-5 place-items-center">
           <n.icon size={20} />
         </span>
-        <span className="flex-1">{n.label}</span>
+        <span className={`flex-1 ${isCollapsed ? "md:hidden" : ""}`}>{n.label}</span>
       </button>
     );
   };
@@ -111,17 +126,30 @@ export function Sidebar({ items, activeSection, onNavigate, open, onClose }: Sid
       <aside
         id="app-sidebar"
         aria-label={t("menu")}
-        className={`bg-panel fixed top-0 bottom-0 left-[var(--ws-frame-inset)] z-[110] flex w-[280px] flex-col border-r border-white/8 px-4 py-5 transition-transform duration-300 ease-out md:z-100 md:w-[248px] md:translate-x-0 ${
-          open ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`bg-panel fixed top-0 bottom-0 left-[var(--ws-frame-inset)] z-[110] flex w-[280px] flex-col border-r border-white/8 px-4 py-5 transition-[width,transform] duration-300 ease-out md:z-100 md:translate-x-0 ${
+          isCollapsed ? "md:w-[76px]" : "md:w-[248px]"
+        } ${open ? "translate-x-0" : "-translate-x-full"}`}
       >
-        <div className="flex shrink-0 items-center justify-between px-2 pb-5">
+        <div
+          className={`flex shrink-0 items-center justify-between pb-5 ${isCollapsed ? "md:px-1" : "px-2"}`}
+        >
           {/* The dashboard alone wears the mARKet lockup: the two-tone only
               reads on this dark chrome, so auth and the landing keep the Ark
               wordmark. */}
-          <Link href="/portfolio" onClick={onClose} className="flex items-center">
-            <MarketLogo className="h-[21px] w-auto" />
+          <Link href="/dashboard" onClick={onClose} className="flex min-w-0 items-center">
+            <MarketLogo className={`h-[21px] w-auto ${isCollapsed ? "md:max-w-[25px]" : ""}`} />
           </Link>
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            aria-label={isCollapsed ? t("expandSidebar") : t("collapseSidebar")}
+            title={isCollapsed ? t("expandSidebar") : t("collapseSidebar")}
+            className="hidden size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-white/12 bg-white/5 text-white/70 transition-colors hover:bg-white/10 hover:text-white md:grid"
+          >
+            <span aria-hidden className="text-lg leading-none">
+              {isCollapsed ? "›" : "‹"}
+            </span>
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -194,10 +222,10 @@ export function Sidebar({ items, activeSection, onNavigate, open, onClose }: Sid
             aria-haspopup="menu"
             aria-expanded={accountPopoverOpen}
             onClick={() => setAccountPopoverOpen((v) => !v)}
-            className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-white/8 px-2 py-2.5 text-left transition-colors hover:bg-white/4"
+            className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-white/8 px-2 py-2.5 text-left transition-colors hover:bg-white/4 ${isCollapsed ? "md:justify-center" : ""}`}
           >
             <Avatar seed={profile.avatarSeed} />
-            <span className="min-w-0 flex-1">
+            <span className={`min-w-0 flex-1 ${isCollapsed ? "md:hidden" : ""}`}>
               <span className="block truncate font-sans text-[13px] font-medium text-white">
                 {profile.name}
               </span>
@@ -207,7 +235,13 @@ export function Sidebar({ items, activeSection, onNavigate, open, onClose }: Sid
                 </span>
               ) : null}
             </span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <svg
+              className={isCollapsed ? "md:hidden" : ""}
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+            >
               <path
                 d="M8 9l4-4 4 4M8 15l4 4 4-4"
                 stroke="rgba(255,255,255,0.4)"

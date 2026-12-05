@@ -26,6 +26,7 @@ export type UserTier = "new" | "activated" | "power";
 // The nav sections `page_view` reports. Kept as a union so a new route has to
 // be mapped deliberately rather than leaking a raw pathname into the data.
 export type PageName =
+  | "overview"
   | "portfolio"
   | "spot"
   | "perpetuals"

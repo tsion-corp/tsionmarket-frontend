@@ -14,6 +14,7 @@ import { FundsModal } from "@/features/funds";
 import { InviteFriendsModal, useClaimReferralFromLink } from "@/features/referrals";
 import { usePrefetchDepositCatalog } from "@/hooks/use-catalog-prefetch";
 import { useAppNavigate } from "@/hooks/use-app-navigate";
+import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import type { NavItem } from "@/components/layout/nav-items";
 import type { SectionId } from "@/lib/sections";
 
@@ -42,6 +43,7 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
   // The marquee's invite item opens the same Invite Friends modal the account
   // menu reaches; the shell owns an instance so the item works on every page.
   const [inviteOpen, setInviteOpen] = useState(false);
+  const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapsed();
 
   // Anyone rendering the shell has an account, including sessions that
   // predate the flag — so the landing page can greet them with "Log in".
@@ -69,6 +71,8 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
         onNavigate={(id) => navigate(id)}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={toggleSidebar}
       />
 
       {/* The tab bar sits at the bottom on a phone, so the last section needs
@@ -76,7 +80,9 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
           bar above the tab bar, which the root's --ws-live-bar variable
           reserves, so the live indicator compresses the page instead of
           covering the last row of it. */}
-      <main className="min-h-screen pb-[calc(92px+var(--ws-live-bar,0px))] md:ml-[248px] md:pb-[var(--ws-live-bar,0px)]">
+      <main
+        className={`min-h-screen pb-[calc(92px+var(--ws-live-bar,0px))] md:pb-[var(--ws-live-bar,0px)] ${sidebarCollapsed ? "md:ml-[76px]" : "md:ml-[248px]"}`}
+      >
         <div className="sticky top-0 z-[60]">
           <Topbar onOpenAccount={() => setAccountOpen(true)} />
         </div>

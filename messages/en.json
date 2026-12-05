@@ -1,5 +1,6 @@
 {
   "sections": {
+    "overview": "Overview",
     "portfolio": "Portfolio",
     "spot": "Spot",
     "perps": "Perpetuals",
@@ -181,6 +182,8 @@
     "noMarkets": "No markets available",
     "noMatch": "No markets match.",
     "noSelection": "No market selected.",
+    "orderBook": "Order book",
+    "orderBookUnavailable": "Order-book depth is not available for Spot yet.",
     "noSellBalance": "You don't own any {symbol} to sell yet.",
     "notBuyableNote": "{symbol} isn't available to buy yet. You can still chart it, and sell it if you hold any.",
     "orderComplete": "Order complete",
@@ -244,7 +247,9 @@
     "sections": "Sections",
     "addFunds": "Add funds",
     "search": "Search",
-    "closeSearch": "Close search"
+    "closeSearch": "Close search",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar"
   },
   "language": {
     "label": "Language"
@@ -462,7 +467,10 @@
     "emailLabel": "Email Address",
     "createAccountTitle": "Create your account",
     "orContinueWith": "or continue with",
-    "checkEmailTitle": "Check your email"
+    "checkEmailTitle": "Check your email",
+    "portfolioSignInTitle": "Sign in to view your portfolio",
+    "portfolioSignInBody": "Your balance, holdings and transactions are available after you sign in.",
+    "portfolioSignInCta": "Sign in"
   },
   "landingNav": {
     "markets": "Markets",
@@ -698,6 +706,8 @@
     "noSearchMatches": "No holdings match your search.",
     "noZeroHiddenAssets": "No assets with a balance yet. Turn off “Hide zero value” to see every supported asset.",
     "noHoldingsYet": "No holdings yet.",
+    "recentTransactions": "Recent transactions",
+    "viewAllTransactions": "View all",
     "pageOfPages": "Page {page} of {pages}",
     "prev": "Prev",
     "next": "Next",
@@ -1253,6 +1263,8 @@
     "skew": "Skew",
     "spread": "Spread",
     "depth": "Depth ±1%",
+    "orderBook": "Order book",
+    "orderBookUnavailable": "Order-book depth is not available for this market yet.",
     "marketClosedHint": "Market likely closed · orders wait for reopen",
     "yourPositions": "Your positions",
     "openCount": "{n} open",

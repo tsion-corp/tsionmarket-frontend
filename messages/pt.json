@@ -1,5 +1,6 @@
 {
   "sections": {
+    "overview": "Visão geral",
     "portfolio": "Portfólio",
     "spot": "Spot",
     "perps": "Perpétuos",
@@ -181,6 +182,8 @@
     "noMarkets": "Nenhum mercado disponível",
     "noMatch": "Nenhum mercado corresponde.",
     "noSelection": "Nenhum mercado selecionado.",
+    "orderBook": "Livro de ordens",
+    "orderBookUnavailable": "A profundidade do livro de ordens ainda não está disponível para Spot.",
     "noSellBalance": "Você ainda não possui {symbol} para vender.",
     "notBuyableNote": "{symbol} ainda não está disponível para compra. Você pode acompanhar o gráfico e vender se tiver.",
     "orderComplete": "Ordem concluída",
@@ -244,7 +247,9 @@
     "sections": "Secções",
     "addFunds": "Adicionar fundos",
     "search": "Pesquisar",
-    "closeSearch": "Fechar pesquisa"
+    "closeSearch": "Fechar pesquisa",
+    "collapseSidebar": "Recolher barra lateral",
+    "expandSidebar": "Expandir barra lateral"
   },
   "language": {
     "label": "Idioma"
@@ -462,7 +467,10 @@
     "emailLabel": "Endereço de e-mail",
     "createAccountTitle": "Crie a sua conta",
     "orContinueWith": "ou continuar com",
-    "checkEmailTitle": "Verifique o seu e-mail"
+    "checkEmailTitle": "Verifique o seu e-mail",
+    "portfolioSignInTitle": "Inicie sessão para ver o seu portfólio",
+    "portfolioSignInBody": "O seu saldo, ativos e transações ficam disponíveis depois de iniciar sessão.",
+    "portfolioSignInCta": "Iniciar sessão"
   },
   "landingNav": {
     "markets": "Mercados",
@@ -698,6 +706,8 @@
     "noSearchMatches": "Nenhum ativo corresponde à sua pesquisa.",
     "noZeroHiddenAssets": "Ainda não há ativos com saldo. Desative «Ocultar valores a zero» para ver todos.",
     "noHoldingsYet": "Ainda sem ativos.",
+    "recentTransactions": "Transações recentes",
+    "viewAllTransactions": "Ver tudo",
     "pageOfPages": "Página {page} de {pages}",
     "prev": "Ant.",
     "next": "Seg.",
@@ -1253,6 +1263,8 @@
     "skew": "Skew",
     "spread": "Spread",
     "depth": "Profundidade ±1%",
+    "orderBook": "Livro de ordens",
+    "orderBookUnavailable": "A profundidade do livro de ordens ainda não está disponível para este mercado.",
     "marketClosedHint": "Mercado provavelmente fechado · as ordens aguardam a reabertura",
     "yourPositions": "As suas posições",
     "openCount": "{n} abertas",

@@ -56,6 +56,16 @@ export interface HlMarketContext {
   fundingRate: string;
 }
 
+export interface HlOrderBookLevel {
+  price: string;
+  size: string;
+}
+
+export interface HlOrderBook {
+  asks: HlOrderBookLevel[];
+  bids: HlOrderBookLevel[];
+}
+
 // Market-wide funding sample — NOT a wallet's own funding payments (that's
 // a different, user-scoped Hyperliquid read this app doesn't currently
 // surface). Drives the chart panel's Funding tab.

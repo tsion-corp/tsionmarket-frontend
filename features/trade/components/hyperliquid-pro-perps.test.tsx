@@ -137,6 +137,9 @@ vi.mock("@/features/trade/hooks/use-hyperliquid-trading", () => ({
 vi.mock("@/features/trade/hooks/use-hyperliquid-market-contexts", () => ({
   useHyperliquidMarketContexts: () => ({ contexts: marketContexts, loading: false }),
 }));
+vi.mock("@/features/trade/hooks/use-hyperliquid-order-book", () => ({
+  useHyperliquidOrderBook: () => ({ book: null, loading: false, error: false }),
+}));
 // tokens is here because the desk now renders HyperliquidFundModal beside the
 // ticket, and that modal looks for the user's Base USDC to fund a top up. The
 // desk itself only needs refetchFresh.
@@ -214,10 +217,10 @@ describe("HyperliquidProPerps", () => {
     expect(props.onSelectPair).toBeUndefined();
   });
 
-  it("keeps the order book and the trade tape off this surface", () => {
+  it("keeps a truthful order-book panel on this surface", () => {
     renderDesk();
 
-    expect(screen.queryByText("Order Book")).not.toBeInTheDocument();
+    expect(screen.getByText("Order book")).toBeInTheDocument();
     expect(screen.queryByText("Trades")).not.toBeInTheDocument();
   });
 

@@ -1,9 +1,19 @@
 // Spot and perpetuals are separate sections with their own sidebar entries;
 // each carries its own simple/pro interface switch inside.
 export type SectionId =
-  "portfolio" | "spot" | "perps" | "meme" | "rwa" | "prediction" | "earn" | "casino" | "activity";
+  | "overview"
+  | "portfolio"
+  | "spot"
+  | "perps"
+  | "meme"
+  | "rwa"
+  | "prediction"
+  | "earn"
+  | "casino"
+  | "activity";
 
 export const SECTION_LABEL: Record<SectionId, string> = {
+  overview: "Overview",
   portfolio: "Portfolio",
   spot: "Spot",
   perps: "Perpetuals",
@@ -21,8 +31,9 @@ export const SECTION_LABEL: Record<SectionId, string> = {
 
 // Portfolio is always the account home. The rest follow, led by whatever the
 // user picked during onboarding.
-const PINNED: SectionId = "portfolio";
+const PINNED: SectionId = "overview";
 const REORDERABLE: SectionId[] = [
+  "portfolio",
   "spot",
   // Perpetuals are hidden on production for now (#382). Staging is where the
   // perps desk is exercised, so it stays in the nav here.
@@ -56,6 +67,7 @@ export const HIDDEN_NAV_SECTIONS: readonly SectionId[] = [];
 
 // Sections that are their own page rather than an anchor.
 export const SECTION_ROUTES: Partial<Record<SectionId, string>> = {
+  overview: "/dashboard",
   portfolio: "/portfolio",
   spot: "/spot",
   perps: "/perps",
@@ -72,12 +84,12 @@ export const SECTION_ROUTES: Partial<Record<SectionId, string>> = {
 // which is the account home. A route fact, so the shell can derive it once
 // for every page; only the portfolio overrides it, from its scroll position.
 export function sectionForPathname(pathname: string | null): SectionId {
-  if (!pathname) return "portfolio";
-  if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) return "portfolio";
+  if (!pathname) return "overview";
+  if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) return "overview";
   for (const [id, route] of Object.entries(SECTION_ROUTES) as [SectionId, string][]) {
     if (pathname === route || pathname.startsWith(`${route}/`)) return id;
   }
-  return "portfolio";
+  return "overview";
 }
 
 // Maps an onboarding interest to the section it should surface first.

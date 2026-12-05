@@ -1,5 +1,6 @@
 {
   "sections": {
+    "overview": "Übersicht",
     "portfolio": "Portfolio",
     "spot": "Spot",
     "perps": "Perpetuals",
@@ -181,6 +182,8 @@
     "noMarkets": "Keine Märkte verfügbar",
     "noMatch": "Keine passenden Märkte.",
     "noSelection": "Kein Markt ausgewählt.",
+    "orderBook": "Orderbuch",
+    "orderBookUnavailable": "Die Orderbuch-Tiefe ist für Spot noch nicht verfügbar.",
     "noSellBalance": "Sie besitzen noch kein {symbol} zum Verkaufen.",
     "notBuyableNote": "{symbol} ist noch nicht zum Kauf verfügbar. Sie können den Chart verfolgen und verkaufen, falls Sie welche halten.",
     "orderComplete": "Order ausgeführt",
@@ -244,7 +247,9 @@
     "sections": "Bereiche",
     "addFunds": "Geld hinzufügen",
     "search": "Suchen",
-    "closeSearch": "Suche schließen"
+    "closeSearch": "Suche schließen",
+    "collapseSidebar": "Seitenleiste einklappen",
+    "expandSidebar": "Seitenleiste ausklappen"
   },
   "language": {
     "label": "Sprache"
@@ -462,7 +467,10 @@
     "emailLabel": "E-Mail-Adresse",
     "createAccountTitle": "Konto erstellen",
     "orContinueWith": "oder weiter mit",
-    "checkEmailTitle": "Prüfen Sie Ihre E-Mail"
+    "checkEmailTitle": "Prüfen Sie Ihre E-Mail",
+    "portfolioSignInTitle": "Melden Sie sich an, um Ihr Portfolio zu sehen",
+    "portfolioSignInBody": "Ihr Guthaben, Ihre Bestände und Transaktionen sind nach der Anmeldung verfügbar.",
+    "portfolioSignInCta": "Anmelden"
   },
   "landingNav": {
     "markets": "Märkte",
@@ -698,6 +706,8 @@
     "noSearchMatches": "Keine Bestände passen zu Ihrer Suche.",
     "noZeroHiddenAssets": "Noch keine Assets mit Guthaben. Deaktivieren Sie „Nullwerte ausblenden“, um alle zu sehen.",
     "noHoldingsYet": "Noch keine Bestände.",
+    "recentTransactions": "Letzte Transaktionen",
+    "viewAllTransactions": "Alle anzeigen",
     "pageOfPages": "Seite {page} von {pages}",
     "prev": "Zurück",
     "next": "Weiter",
@@ -1253,6 +1263,8 @@
     "skew": "Skew",
     "spread": "Spread",
     "depth": "Tiefe ±1 %",
+    "orderBook": "Orderbuch",
+    "orderBookUnavailable": "Die Orderbuch-Tiefe ist für diesen Markt noch nicht verfügbar.",
     "marketClosedHint": "Markt wohl geschlossen · Orders warten auf die Wiedereröffnung",
     "yourPositions": "Ihre Positionen",
     "openCount": "{n} offen",

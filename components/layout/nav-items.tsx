@@ -17,6 +17,7 @@ import {
 } from "@/lib/sections";
 
 export const SECTION_ICONS: Record<SectionId, (props: { size?: number }) => React.ReactNode> = {
+  overview: HouseIcon,
   portfolio: GridIcon,
   spot: ChartBarsIcon,
   perps: TrendIcon,
