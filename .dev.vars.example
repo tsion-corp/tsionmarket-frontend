@@ -1,3 +1,0 @@
-# Copy to .dev.vars for `pnpm preview:cloudflare`. .dev.vars is gitignored.
-# Server-only variables for the local Worker go here, one NAME=value per line.
-NEXTJS_ENV=development

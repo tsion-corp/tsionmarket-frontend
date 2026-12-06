@@ -110,7 +110,6 @@ export function useArenaTournament(arenaId: string) {
     },
     onSuccess: applyDetail,
   });
-  // Re-joins with the player's own name to set their country.
   const { mutate: syncCountry } = useMutation({
     mutationFn: async (name: string) => {
       const address = requireWallet(wallet.address);

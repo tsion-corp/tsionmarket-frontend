@@ -1,158 +1,33 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import messages from "@/messages/en.json";
-import { memeToken } from "@/lib/meme/fixture";
+import baseMessages from "@/messages/en.json";
+import { memeToken } from "@/features/trade/lib/meme-fixture";
 import type { SpotMarket } from "@/features/trade/hooks/use-spot-markets";
 import type { MemeToken } from "@/lib/meme/api";
-import type { DiscoveryView } from "@/lib/meme/catalog";
 import { SOLANA_CHAIN_ID } from "@/lib/meme/chain";
-import type { ScreenerFilters } from "@/lib/meme/screener";
-import type { MemeTimeframe } from "@/lib/meme/types";
 
 // The chrome's six keys ship in the `markets` namespace now, so the suite reads
 // the real catalogue rather than a local stand-in. That is the point: a stub
 // here would keep passing if a key were ever dropped from messages/*.json.
+const messages = baseMessages;
 
 const spot = vi.hoisted(() => ({
   markets: [] as SpotMarket[],
   loading: false,
   error: null as unknown,
 }));
-
 vi.mock("@/features/trade/hooks/use-spot-markets", () => ({
   useSpotMarkets: () => spot,
 }));
 
-// The Memecoins tab lists the catalogue (slice 4), behind the same Curated /
-// All switch as the desk and the grid. Like them it never says how much of the
-// catalogue has loaded: it is cached whole, so the count had nothing to say.
 const memes = vi.hoisted(() => ({
   tokens: [] as MemeToken[],
-  // What the All view keeps, when a test gives the two views different rows.
-  allTokens: null as MemeToken[] | null,
-  total: null as number | null,
-  loaded: 0,
-  shownCount: 0,
-  hasMore: false,
-  isLoadingMore: false,
-  // The walk behind the rows: the catalogue arrives 500 coins a server page.
-  progress: {
-    status: "complete" as "walking" | "rate-limited" | "stalled" | "complete",
-    // The walk's own restart. Nothing else can clear a stall.
-    retry: vi.fn(),
-  },
-  loadMore: vi.fn(),
   isLoading: false,
-  isFetching: false,
   error: null as unknown,
-  refetch: vi.fn(),
 }));
-const memeSearch = vi.hoisted(() => ({
-  results: [] as MemeToken[],
-  searching: false,
-  active: false,
-  error: null as unknown,
-  // Most of this suite drives the search hook by hand. The search cases at the
-  // foot set this and get the real hook instead, running over the catalogue the
-  // tab hands it, which is the only way to prove that wiring exists.
-  real: false,
-  catalogues: [] as (MemeToken[] | undefined)[],
-}));
-const memeViews = vi.hoisted(() => ({ catalog: [] as unknown[], search: [] as unknown[] }));
-vi.mock("@/features/trade/hooks/use-meme-tokens", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/features/trade/hooks/use-meme-tokens")>();
-  return {
-    ...real,
-    useMemeCatalog: (opts?: { view?: string }) => {
-      memeViews.catalog.push(opts?.view);
-      return opts?.view === "all" && memes.allTokens
-        ? { ...memes, tokens: memes.allTokens }
-        : memes;
-    },
-    // The real hook runs either way, so this is never a hook called
-    // conditionally; which of the two answers the tab sees is the flag.
-    useMemeSearch: (raw: string, view?: DiscoveryView, catalogue?: MemeToken[]) => {
-      memeViews.search.push(view);
-      memeSearch.catalogues.push(catalogue);
-      const live = real.useMemeSearch(raw, view, catalogue);
-      return memeSearch.real ? live : memeSearch;
-    },
-  };
-});
-
-// The phone never calls the service in this suite: the search cases below are
-// about what the cached catalogue answers, so the provider returns nothing.
-const searchTokens = vi.hoisted(() => vi.fn(async () => [] as MemeToken[]));
-vi.mock("@/lib/meme/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/meme/api")>()),
-  searchTokens,
-}));
-
-// The Memecoins tab's Trending strip and screener read one controller
-// (ADR-2026-09-15-meme-trending-screener, 1.1). Its default here is the
-// inactive screener with nothing trending, so the catalogue cases above and
-// below see the tab exactly as they did before the screener joined it.
-function inactiveScreener() {
-  return {
-    timeframe: "24h" as MemeTimeframe,
-    setTimeframe: vi.fn(),
-    filters: { bounds: {}, sort: null } as ScreenerFilters,
-    active: false,
-    count: 0,
-    preset: null,
-    apply: vi.fn(),
-    setSort: vi.fn(),
-    applyPreset: vi.fn(),
-    clearBound: vi.fn(),
-    clearAll: vi.fn(),
-    listQuery: "",
-    refreshTrending: vi.fn(),
-    trendingRefreshing: false,
-    list: {
-      tokens: [] as MemeToken[],
-      total: null as number | null,
-      loaded: 0,
-      shownCount: 0,
-      hasMore: false,
-      loadMore: vi.fn(),
-      isLoadingMore: false,
-      loadMoreFailed: false,
-      isLoading: false,
-      isFetching: false,
-      error: null as unknown,
-      refetch: vi.fn(),
-      progress: {
-        status: "complete" as "walking" | "rate-limited" | "stalled" | "complete",
-        retry: vi.fn(),
-      },
-    },
-    trending: {
-      tokens: [] as MemeToken[],
-      isLoading: false,
-      isFetching: false,
-      error: null as unknown,
-      refetch: vi.fn(),
-      page: 1,
-      pages: 1,
-      pageTokens: [] as MemeToken[],
-      setPage: vi.fn(),
-      filtered: false,
-    },
-    resetKey: "",
-  };
-}
-const screener = vi.hoisted(() => ({
-  state: null as ReturnType<typeof inactiveScreener> | null,
-  calls: [] as { view: string; trendingPageSize: number; enabled?: boolean }[],
-}));
-vi.mock("@/features/trade/hooks/use-meme-screener", () => ({
-  useMemeScreener: (opts: { view: string; trendingPageSize: number; enabled?: boolean }) => {
-    screener.calls.push(opts);
-    if (screener.state === null) throw new Error("The screener mock was not reset.");
-    return screener.state;
-  },
+vi.mock("@/features/trade/hooks/use-meme-tokens", () => ({
+  useTrendingMemes: () => memes,
 }));
 
 const router = vi.hoisted(() => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn() }));
@@ -177,31 +52,14 @@ vi.mock("@/features/trade/components/perps-section", () => ({
 // wiring. TradeTicket itself has its own suite (meme-trade-ticket.test.tsx),
 // so it is stubbed here too: this suite tests the hosting, not the ticket.
 const memeTrade = vi.hoisted(() => vi.fn());
-// What useMemePreview hands back, and whether each render let a preview go out
-// past the risk consent.
-const memePreview = vi.hoisted(() => ({
-  state: {
-    quote: null as unknown,
-    expired: false,
-    isFetching: false,
-    error: null as unknown,
-    refetch: vi.fn(),
-  },
-  consented: [] as boolean[],
-}));
-vi.mock("@/features/trade/hooks/use-meme-trade", async (importOriginal) => ({
-  // The surfaces also read pure helpers (memeOutcomeToast) off this module.
-  ...(await importOriginal<typeof import("@/features/trade/hooks/use-meme-trade")>()),
+vi.mock("@/features/trade/hooks/use-meme-trade", () => ({
   useMemeTrade: () => ({
     walletFor: () => "0xwallet",
     phase: "idle",
     error: null,
     trade: memeTrade,
   }),
-  useMemePreview: (_input: unknown, consented: boolean) => {
-    memePreview.consented.push(consented);
-    return memePreview.state;
-  },
+  useMemePreview: () => ({ data: null, isFetching: false, error: null }),
 }));
 vi.mock("@/hooks/use-portfolio", () => ({
   usePortfolio: () => ({
@@ -214,11 +72,6 @@ vi.mock("@/hooks/use-portfolio", () => ({
 type MockTicketProps = {
   token: { symbol: string; address: string; chainId: number };
   side: "BUY" | "SELL";
-  amount: string;
-  onAmountChange: (amount: string) => void;
-  preview: unknown;
-  quoteExpired?: boolean;
-  onRefreshQuote?: () => void;
   onSubmit: (input: {
     side: "BUY" | "SELL";
     tokenAddress: string;
@@ -256,13 +109,6 @@ vi.mock("@/features/trade/components/meme-trade-ticket", () => ({
 const memeSheetProps = vi.hoisted(() => ({
   last: null as { token: { symbol: string }; defaultSide?: string } | null,
 }));
-// The memecoin ticket opens on its chart, which resolves a CoinGecko id over
-// the network. This suite is about the tab's wiring, so the lookup answers
-// "not listed" and the chart draws its own empty state.
-vi.mock("@/hooks/use-coingecko-id", () => ({
-  useCoingeckoId: () => ({ id: null, loading: false }),
-}));
-
 vi.mock("@/features/trade/components/meme-trade-sheet", () => ({
   MemeTradeSheet: (props: {
     token: { symbol: string };
@@ -311,52 +157,30 @@ function market(over: Partial<SpotMarket> = {}): SpotMarket {
   } as SpotMarket;
 }
 
-// The stalled bar's copy, not yet in messages/en.json: the locale catalogues
-// are edited as one set in their own change. Drop this once they carry
-// common.moreStalled, common.moreWaiting and common.moreResume.
-const catalogue = {
-  ...messages,
-  common: {
-    ...messages.common,
-    moreStalled: "The list is incomplete",
-    moreWaiting: "Paused, continuing shortly",
-    moreResume: "Load the rest",
-  },
-};
-
 function renderView() {
   const onOpenDetail = vi.fn();
   const onOpenBuy = vi.fn();
-  // The search hook is the real one here, so the tab needs a query client even
-  // when no test lets it reach the service.
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = () => (
-    <QueryClientProvider client={client}>
-      <NextIntlClientProvider locale="en" messages={catalogue}>
-        <MobileMarketView
-          onOpenDetail={onOpenDetail}
-          onOpenBuy={onOpenBuy}
-          rwaSlot={<div data-testid="rwa-panel" />}
-        />
-      </NextIntlClientProvider>
-    </QueryClientProvider>
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <MobileMarketView
+        onOpenDetail={onOpenDetail}
+        onOpenBuy={onOpenBuy}
+        predictionSlot={<div data-testid="prediction-panel" />}
+        rwaSlot={<div data-testid="rwa-panel" />}
+      />
+    </NextIntlClientProvider>
   );
-  const { rerender } = render(view());
-  // Renders again with whatever the mocks hold now, as a hook's new value would.
-  return { onOpenDetail, onOpenBuy, rerender: () => rerender(view()) };
+  return { onOpenDetail, onOpenBuy };
 }
 
-// The strip this build offers. HIDDEN_TABS is empty as of 2026-09-25, so the
-// strip is TABS in full and every seat is dealt in the view's own order.
-// Leverage sits second, which is why the indices below are not 0..3.
 const tabNames = ["Spot", "Leverage", "Memecoins", "Real assets", "Prediction"];
-const [SPOT, LEVERAGE, MEMES, RWA, PREDICTION] = [0, 1, 2, 3, 4];
+const [SPOT, PERPS, MEMES, RWA, PREDICTION] = [0, 1, 2, 3, 4];
 
 // Each tab names its own field, so a test says which list it is searching.
 // The Real assets and Prediction fields belong to those panels, not to this
 // view, so they are asserted in those components' own suites.
 const SPOT_SEARCH = "Search markets";
-const MEME_SEARCH = "Search all memecoins";
+const MEME_SEARCH = "Search trending memecoins";
 
 function tabs() {
   return within(screen.getByRole("tablist")).getAllByRole("tab");
@@ -387,46 +211,18 @@ beforeEach(() => {
   spot.loading = false;
   spot.error = null;
   memes.tokens = [];
-  memes.allTokens = null;
-  memes.total = null;
-  memes.loaded = 0;
-  memes.shownCount = 0;
-  memes.hasMore = false;
-  memes.isLoadingMore = false;
-  memes.progress.status = "complete";
-  memes.progress.retry.mockClear();
-  memes.loadMore.mockClear();
   memes.isLoading = false;
   memes.error = null;
-  memeSearch.active = false;
-  memeSearch.results = [];
-  memeSearch.error = null;
-  memeSearch.real = false;
-  memeSearch.catalogues = [];
-  searchTokens.mockClear();
-  memeViews.catalog = [];
-  memeViews.search = [];
-  screener.state = inactiveScreener();
-  screener.calls = [];
   router.push.mockClear();
   router.back.mockClear();
-  router.replace.mockClear();
   memeTrade.mockClear();
   memeTicketProps.last = null;
   memeSheetProps.last = null;
-  memePreview.state = {
-    quote: null,
-    expired: false,
-    isFetching: false,
-    error: null,
-    refetch: vi.fn(),
-  };
-  memePreview.consented = [];
 });
 
 describe("MobileMarketView chrome", () => {
   // Gap 3: the strip is a real tab control, not a row of buttons.
-  it("renders a labelled tablist of the market categories it offers", () => {
+  it("renders a labelled tablist of the five market categories", () => {
     renderView();
     const strip = screen.getByRole("tablist", { name: "Market categories" });
     const found = within(strip)
@@ -450,44 +246,28 @@ describe("MobileMarketView chrome", () => {
     expect(tabs()[SPOT]).toHaveAttribute("tabindex", "-1");
   });
 
-  // The desk is mounted only while its own tab is selected, so the market
-  // reads it makes are not made for a reader who never opens it. That is the
-  // half worth asserting: "it renders" would pass even if it rendered on every
-  // tab, which is the shape this guards against.
-  it("mounts the perps desk on the Leverage tab and nowhere else", () => {
+  it("mounts the perps desk only on the Leverage tab, in a scroll box", () => {
     renderView();
     expect(screen.queryByTestId("perps-desk")).toBeNull();
 
-    fireEvent.click(tabs()[LEVERAGE]);
-    expect(screen.getByTestId("perps-desk")).toBeInTheDocument();
+    fireEvent.click(tabs()[PERPS]);
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Leverage");
+    expect(screen.getByTestId("perps-panel-scroll")).toContainElement(
+      screen.getByTestId("perps-desk")
+    );
+    expect(screen.queryAllByRole("searchbox")).toHaveLength(0);
 
-    for (const index of [SPOT, MEMES, RWA]) {
-      fireEvent.click(tabs()[index]);
-      expect(screen.queryByTestId("perps-desk")).toBeNull();
-    }
+    fireEvent.click(tabs()[SPOT]);
+    expect(screen.queryByTestId("perps-desk")).toBeNull();
   });
 
-  // An "Own the Market" link carries ?tab=perps, and the tab is offered again,
-  // so the link opens the desk instead of falling back to Spot.
-  it("opens the Leverage tab from a ?tab=perps link", () => {
+  // The home page's "Own the Market" banner links here with ?tab=perps.
+  it("opens on the Leverage tab when the link names it", () => {
     search.query = "tab=perps";
     try {
       renderView();
-      expect(tabs()[LEVERAGE]).toHaveAttribute("aria-selected", "true");
+      expect(tabs()[PERPS]).toHaveAttribute("aria-selected", "true");
       expect(screen.getByTestId("perps-desk")).toBeInTheDocument();
-    } finally {
-      search.query = "";
-    }
-  });
-
-  // The fallback itself still has to work, so it keeps a case of its own with
-  // a tab id that names nothing at all. Without this, emptying HIDDEN_TABS
-  // would have quietly removed the only test covering it.
-  it("falls back to Spot when the link names a tab that does not exist", () => {
-    search.query = "tab=nonsense";
-    try {
-      renderView();
-      expect(tabs()[SPOT]).toHaveAttribute("aria-selected", "true");
     } finally {
       search.query = "";
     }
@@ -498,30 +278,25 @@ describe("MobileMarketView chrome", () => {
     const panel = screen.getByRole("tabpanel");
     expect(panel).toHaveAccessibleName("Spot");
 
-    fireEvent.click(tabs()[MEMES]);
-    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Memecoins");
+    fireEvent.click(tabs()[PREDICTION]);
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Prediction");
+    expect(screen.getByTestId("prediction-panel")).toBeInTheDocument();
   });
 
   it("moves selection with arrow keys and Home/End, not with Tab", () => {
     renderView();
-    // One seat to the right of Spot is Leverage again, now that the strip is
-    // dealt in full.
     fireEvent.keyDown(tabs()[SPOT], { key: "ArrowRight" });
-    expect(tabs()[LEVERAGE]).toHaveAttribute("aria-selected", "true");
+    expect(tabs()[PERPS]).toHaveAttribute("aria-selected", "true");
 
-    // End reaches Prediction, which is its own product route rather than a
-    // panel here: the strip hands off and the selection stays where it was.
-    fireEvent.keyDown(tabs()[LEVERAGE], { key: "End" });
-    expect(router.push).toHaveBeenCalledWith("/prediction");
-    expect(tabs()[LEVERAGE]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(tabs()[PERPS], { key: "End" });
+    expect(tabs()[PREDICTION]).toHaveAttribute("aria-selected", "true");
 
-    fireEvent.keyDown(tabs()[LEVERAGE], { key: "Home" });
+    fireEvent.keyDown(tabs()[PREDICTION], { key: "Home" });
     expect(tabs()[SPOT]).toHaveAttribute("aria-selected", "true");
 
-    // Wrapping backwards from the first tab opens Prediction's own route.
+    // Wraps backwards from the first tab to the last.
     fireEvent.keyDown(tabs()[SPOT], { key: "ArrowLeft" });
-    expect(router.push).toHaveBeenLastCalledWith("/prediction");
-    expect(tabs()[SPOT]).toHaveAttribute("aria-selected", "true");
+    expect(tabs()[PREDICTION]).toHaveAttribute("aria-selected", "true");
   });
 
   // Gap 5: the strip scrolls, so a selected tab off-screen must be brought in.
@@ -702,24 +477,35 @@ describe("MobileMarketView chrome", () => {
   });
 });
 
-// Prediction has one responsive product shell. The Market strip remains an
-// entry point, but no longer mounts the retired phone-only market cards.
-describe("MobileMarketView, routing to Prediction", () => {
-  it("opens the standalone prediction route from the Prediction tab", () => {
+// The Prediction tab hosts the phone market list
+// (features/prediction/components/prediction-market-list.tsx). Prediction is its
+// own feature and features never import each other, so the route composes it
+// into the slot and this view only has to host it correctly.
+describe("MobileMarketView, hosting the prediction list", () => {
+  it("mounts the prediction slot only while its own tab is selected", () => {
     renderView();
+    expect(screen.queryByTestId("prediction-panel")).not.toBeInTheDocument();
+
     fireEvent.click(tabs()[PREDICTION]);
-    expect(router.push).toHaveBeenCalledWith("/prediction");
+    expect(screen.getByTestId("prediction-panel")).toBeInTheDocument();
+
+    // Leaving the tab takes it back down, so a reader who never opens
+    // Prediction never pays for its feed.
+    fireEvent.click(tabs()[SPOT]);
+    expect(screen.queryByTestId("prediction-panel")).not.toBeInTheDocument();
   });
 
-  it("repairs a legacy prediction query URL without rendering the old cards", () => {
-    search.query = "tab=prediction";
-    try {
-      renderView();
-      expect(router.replace).toHaveBeenCalledWith("/prediction");
-      expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument();
-    } finally {
-      search.query = "";
-    }
+  // The list is a tall stack of cards inside a fixed, non-scrolling page shell.
+  // Without a scroll container of its own everything past the first two cards is
+  // unreachable.
+  it("gives the prediction list a scroll container of its own", () => {
+    renderView();
+    fireEvent.click(tabs()[PREDICTION]);
+
+    const panel = screen.getByTestId("prediction-panel-scroll");
+    expect(panel).toContainElement(screen.getByTestId("prediction-panel"));
+    expect(panel.className).toMatch(/overflow-y-auto/);
+    expect(panel.className).toMatch(/min-h-0/);
   });
 });
 
@@ -833,69 +619,6 @@ describe("MobileMarketView, list pagination", () => {
     fireEvent.change(field, { target: { value: "" } });
     expect(liveStatus()).toHaveTextContent("Page 1 of 2");
   });
-
-  // The catalogue is walked 500 coins a server page and runs past a hundred
-  // thousand. The pager is built from the rows in hand, so it has to grow with
-  // them and say, while it is growing, that the count is not the whole list.
-  it("grows the memecoin page count as the catalogue fills", () => {
-    memes.tokens = memeTokens(9);
-    memes.hasMore = true;
-    const { rerender } = renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(liveStatus()).toHaveTextContent("Page 1 of 2");
-
-    memes.tokens = memeTokens(25);
-    rerender();
-    expect(liveStatus()).toHaveTextContent("Page 1 of 4");
-  });
-
-  it("says the memecoin list is still filling rather than letting it look whole", () => {
-    // Five coins fit one page, so without this the bar would be hidden
-    // altogether over a catalogue that is 0.005% loaded.
-    memes.tokens = memeTokens(5);
-    memes.hasMore = true;
-    memes.progress.status = "walking";
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-
-    const list = memeMarketList();
-    // The bar is up even though the rows in hand fit one page, and it says why.
-    expect(within(list).getByRole("button", { name: "Next" })).toBeInTheDocument();
-    expect(within(list).getByText("Loading more…")).toBeInTheDocument();
-  });
-
-  it("drops the hint once the walk is done", () => {
-    memes.tokens = memeTokens(9);
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(screen.queryByText("Loading more…")).toBeNull();
-    expect(screen.queryByText("More pages")).toBeNull();
-  });
-
-  // A stalled walk is not a loading one. The count is still not final, and the
-  // bar now says outright that the list is short rather than claiming rows are
-  // on their way when none are.
-  it("stops claiming rows are arriving once the walk has stalled", () => {
-    memes.tokens = memeTokens(9);
-    memes.hasMore = true;
-    memes.progress.status = "stalled";
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(screen.queryByText("Loading more…")).toBeNull();
-    expect(screen.queryByText("More pages")).toBeNull();
-    expect(screen.getByText("The list is incomplete")).toBeInTheDocument();
-  });
-
-  it("says nothing about the catalogue behind a search's own results", () => {
-    memes.tokens = [];
-    memes.hasMore = true;
-    memes.progress.status = "walking";
-    memeSearch.active = true;
-    memeSearch.results = memeTokens(3);
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(screen.queryByText("Loading more…")).toBeNull();
-  });
 });
 
 // The design replaces the Memecoins tab's tap-to-modal flow with the same
@@ -911,26 +634,6 @@ describe("MobileMarketView, the memecoin tap-to-screen ticket", () => {
     expect(screen.getByTestId("meme-trade-ticket")).toBeInTheDocument();
     expect(memeTicketProps.last?.token.symbol).toBe("PEPE");
     expect(memeMarketList()).not.toBeVisible();
-  });
-
-  // The phone ticket opens on the coin's chart, as the desk's rail does. The
-  // chart unmounts when folded, so a closed row resolves and draws nothing.
-  it("opens the ticket on the coin's chart, and folds it away on request", () => {
-    memes.tokens = [memeToken({ symbol: "PEPE", name: "Pepe" })];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    fireEvent.click(screen.getByText("PEPE"));
-
-    const close = screen.getByRole("button", { name: "Close Chart" });
-    expect(close).toHaveAttribute("aria-expanded", "true");
-    expect(document.querySelector('[data-region="meme-chart"]')).not.toBeNull();
-
-    fireEvent.click(close);
-    expect(screen.getByRole("button", { name: "View Chart" })).toHaveAttribute(
-      "aria-expanded",
-      "false"
-    );
-    expect(document.querySelector('[data-region="meme-chart"]')).toBeNull();
   });
 
   it("comes back to the memecoin list from the ticket without leaving the page", () => {
@@ -1051,665 +754,5 @@ describe("MobileMarketView, the memecoin tap-to-screen ticket", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("searchbox", { name: MEME_SEARCH })).toBeEnabled();
-  });
-});
-
-describe("MobileMarketView, the memecoin catalogue", () => {
-  const switchGroup = () => screen.getByRole("group", { name: "Which memecoins to list" });
-
-  it("opens on All, and Curated narrows the catalogue and the search", () => {
-    memes.tokens = [memeToken({ symbol: "SAFE", name: "Safe" })];
-    memes.allTokens = [
-      memeToken({ symbol: "SAFE", name: "Safe" }),
-      memeToken({ symbol: "WILD", name: "Wild", riskLevel: "HIGH" }),
-    ];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(memeViews.catalog.at(-1)).toBe("all");
-    expect(screen.getByText("WILD")).toBeInTheDocument();
-
-    fireEvent.click(within(switchGroup()).getByRole("button", { name: "Curated" }));
-    expect(screen.queryByText("WILD")).toBeNull();
-    expect(memeViews.catalog.at(-1)).toBe("curated");
-    expect(memeViews.search.at(-1)).toBe("curated");
-  });
-
-  it("lists the catalogue without reporting how much of it has loaded", () => {
-    memes.tokens = memeTokens(3);
-    memes.total = 11_502;
-    memes.loaded = 500;
-    memes.shownCount = 156;
-    memes.hasMore = true;
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(within(memeMarketList()).queryByText("500 of 11,502")).toBeNull();
-    expect(within(memeMarketList()).queryByText("156 shown")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-    expect(memeMarketList().querySelector('[data-region="catalog-status"]')).toBeNull();
-    expect(memes.loadMore).not.toHaveBeenCalled();
-  });
-
-  it("lists search results in place of the catalogue", () => {
-    memes.tokens = [memeToken({ symbol: "ONPAGE", name: "On page" })];
-    memes.total = 11_502;
-    memes.loaded = 500;
-    memes.hasMore = true;
-    memeSearch.active = true;
-    memeSearch.results = [memeToken({ symbol: "FOUND", name: "Found" })];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(screen.getByText("FOUND")).toBeInTheDocument();
-    expect(screen.queryByText("ONPAGE")).toBeNull();
-    expect(screen.queryByText("500 of 11,502")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-  });
-
-  // A token is chainId + address. The same address on two chains is two coins,
-  // and tapping one must open that one, not whichever the list found first.
-  it("opens the coin that was tapped when two chains share its address", () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    memes.tokens = [
-      memeToken({ symbol: "BTWIN", name: "Base twin", address: "0xsame", chainId: 8453 }),
-      memeToken({
-        symbol: "STWIN",
-        name: "Solana twin",
-        address: "0xsame",
-        chainId: SOLANA_CHAIN_ID,
-      }),
-    ];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(screen.getByText("BTWIN")).toBeInTheDocument();
-    expect(screen.getByText("STWIN")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("STWIN"));
-    expect(memeTicketProps.last?.token.symbol).toBe("STWIN");
-    expect(memeTicketProps.last?.token.chainId).toBe(SOLANA_CHAIN_ID);
-    const keyWarnings = error.mock.calls.filter((call) =>
-      call.some((part) => typeof part === "string" && part.includes("same key"))
-    );
-    expect(keyWarnings).toEqual([]);
-    error.mockRestore();
-  });
-});
-
-// The phone ticket against the trade contract: it is handed the live quote and
-// told when that quote lapsed, and a LOW_LIQUIDITY coin is confirmed before any
-// preview goes out. The ticket's own rendering of all of it (fee row, risk,
-// warnings, lapsed line) is pinned in meme-trade-ticket.test.tsx.
-describe("MobileMarketView, the memecoin ticket against the trade contract", () => {
-  const LOW = { code: "LOW_LIQUIDITY", message: "Liquidity is below $50,000." };
-
-  function openTicket(token: MemeToken) {
-    memes.tokens = [token];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    fireEvent.click(screen.getByText(token.symbol ?? ""));
-  }
-
-  it("hands the ticket the live quote", () => {
-    const quote = { platformFeeAmountFormatted: "0.025" };
-    memePreview.state.quote = quote;
-    openTicket(memeToken({ symbol: "PEPE", name: "Pepe" }));
-    expect(memeTicketProps.last?.preview).toBe(quote);
-  });
-
-  it("tells the ticket a lapsed quote lapsed, with the way to a fresh one", () => {
-    memePreview.state.expired = true;
-    openTicket(memeToken({ symbol: "PEPE", name: "Pepe" }));
-    expect(memeTicketProps.last?.preview).toBeNull();
-    expect(memeTicketProps.last?.quoteExpired).toBe(true);
-    act(() => memeTicketProps.last?.onRefreshQuote?.());
-    expect(memePreview.state.refetch).toHaveBeenCalled();
-  });
-
-  it("holds the preview for a LOW_LIQUIDITY coin until the consent is accepted", () => {
-    // Before a coin is opened there is nothing to consent to; count from here.
-    memes.tokens = [memeToken({ symbol: "THINPHONE", name: "Thin", warnings: [LOW] })];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    const fromTicket = memePreview.consented.length;
-    fireEvent.click(screen.getByText("THINPHONE"));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    act(() => memeTicketProps.last?.onAmountChange("5"));
-    const dialog = screen.getByRole("alertdialog");
-    expect(within(dialog).getByText(LOW.message)).toBeInTheDocument();
-    const whileOpen = memePreview.consented.slice(fromTicket);
-    expect(whileOpen.length).toBeGreaterThan(0);
-    expect(whileOpen.every((c) => c === false)).toBe(true);
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "I understand, continue" }));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(memePreview.consented.at(-1)).toBe(true);
-  });
-
-  it("cancels the consent by clearing the amount", () => {
-    openTicket(memeToken({ symbol: "THINPHONE2", name: "Thin 2", warnings: [LOW] }));
-    act(() => memeTicketProps.last?.onAmountChange("5"));
-    fireEvent.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" })
-    );
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(memeTicketProps.last?.amount).toBe("");
-    expect(memePreview.consented.at(-1)).toBe(false);
-  });
-
-  it("never asks for a coin without the warning", () => {
-    openTicket(memeToken({ symbol: "PEPE", name: "Pepe" }));
-    act(() => memeTicketProps.last?.onAmountChange("5"));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(memePreview.consented.every((c) => c === true)).toBe(true);
-  });
-});
-
-// The phone Memecoins tab carries the desk's Trending strip and screener
-// (ADR-2026-09-15-meme-trending-screener, 1.1): search, the view switch, the
-// strip, the toolbar, then the list, all in the list's own scroll box. The
-// list reads search results first, then the screener, then the catalogue.
-describe("MobileMarketView, the memecoin Trending strip and screener", () => {
-  function state() {
-    if (screener.state === null) throw new Error("The screener mock was not reset.");
-    return screener.state;
-  }
-
-  function region(name: string): HTMLElement | null {
-    return document.querySelector<HTMLElement>(`[data-region="${name}"]`);
-  }
-
-  function rowFor(symbol: string): HTMLElement {
-    const row = screen.getByText(symbol).closest("button");
-    if (row === null) throw new Error(`No row for ${symbol}.`);
-    return row;
-  }
-
-  const before = (a: Node, b: Node) =>
-    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-
-  it("asks the controller for the phone's trending page in the tab's view", () => {
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(screener.calls.at(-1)).toEqual({ view: "all", trendingPageSize: 3, enabled: true });
-
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "Which memecoins to list" })).getByRole("button", {
-        name: "All",
-      })
-    );
-    expect(screener.calls.at(-1)).toEqual({ view: "all", trendingPageSize: 3, enabled: true });
-  });
-
-  it("keeps the screener from asking for data while another tab is open", () => {
-    renderView();
-    expect(screener.calls.at(-1)?.enabled).toBe(false);
-    fireEvent.click(tabs()[MEMES]);
-    expect(screener.calls.at(-1)?.enabled).toBe(true);
-  });
-
-  it("puts the strip and the toolbar between the view switch and the rows, only on this tab", () => {
-    memes.tokens = [memeToken({ symbol: "PEPE", name: "Pepe" })];
-    renderView();
-    expect(region("trending")).toBeNull();
-    expect(region("screener-toolbar")).toBeNull();
-
-    fireEvent.click(tabs()[MEMES]);
-    const list = memeMarketList();
-    const strip = region("trending");
-    const toolbar = region("screener-toolbar");
-    if (strip === null || toolbar === null) throw new Error("The strip or toolbar is missing.");
-    expect(list).toContainElement(strip);
-    expect(list).toContainElement(toolbar);
-
-    const field = screen.getByRole("searchbox", { name: MEME_SEARCH });
-    const switcher = screen.getByRole("group", { name: "Which memecoins to list" });
-    expect(before(field, switcher)).toBe(true);
-    expect(before(switcher, strip)).toBe(true);
-    expect(before(strip, toolbar)).toBe(true);
-    expect(before(toolbar, rowFor("PEPE"))).toBe(true);
-    expect(within(toolbar).getByRole("group", { name: "Time window" })).toBeInTheDocument();
-
-    fireEvent.click(tabs()[SPOT]);
-    expect(region("trending")).toBeNull();
-    expect(region("screener-toolbar")).toBeNull();
-  });
-
-  it("shows the trending page's cards, ranked on from earlier pages", () => {
-    const coins = memeTokens(7);
-    state().trending.tokens = coins;
-    // Page 2 of a three-a-page phone grid: the fourth coin onwards.
-    state().trending.pageTokens = coins.slice(3, 6);
-    state().trending.page = 2;
-    state().trending.pages = 3;
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-
-    const strip = region("trending");
-    if (strip === null) throw new Error("The strip is missing.");
-    expect(within(strip).getByRole("button", { name: /^MEME3, rank 4,/ })).toBeInTheDocument();
-    expect(within(strip).getByRole("button", { name: /^MEME5, rank 6,/ })).toBeInTheDocument();
-    expect(within(strip).queryByRole("button", { name: /^MEME0,/ })).toBeNull();
-
-    fireEvent.click(within(strip).getByRole("button", { name: "Previous trending page" }));
-    expect(state().trending.setPage).toHaveBeenCalledWith(1);
-  });
-
-  // Trending's refresh reloads the page. The phone holds the same two cached
-  // reads the desk does, the board and the catalogue, so refreshing one would
-  // leave the other stale; the view hands the strip no refetch at all. The
-  // press reaches window.location.reload, which makes jsdom log "Not
-  // implemented: navigation": that log is the proof the real path ran. The
-  // reload itself is covered in the strip's own suite.
-  it("reloads the page from Trending's refresh rather than reading the board again", () => {
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    const strip = region("trending");
-    if (strip === null) throw new Error("The strip is missing.");
-    fireEvent.click(within(strip).getByRole("button", { name: "Refresh trending" }));
-    expect(state().refreshTrending).not.toHaveBeenCalled();
-    // Held down and spinning until the document is replaced, so the press does
-    // not read as one that did nothing.
-    expect(within(strip).getByRole("button", { name: "Refreshing trending" })).toBeDisabled();
-  });
-
-  it("draws the strip's skeletons while trending loads", () => {
-    state().trending.isLoading = true;
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(document.querySelectorAll('[data-skeleton="trending-card"]')).toHaveLength(3);
-  });
-
-  it("opens the meme ticket for a tapped trending card, as a row does", () => {
-    const hot = memeToken({ symbol: "HOT", name: "Hot", address: "0xhot" });
-    state().trending.tokens = [hot];
-    state().trending.pageTokens = [hot];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-
-    fireEvent.click(screen.getByRole("button", { name: /^HOT, rank 1,/ }));
-    expect(screen.getByTestId("meme-trade-ticket")).toBeInTheDocument();
-    expect(memeTicketProps.last?.token.symbol).toBe("HOT");
-    expect(memeMarketList()).not.toBeVisible();
-  });
-
-  it("lists the screener's rows while it is active", () => {
-    memes.tokens = [memeToken({ symbol: "CATALOG", name: "Catalogue" })];
-    memes.total = 11_502;
-    memes.loaded = 500;
-    memes.shownCount = 156;
-    const s = state();
-    s.active = true;
-    s.count = 1;
-    s.filters = { bounds: { marketCap: { max: "1000000" } }, sort: null };
-    s.list.tokens = [memeToken({ symbol: "SCREENED", name: "Screened" })];
-    s.list.total = 40;
-    s.list.loaded = 40;
-    s.list.shownCount = 38;
-    s.list.hasMore = true;
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-
-    expect(screen.getByText("SCREENED")).toBeInTheDocument();
-    expect(screen.queryByText("CATALOG")).toBeNull();
-    expect(memeMarketList().querySelector('[data-region="catalog-status"]')).toBeNull();
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-    expect(s.list.loadMore).not.toHaveBeenCalled();
-    expect(memes.loadMore).not.toHaveBeenCalled();
-  });
-
-  it("shows the screener's loading, empty and error states rather than the catalogue's", () => {
-    memes.tokens = [memeToken({ symbol: "CATALOG", name: "Catalogue" })];
-    const s = state();
-    s.active = true;
-    s.filters = { bounds: {}, sort: { by: "volume", order: "desc" } };
-    s.list.isLoading = true;
-    const { rerender } = renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(screen.queryByText("CATALOG")).toBeNull();
-    expect(memeMarketList().querySelectorAll(".animate-pulse.rounded-full.size-9")).toHaveLength(6);
-
-    s.list.isLoading = false;
-    rerender();
-    expect(
-      screen.getByText("No coins match these filters. Try widening a range.")
-    ).toBeInTheDocument();
-
-    s.list.error = new Error("scan timed out");
-    rerender();
-    expect(screen.getByText("These coins can't be filtered right now.")).toBeInTheDocument();
-    expect(screen.queryByText("No coins match these filters. Try widening a range.")).toBeNull();
-  });
-
-  it("returns the list to page 1 when the applied filters change", () => {
-    const s = state();
-    s.active = true;
-    s.filters = { bounds: {}, sort: { by: "liquidity", order: "desc" } };
-    s.listQuery = "sortBy=liquidity&sortOrder=desc";
-    s.resetKey = s.listQuery;
-    s.list.tokens = memeTokens(9);
-    const { rerender } = renderView();
-    fireEvent.click(tabs()[MEMES]);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    const liveStatus = () => memeMarketList().querySelector('[aria-live="polite"].sr-only');
-    expect(liveStatus()).toHaveTextContent("Page 2 of 2");
-
-    s.filters = { bounds: {}, sort: { by: "liquidity", order: "asc" } };
-    s.listQuery = "sortBy=liquidity&sortOrder=asc";
-    s.resetKey = s.listQuery;
-    rerender();
-    expect(liveStatus()).toHaveTextContent("Page 1 of 2");
-  });
-
-  it("lets a search take the list over while the screener waits, with Trending still showing", () => {
-    const hot = memeToken({ symbol: "HOT", name: "Hot", address: "0xhot" });
-    const s = state();
-    s.active = true;
-    s.count = 1;
-    s.filters = { bounds: { liquidity: { min: "100000" } }, sort: null };
-    s.list.tokens = [memeToken({ symbol: "SCREENED", name: "Screened" })];
-    s.list.total = 40;
-    s.list.loaded = 40;
-    s.trending.tokens = [hot];
-    s.trending.pageTokens = [hot];
-    memeSearch.active = true;
-    memeSearch.results = [memeToken({ symbol: "FOUND", name: "Found" })];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-
-    expect(screen.getByText("FOUND")).toBeInTheDocument();
-    expect(screen.queryByText("SCREENED")).toBeNull();
-    expect(screen.queryByText("40 of 40")).toBeNull();
-    expect(screen.getByText("Filters are paused while you search.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^HOT, rank 1,/ })).toBeInTheDocument();
-  });
-
-  it("does not say the filters are paused when nothing is being searched", () => {
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(screen.queryByText("Filters are paused while you search.")).toBeNull();
-  });
-
-  it("reads each row's change over the selected window, with a bar under it", () => {
-    state().timeframe = "1h";
-    memes.tokens = [
-      memeToken({
-        symbol: "MOVER",
-        name: "Mover",
-        priceChange24hPercent: "4.2",
-        activity: {
-          "1h": { volumeUsd: null, transactions: null, traders: null, priceChangePercent: "12.34" },
-        },
-      }),
-      memeToken({
-        symbol: "QUIET",
-        name: "Quiet",
-        address: "0xquiet",
-        priceChange24hPercent: "4.2",
-      }),
-    ];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-
-    const mover = rowFor("MOVER");
-    expect(within(mover).getByText("+12.34%")).toBeInTheDocument();
-    expect(within(mover).queryByText("+4.20%")).toBeNull();
-    const bar = mover.querySelector<HTMLElement>('[aria-hidden="true"] > .bg-up');
-    expect(bar?.style.width).toBe("12%");
-
-    // No 1h reading is not the 24h one: it stays pending, and draws no bar.
-    const quiet = rowFor("QUIET");
-    expect(within(quiet).getByText("—")).toBeInTheDocument();
-    expect(within(quiet).queryByText("+4.20%")).toBeNull();
-    expect(quiet.querySelector(".bg-up, .bg-down")).toBeNull();
-  });
-
-  it("keeps the 24h change the rows showed before the screener, at 24h", () => {
-    memes.tokens = [memeToken({ symbol: "PEPE", name: "Pepe", priceChange24hPercent: "-3.5" })];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(within(rowFor("PEPE")).getByText("-3.50%")).toBeInTheDocument();
-  });
-
-  it("adds the sorted metric to the name line for a volume sort", () => {
-    const s = state();
-    s.active = true;
-    s.filters = { bounds: {}, sort: { by: "volume", order: "desc" } };
-    s.list.tokens = [memeToken({ symbol: "BUSY", name: "Busy coin", volume24hUsd: "1250000" })];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-
-    const metric = rowFor("BUSY").querySelector('[data-row-metric="volume"]');
-    expect(metric).toHaveTextContent("$1.25M");
-    expect(within(rowFor("BUSY")).getByText("Busy coin")).toBeInTheDocument();
-  });
-
-  // Search results are not in the sort's order, so the figure would explain
-  // nothing there.
-  it("leaves the sorted metric off search results", () => {
-    const s = state();
-    s.active = true;
-    s.filters = { bounds: {}, sort: { by: "volume", order: "desc" } };
-    memeSearch.active = true;
-    memeSearch.results = [memeToken({ symbol: "FOUND", name: "Found", volume24hUsd: "900" })];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(rowFor("FOUND").querySelector("[data-row-metric]")).toBeNull();
-  });
-
-  it("reads an age sort against the clock", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-09-15T12:00:00Z"));
-    try {
-      const s = state();
-      s.active = true;
-      s.filters = { bounds: {}, sort: { by: "age", order: "asc" } };
-      s.list.tokens = [
-        memeToken({ symbol: "YOUNG", name: "Young", pairCreatedAt: "2026-09-15T10:30:00Z" }),
-      ];
-      renderView();
-      fireEvent.click(tabs()[MEMES]);
-      expect(rowFor("YOUNG").querySelector('[data-row-metric="age"]')).toHaveTextContent("1h");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("adds nothing to the name line for a price or market cap sort, which the row already shows", () => {
-    const s = state();
-    s.active = true;
-    s.filters = { bounds: {}, sort: { by: "price", order: "desc" } };
-    s.list.tokens = [memeToken({ symbol: "PRICEY", name: "Pricey" })];
-    const { rerender } = renderView();
-    fireEvent.click(tabs()[MEMES]);
-    expect(rowFor("PRICEY").querySelector("[data-row-metric]")).toBeNull();
-
-    s.filters = { bounds: {}, sort: { by: "marketCap", order: "desc" } };
-    rerender();
-    expect(rowFor("PRICEY").querySelector("[data-row-metric]")).toBeNull();
-  });
-
-  it("marks the top three gainers of the visible page", () => {
-    memes.tokens = [
-      memeToken({ symbol: "UP10", name: "a", address: "0x1", priceChange24hPercent: "10" }),
-      memeToken({ symbol: "UP50", name: "b", address: "0x2", priceChange24hPercent: "50" }),
-      memeToken({ symbol: "DOWN", name: "c", address: "0x3", priceChange24hPercent: "-5" }),
-      memeToken({ symbol: "UP20", name: "d", address: "0x4", priceChange24hPercent: "20" }),
-      memeToken({ symbol: "UP1", name: "e", address: "0x5", priceChange24hPercent: "1" }),
-    ];
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-
-    const flame = (symbol: string) =>
-      within(rowFor(symbol)).queryByRole("img", { name: "Top gainer on this page" });
-    expect(flame("UP50")).toBeInTheDocument();
-    expect(flame("UP20")).toBeInTheDocument();
-    expect(flame("UP10")).toBeInTheDocument();
-    expect(flame("UP1")).toBeNull();
-    expect(flame("DOWN")).toBeNull();
-  });
-
-  it("keeps a ticket opened from Trending on the fresher trending copy", () => {
-    const hot = memeToken({ symbol: "HOT", name: "Hot", address: "0xhot", priceUsd: "1.11" });
-    const s = state();
-    s.trending.tokens = [hot];
-    s.trending.pageTokens = [hot];
-    const { rerender } = renderView();
-    fireEvent.click(tabs()[MEMES]);
-    fireEvent.click(screen.getByRole("button", { name: /^HOT, rank 1,/ }));
-    expect(memeTicketProps.last?.token).toBe(hot);
-
-    const fresher = { ...hot, priceUsd: "2.22" };
-    s.trending.tokens = [fresher];
-    s.trending.pageTokens = [fresher];
-    rerender();
-    expect(memeTicketProps.last?.token).toBe(fresher);
-  });
-});
-
-// The phone's search box is wired to the cached catalogue, as the desk's is.
-// The service matches a name or a symbol; a reader has a contract address, a
-// market cap or a launch time, and those are answered from the rows the tab
-// already holds.
-describe("MobileMarketView, searching the Memecoins tab", () => {
-  const MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-
-  const sol = memeToken({
-    symbol: "SOLCOIN",
-    name: "Sol coin",
-    chainId: SOLANA_CHAIN_ID,
-    address: MINT,
-    marketCapUsd: "1530000",
-    pairCreatedAt: minutesAgo(3 * 1440 + 1),
-  });
-  const bse = memeToken({
-    symbol: "BSECOIN",
-    name: "Base coin",
-    chainId: 8453,
-    address: "0xFeEdFaCe00000000000000000000000000001111",
-    marketCapUsd: "880000",
-    pairCreatedAt: minutesAgo(400),
-  });
-
-  function openTab() {
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-  }
-
-  function type(text: string) {
-    fireEvent.change(screen.getByLabelText(MEME_SEARCH), { target: { value: text } });
-  }
-
-  const listedSymbols = () =>
-    [sol.symbol, bse.symbol].filter(
-      (symbol) => within(memeMarketList()).queryByText(symbol as string) !== null
-    );
-
-  beforeEach(() => {
-    memeSearch.real = true;
-    memes.tokens = [sol, bse];
-  });
-
-  it("hands the search hook the cached catalogue", () => {
-    openTab();
-    expect(memeSearch.catalogues.at(-1)).toBe(memes.tokens);
-  });
-
-  it("shows the whole catalogue while nothing is typed", () => {
-    openTab();
-    expect(listedSymbols()).toEqual(["SOLCOIN", "BSECOIN"]);
-    // And typing, then clearing, puts the list back rather than emptying it.
-    type("SOLCOIN");
-    expect(listedSymbols()).toEqual(["SOLCOIN"]);
-    type("");
-    expect(listedSymbols()).toEqual(["SOLCOIN", "BSECOIN"]);
-  });
-
-  it("finds a coin by its contract address", () => {
-    openTab();
-    type(MINT.slice(0, 12));
-    expect(listedSymbols()).toEqual(["SOLCOIN"]);
-    // Well inside the debounce, so the cache answered and the service was not
-    // asked at all.
-    expect(searchTokens).not.toHaveBeenCalled();
-  });
-
-  it("finds a coin by its market cap", () => {
-    openTab();
-    type("$1.5M");
-    expect(listedSymbols()).toEqual(["SOLCOIN"]);
-  });
-
-  it("finds a coin by its age", () => {
-    openTab();
-    type("3d");
-    expect(listedSymbols()).toEqual(["SOLCOIN"]);
-    type("6h");
-    expect(listedSymbols()).toEqual(["BSECOIN"]);
-  });
-});
-
-// The walk gives up after a run of refusals and nothing restarted it, so the
-// tab held part of the catalogue, said nothing, and read as a finished list.
-// This is the way out of that state, and the only one the reader has.
-describe("MobileMarketView when the catalogue walk has given up", () => {
-  function openMemes() {
-    renderView();
-    fireEvent.click(tabs()[MEMES]);
-    return memeMarketList();
-  }
-
-  it("offers the way on, and pressing it restarts the walk", () => {
-    memes.tokens = memeTokens(9);
-    memes.hasMore = true;
-    memes.progress.status = "stalled";
-    const list = openMemes();
-    fireEvent.click(within(list).getByRole("button", { name: "Load the rest" }));
-    expect(memes.progress.retry).toHaveBeenCalledOnce();
-  });
-
-  // The rule on this surface: it never says how much of the catalogue is held.
-  // Being honest that the list is short does not need a figure.
-  it("says the list is short without reporting a count", () => {
-    memes.tokens = memeTokens(9);
-    memes.hasMore = true;
-    memes.progress.status = "stalled";
-    const list = openMemes();
-    expect(within(list).getByText("The list is incomplete").textContent).not.toMatch(/\d/);
-    expect(list.querySelector('[data-region="catalog-status"]')).toBeNull();
-  });
-
-  it("is absent while the walk is still going", () => {
-    memes.tokens = memeTokens(9);
-    memes.hasMore = true;
-    memes.progress.status = "walking";
-    const list = openMemes();
-    expect(within(list).queryByRole("button", { name: "Load the rest" })).toBeNull();
-  });
-
-  // Rate limited waits it out and resumes itself, so the bar says so and asks
-  // for nothing: a press here would be wasted.
-  it("is absent while the walk is only rate limited, which says it will resume", () => {
-    memes.tokens = memeTokens(9);
-    memes.hasMore = true;
-    memes.progress.status = "rate-limited";
-    const list = openMemes();
-    expect(within(list).queryByRole("button", { name: "Load the rest" })).toBeNull();
-    expect(within(list).getByText("Paused, continuing shortly")).toBeInTheDocument();
-  });
-
-  it("is absent once the catalogue is whole", () => {
-    memes.tokens = memeTokens(25);
-    const list = openMemes();
-    expect(within(list).queryByRole("button", { name: "Load the rest" })).toBeNull();
-  });
-
-  // A search is its own finished list. The catalogue behind it may be stalled,
-  // but these rows are not the ones missing anything.
-  it("is absent over a search's own results", () => {
-    memes.tokens = memeTokens(9);
-    memes.hasMore = true;
-    memes.progress.status = "stalled";
-    memeSearch.active = true;
-    memeSearch.results = memeTokens(9);
-    const list = openMemes();
-    expect(within(list).queryByRole("button", { name: "Load the rest" })).toBeNull();
   });
 });

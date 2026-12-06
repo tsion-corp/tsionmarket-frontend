@@ -1,6 +1,4 @@
-import { clerkMiddleware } from "@clerk/nextjs/server";
-import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
-import { isReferralCode } from "@/lib/referral-code";
+import { NextResponse, type NextRequest } from "next/server";
 
 // The route guard behind the launch gate (see lib/launch-gate.ts). While the
 // site is closed, by the clock or by ALLOW_ACCESS=false, every request except
@@ -59,38 +57,9 @@ function closedResponse(request: NextRequest): NextResponse {
   return response;
 }
 
-// A shared link carries its sharer's referral code as ?ref=<code>, on whatever
-// page it points at: a market, a Last Man round, a gist room. The /r/<code>
-// landing route is only one way in, and it is the one nobody uses when they
-// are sharing a game rather than an invite.
-//
-// The code lands in the same cookie the landing route writes, so the claim
-// afterwards is the one flow. The query stays in the address (2026-10-01): a
-// signed-in user's own code lives there on purpose so links copied from the
-// bar credit them, and the client swaps a visitor's bar to their own code once
-// they sign in (ADR-2026-10-01-referral-code-in-address-bar). Stripping it
-// here would bounce every refresh through a redirect.
-//
-// First writer wins: a visitor who already has a code keeps it. The referral
-// belongs to whoever brought them first, and a later link must not take it.
-const REF_QUERY = "ref";
-const REF_COOKIE = "ark_ref";
-const REF_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
-
-// The code to store for this request, or null. Pages only: the matcher also
-// covers /api, and a referral arrives on a page somebody opened, never on a
-// request the app made itself.
-function referralToStore(request: NextRequest): string | null {
-  if (request.nextUrl.pathname.startsWith("/api/")) return null;
-  const code = request.nextUrl.searchParams.get(REF_QUERY);
-  if (!code) return null;
-  const normalized = code.trim().toLowerCase();
-  if (!isReferralCode(normalized) || request.cookies.has(REF_COOKIE)) return null;
-  return normalized;
-}
-
-function route(request: NextRequest): NextResponse {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
   if (underMaintenance()) {
     if (MAINTENANCE_OPEN_PATHS.has(pathname)) return NextResponse.next();
     return closedResponse(request);
@@ -98,40 +67,7 @@ function route(request: NextRequest): NextResponse {
 
   if (!beforeLaunch()) return NextResponse.next();
   if (OPEN_PATHS.has(pathname)) return NextResponse.next();
-  // The query rides along, so a campaign link keeps its tags.
-  const home = new URL("/", request.url);
-  home.search = request.nextUrl.search;
-  return NextResponse.redirect(home);
-}
-
-// The gates decide the response; the referral cookie rides on whichever one
-// they chose, so a code on a closed site is still kept.
-export function gate(request: NextRequest): NextResponse {
-  const response = route(request);
-  const code = referralToStore(request);
-  if (code) {
-    // Readable by client script on purpose: the claim hook needs the value.
-    response.cookies.set(REF_COOKIE, code, {
-      maxAge: REF_MAX_AGE_SECONDS,
-      path: "/",
-      sameSite: "lax",
-    });
-  }
-  return response;
-}
-
-// Clerk runs only on deployments that have its keys, so a build without them
-// behaves exactly as before. Clerk is additive during the Decane window: it
-// reads the session and attaches its headers, but it protects nothing here
-// (routes stay public by default), and the gates above still decide the
-// response. See docs/CLERK_AND_WALLET_MIGRATION_PLAN.md.
-const clerkEnabled = Boolean(
-  process.env.CLERK_SECRET_KEY && process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-);
-const withClerk = clerkEnabled ? clerkMiddleware((_auth, request) => gate(request)) : null;
-
-export function proxy(request: NextRequest, event: NextFetchEvent) {
-  return withClerk ? withClerk(request, event) : gate(request);
+  return NextResponse.redirect(new URL("/", request.url));
 }
 
 export const config = {

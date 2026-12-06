@@ -70,11 +70,7 @@ describe("createServiceClient", () => {
   it("routes an authed read through apiFetch with requireAuth", async () => {
     await client.authedGet("/mine", { limit: 5 });
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(apiFetch).toHaveBeenCalledWith(
-      "/api/demo/mine?limit=5",
-      {},
-      { requireAuth: true, identity: "current" }
-    );
+    expect(apiFetch).toHaveBeenCalledWith("/api/demo/mine?limit=5", {}, { requireAuth: true });
     // And the public path must NOT be given credentials.
     expect(apiFetch).not.toHaveBeenCalledWith("/api/demo/mine?limit=5", {}, { anonymous: true });
   });
@@ -88,14 +84,14 @@ describe("createServiceClient", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ amount: "1" }),
       },
-      { requireAuth: true, identity: "current" }
+      { requireAuth: true }
     );
 
     await client.post("/resign");
     expect(apiFetch).toHaveBeenLastCalledWith(
       "/api/demo/resign",
       { method: "POST" },
-      { requireAuth: true, identity: "current" }
+      { requireAuth: true }
     );
   });
 
@@ -116,14 +112,14 @@ describe("createServiceClient", () => {
     expect(apiFetch).toHaveBeenLastCalledWith(
       "/api/demo/note",
       expect.objectContaining({ method: "PUT" }),
-      { requireAuth: true, identity: "current" }
+      { requireAuth: true }
     );
 
     await client.del("/note", { id: 1 });
     expect(apiFetch).toHaveBeenLastCalledWith(
       "/api/demo/note",
       expect.objectContaining({ method: "DELETE" }),
-      { requireAuth: true, identity: "current" }
+      { requireAuth: true }
     );
   });
 

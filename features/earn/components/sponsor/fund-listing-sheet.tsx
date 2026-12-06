@@ -6,13 +6,11 @@ import { ModalShell } from "@/components/ui/modal-shell";
 import { AsyncLoading } from "@/components/ui/async-state";
 import { useFundListing } from "@/features/earn/hooks/use-earn-sponsor-listings";
 import { useEvmSendBatch } from "@/hooks/use-evm-send";
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { useWallets } from "@privy-io/react-auth";
 import { fetchEscrowQuote } from "@/features/earn/lib/api/sponsor-dashboard";
 import { buildDepositCalls } from "@/features/earn/lib/escrow";
-import { friendlyError, isShortBalanceError } from "@/lib/errors";
+import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
-import { useAddFundsAction } from "@/hooks/use-funds-modal";
-import { useRequireSession } from "@/hooks/use-require-session";
 
 interface FundListingSheetProps {
   open: boolean;
@@ -28,14 +26,12 @@ interface FundListingSheetProps {
 // reads it back off chain before it will call the listing funded. This service
 // never holds the money and never sees a key.
 export function FundListingSheet({ open, onClose, listingId, onFunded }: FundListingSheetProps) {
-  const requireSession = useRequireSession();
-  const fundsAction = useAddFundsAction();
   const fund = useFundListing();
   const sendBatch = useEvmSendBatch();
-  const { evmAddress } = useAuthSession();
+  const { wallets } = useWallets();
   // The embedded wallet this deposit is sent from. Passed on so a first-time
   // funder's account has an address the service can verify the deposit against.
-  const walletAddress = evmAddress ?? undefined;
+  const walletAddress = wallets.find((w) => w.walletClientType === "privy")?.address;
 
   // Fetched only while the sheet is open, and never cached: the amount and the
   // refund deadline are both derived from now, so a stale quote would be
@@ -54,7 +50,6 @@ export function FundListingSheet({ open, onClose, listingId, onFunded }: FundLis
   const busy = fund.isPending;
 
   async function onDeposit() {
-    if (!requireSession("fund")) return;
     if (!quote) return;
 
     const alreadyPaid = quote.depositedOnChain === true;
@@ -77,16 +72,13 @@ export function FundListingSheet({ open, onClose, listingId, onFunded }: FundLis
     } catch (error) {
       // Covers both halves: a wallet the sponsor dismissed, and a deposit the
       // service would not accept. Both say what actually went wrong.
-      toast.error(friendlyError(error, "That deposit didn't go through."), {
-        id,
-        action: isShortBalanceError(error) ? fundsAction : undefined,
-      });
+      toast.error(friendlyError(error, "That deposit didn't go through."), { id });
     }
   }
 
   return (
     <ModalShell open={open} onClose={onClose}>
-      <div className="flex flex-col gap-4 p-5" data-sensitive="balance">
+      <div className="flex flex-col gap-4 p-5" data-sensitive="balance" data-broadcast-suspend>
         <div>
           <h2 className="ws-display text-[18px] text-white">Fund the reward</h2>
           <p className="mt-1 font-sans text-[12.5px] font-normal text-white/50">

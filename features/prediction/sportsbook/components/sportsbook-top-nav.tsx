@@ -1,13 +1,12 @@
 "use client";
-import { useAuthSession } from "@/hooks/use-auth-session";
 
 import Link from "next/link";
 import { useDeferredValue, useState } from "react";
+import { usePrivy } from "@privy-io/react-auth";
 import { MarketLogo } from "@/components/ui/market-logo";
 import { PredictionCategoryButton } from "@/features/prediction/components/prediction-category-drawer";
 import { useSportsbookSearch } from "../hooks/use-sportsbook";
 import { SportIcon } from "./sport-icon";
-import { openSignIn } from "@/hooks/use-sign-in";
 
 function SearchIcon() {
   return (
@@ -37,8 +36,7 @@ export function SportsbookTopNav({
   categoriesOpen: boolean;
   onOpenCategories: () => void;
 }) {
-  const { authenticated } = useAuthSession();
-  const login = openSignIn;
+  const { authenticated, login } = usePrivy();
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const searchQuery = useSportsbookSearch(deferredSearch);
@@ -120,7 +118,7 @@ export function SportsbookTopNav({
               href="/prediction/markets?view=tickets"
               className="flex items-center gap-2 rounded-lg border border-[#b9fcff] bg-[#b9fcff] px-4 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#b9fcff]/90"
             >
-              My tickets
+              My bets
             </Link>
           ) : (
             <button

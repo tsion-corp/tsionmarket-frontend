@@ -1,17 +1,17 @@
 "use client";
 
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSocialWallet } from "decane-connect-kit";
+import { usePrivy } from "@privy-io/react-auth";
 import { queryKeys } from "@/lib/query-keys";
-import { useAuthSession } from "@/hooks/use-auth-session";
-import type { Profile } from "@/lib/user";
+import { deriveProfile, getWalletAddress, isWalletDelegated } from "@/lib/user";
 import { fetchCurrentUser, type AuthMeResponse } from "@/lib/api/services/user";
 
 export interface UserSessionData {
-  /** Kept for shape compatibility; Decane has no Privy user object. */
-  user: null;
+  /** The raw Privy user object */
+  user: ReturnType<typeof usePrivy>["user"];
   /** Derived profile information (display name, email, avatarSeed) */
-  profile: Profile;
+  profile: ReturnType<typeof deriveProfile>;
   /** The user's primary embedded Ethereum wallet address */
   evmAddress: string | null;
   /** The user's primary embedded Solana wallet address */
@@ -42,12 +42,9 @@ export interface UserSessionData {
  * network requests or manually deriving wallet addresses and profiles.
  */
 export function useUser(): UserSessionData {
-  const { ready, authenticated, evmAddress, solanaAddress, profile } = useAuthSession();
-  // Decane has no "delegation": an unlocked session can sign natively. Consumers
-  // that gated signing on Privy delegation gate on this instead.
-  const { isUnlocked } = useSocialWallet();
+  const { ready, authenticated, user } = usePrivy();
 
-  const enabled = ready && authenticated;
+  const enabled = ready && authenticated && !!user;
 
   const {
     data: verifiedSession,
@@ -63,14 +60,30 @@ export function useUser(): UserSessionData {
     retry: 1,
   });
 
+  const evmAddress = useMemo(() => getWalletAddress(user, "ethereum"), [user]);
+  const solanaAddress = useMemo(() => getWalletAddress(user, "solana"), [user]);
+  const profile = useMemo(() => deriveProfile(user), [user]);
+
+  const isEvmDelegated = useMemo(() => {
+    if (!user) return false;
+    return isWalletDelegated(user, "ethereum");
+  }, [user]);
+
+  const isSolanaDelegated = useMemo(() => {
+    if (!user) return false;
+    return isWalletDelegated(user, "solana");
+  }, [user]);
+
+  const isDelegated = isEvmDelegated || isSolanaDelegated;
+
   return {
-    user: null,
+    user,
     profile,
     evmAddress,
     solanaAddress,
-    isEvmDelegated: isUnlocked,
-    isSolanaDelegated: isUnlocked,
-    isDelegated: isUnlocked,
+    isEvmDelegated,
+    isSolanaDelegated,
+    isDelegated,
     verifiedSession: verifiedSession ?? null,
     isAuthenticated: authenticated,
     isLoading: !ready || (enabled && isQueryLoading),

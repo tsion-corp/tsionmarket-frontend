@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { SelectField, TextAreaField, TextField } from "@/features/earn/components/form-field";
 import { ImageUploadField } from "@/features/earn/components/image-upload-field";
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { useWallets } from "@privy-io/react-auth";
 import { useCompleteTalentProfile } from "@/features/earn/hooks/use-earn-talent";
 import { useScrollToFirstError } from "@/hooks/use-scroll-to-first-error";
 import {
@@ -13,7 +13,6 @@ import {
 } from "@/features/earn/lib/api/types";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
-import { useRequireSession } from "@/hooks/use-require-session";
 
 // Lowercase letters, numbers, underscores and hyphens. The same rule the
 // service applies, checked here so a bad handle is caught under the field
@@ -77,17 +76,16 @@ function validate(state: FormState): FormErrors {
 // between a signed-in user and being able to enter a listing at all: the
 // service refuses a submission until this is filled in.
 export function TalentProfileForm({ existing, onDone, submitLabel }: TalentProfileFormProps) {
-  const requireSession = useRequireSession();
   const [state, setState] = useState<FormState>(() => initialState(existing));
   const [errors, setErrors] = useState<FormErrors>({});
   const formRef = useRef<HTMLFormElement>(null);
   useScrollToFirstError(formRef, errors);
   const complete = useCompleteTalentProfile();
-  const { evmAddress } = useAuthSession();
+  const { wallets } = useWallets();
   // Captured rather than typed. This is where a reward is paid, so a hand-typed
   // address is a way to lose money to a typo; the connected wallet is already
   // the right answer.
-  const walletAddress = evmAddress ?? undefined;
+  const walletAddress = wallets.find((w) => w.walletClientType === "privy")?.address;
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setState((prev) => ({ ...prev, [key]: value }));
@@ -95,7 +93,6 @@ export function TalentProfileForm({ existing, onDone, submitLabel }: TalentProfi
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!requireSession("submit")) return;
     const found = validate(state);
     setErrors(found);
     if (Object.keys(found).length) return;

@@ -5,26 +5,8 @@ const privy = vi.hoisted(() => ({
   state: { user: null as unknown, ready: false, authenticated: false },
 }));
 
-// The wallet hook reads the session through the Decane-backed seam. The cases
-// below still describe the browser session as a Privy-shaped `user` with
-// linked accounts, so translate that shape into the seam's addresses here.
-function linkedWallet(chain: "ethereum" | "solana"): string | null {
-  const user = privy.state.user as {
-    linkedAccounts?: { type: string; chainType?: string; address?: string }[];
-  } | null;
-  const account = user?.linkedAccounts?.find((a) => a.type === "wallet" && a.chainType === chain);
-  return account?.address ?? null;
-}
-
-vi.mock("@/hooks/use-auth-session", () => ({
-  useAuthSession: () => ({
-    ready: privy.state.ready,
-    authenticated: privy.state.authenticated,
-    evmAddress: privy.state.authenticated ? linkedWallet("ethereum") : null,
-    solanaAddress: privy.state.authenticated ? linkedWallet("solana") : null,
-    profile: { name: "", email: "", avatarSeed: "" },
-    logout: vi.fn(),
-  }),
+vi.mock("@privy-io/react-auth", () => ({
+  usePrivy: () => privy.state,
 }));
 
 import { ServerSessionProvider, useSessionWallet } from "@/components/providers/server-session";
@@ -58,8 +40,7 @@ describe("useSessionWallet", () => {
         <Wallet chain="solana" />
       </ServerSessionProvider>
     );
-    expect(screen.getByTestId("ethereum")).toHaveTextContent("0xserver");
-    // Base58, so the case is the address. Only the EVM one is folded.
+    expect(screen.getByTestId("ethereum")).toHaveTextContent("0xServer");
     expect(screen.getByTestId("solana")).toHaveTextContent("SoLServer");
   });
 
@@ -71,7 +52,7 @@ describe("useSessionWallet", () => {
         <Wallet chain="solana" />
       </ServerSessionProvider>
     );
-    expect(screen.getByTestId("ethereum")).toHaveTextContent("0xprivy");
+    expect(screen.getByTestId("ethereum")).toHaveTextContent("0xPrivy");
     // Privy lists no Solana wallet for this user. The server's snapshot must
     // not stand in: it could belong to whoever the cookie named when the page
     // rendered, and Privy has since become the authority.
@@ -99,29 +80,9 @@ describe("useSessionWallet", () => {
     expect(screen.getByTestId("ethereum")).toHaveTextContent("none");
   });
 
-  it("keeps a Solana address exactly as Privy gives it", () => {
-    privy.state = {
-      user: {
-        id: "user_1",
-        linkedAccounts: [
-          {
-            type: "wallet",
-            walletClientType: "privy",
-            chainType: "solana",
-            address: "SoLPrivyWallet",
-          },
-        ],
-      },
-      ready: true,
-      authenticated: true,
-    };
-    render(<Wallet chain="solana" />);
-    expect(screen.getByTestId("solana")).toHaveTextContent("SoLPrivyWallet");
-  });
-
   it("works outside the provider, from Privy alone", () => {
     privy.state = { user: privyUser, ready: true, authenticated: true };
     render(<Wallet chain="ethereum" />);
-    expect(screen.getByTestId("ethereum")).toHaveTextContent("0xprivy");
+    expect(screen.getByTestId("ethereum")).toHaveTextContent("0xPrivy");
   });
 });

@@ -1,9 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
-import { useRequireSession } from "@/hooks/use-require-session";
-import { useSignedIn } from "@/hooks/use-signed-in";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -16,47 +14,25 @@ import {
   type MemeMarketMetricsData,
   type MemeMetricValue,
 } from "@/features/trade/components/meme-market-metrics";
-import { AppModalHost, useAppModals } from "@/components/layout/modals/app-modals";
-import { MemeRiskSummary, QuoteExpiredNote } from "@/features/trade/components/meme-bits";
-import { MemeRiskConsent } from "@/features/trade/components/meme-risk-consent";
 import { MemeSellPanel } from "@/features/trade/components/meme-sell-panel";
 import { MemeSettlementTracker } from "@/features/trade/components/meme-settlement-tracker";
 import { MemeTradeSheet } from "@/features/trade/components/meme-trade-sheet";
-import { useCatalogLookahead } from "@/features/trade/hooks/use-catalog-lookahead";
+import { useMemeCatalog, useMemeSearch } from "@/features/trade/hooks/use-meme-tokens";
 import {
-  useMemeCatalog,
-  useMemeSearch,
-  useMemeToken,
-} from "@/features/trade/hooks/use-meme-tokens";
-import {
-  memeOutcomeToast,
   useMemePreview,
   useMemeTrade,
-  usePreviewRelink,
   type MemeTradeInput,
   type TradePhase,
 } from "@/features/trade/hooks/use-meme-trade";
-import { useRiskConsent } from "@/features/trade/hooks/use-risk-consent";
 import { useCoingeckoId } from "@/hooks/use-coingecko-id";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useMarketHandoff } from "@/hooks/use-market-handoff";
 import { usePortfolio } from "@/hooks/use-portfolio";
-import { MemeViewSwitch } from "@/features/trade/components/meme-catalog-controls";
-import { MemeScreenerToolbar } from "@/features/trade/components/meme-screener-toolbar";
-import {
-  MemeTrendingStrip,
-  TRENDING_DESK_PAGE_SIZE,
-} from "@/features/trade/components/meme-trending-strip";
-import { useMemeScreener } from "@/features/trade/hooks/use-meme-screener";
-import { DEFAULT_DISCOVERY_VIEW, catalogKey, type DiscoveryView } from "@/lib/meme/catalog";
-import { heatShares, topGainerKeys } from "@/lib/meme/momentum";
 import { scopeOf } from "@/lib/portfolio/fresh-scope";
 import { displaySymbol } from "@/lib/buy";
 import { friendlyError } from "@/lib/errors";
 import { compactUsd, isValidTradeAmount, type MemeToken, type SwapPreview } from "@/lib/meme/api";
-import { chartUp, platformFeeText } from "@/lib/meme/format";
 import { SOLANA_CHAIN_ID, chainSlug, networkOf } from "@/lib/meme/chain";
-import { memeChartSource } from "@/lib/meme/chart-source";
 import { buyFunding, estimateReceive, type BuyFunding } from "@/lib/meme/funding";
 import { exceedsHeld } from "@/lib/meme/sell-amount";
 import { toast } from "@/lib/toast";
@@ -72,6 +48,10 @@ import { belowMinimumBuy, minimumBuyUsd } from "@/lib/trade/minimums";
 // chart is disclosed, and whether the market metrics are. So there is one
 // route, one catalogue and one rail, and the state lives here because
 // MemeDesktopBoard is presentational and owns none of it.
+
+// The catalogue arrives in one request and is filtered here, the same way the
+// phone's grid reads it, so both interfaces share one cache entry.
+const CATALOG_LIMIT = 500;
 
 // Matches the trade sheet: long enough that typing an amount does not spend a
 // quote per keystroke, short enough that the ticket settles while you look at
@@ -89,9 +69,9 @@ const USD_DECIMALS = 6;
 const CHART_DRAW_HEIGHT = 186;
 const CHART_AREA_HEIGHT = 248;
 
-// The chart pulls lightweight-charts (~168KB), so it loads as its own chunk
-// after the desk rather than inside the page's first bundle. The spot desk and
-// the modal host load their charts the same way.
+// The chart pulls lightweight-charts (~168KB) and the panel starts collapsed,
+// so the bundle only arrives once someone opens "View Chart". Same reason the
+// spot desk and the modal host load their charts this way.
 const AssetChart = dynamic(() => import("@/components/ui/asset-chart").then((m) => m.AssetChart), {
   ssr: false,
 });
@@ -130,15 +110,8 @@ function MemeDeskChart({ token }: { token: MemeToken }) {
   const t = useTranslations("meme");
   // CoinGecko's asset platform ids are the same two slugs the trade service
   // uses for these chains.
-  const { id, loading: resolving } = useCoingeckoId(chainSlug(token.chainId), token.address);
-  // The pool charts whether or not the listing lookup lands, so the chart no
-  // longer waits on it: a token with a pairAddress has a source from the first
-  // render. Only a token with neither a pool nor an id waits, and only to find
-  // out which of "no chart" and "not yet" it is.
-  const source = memeChartSource(token, id);
-  const loading = source === null && resolving;
-  // A change the service did not publish is not a gain: the chart draws neutral.
-  const up = chartUp(token.priceChange24hPercent);
+  const { id, loading } = useCoingeckoId(chainSlug(token.chainId), token.address);
+  const up = Number(token.priceChange24hPercent ?? "0") >= 0;
 
   return (
     <div data-region="meme-chart">
@@ -147,14 +120,8 @@ function MemeDeskChart({ token }: { token: MemeToken }) {
           <span className="sr-only">{t("loading")}</span>
           <div aria-hidden="true" className="size-full animate-pulse rounded-[14px] bg-white/6" />
         </div>
-      ) : source ? (
-        <AssetChart
-          coingeckoId={null}
-          source={source}
-          up={up}
-          height={CHART_DRAW_HEIGHT}
-          allowCandles={false}
-        />
+      ) : id ? (
+        <AssetChart coingeckoId={id} up={up} height={CHART_DRAW_HEIGHT} allowCandles={false} />
       ) : (
         <div
           style={{ height: CHART_AREA_HEIGHT }}
@@ -174,20 +141,12 @@ interface MemeBuyTicketProps {
   onAmountChange: (amount: string) => void;
   /** What the buy can draw on, and whether it needs the Solana move first. */
   funding: BuyFunding;
-  /** The live quote, or null: useMemePreview already blanks a lapsed one. */
   preview: SwapPreview | null;
   previewLoading: boolean;
   previewError: unknown;
-  /** The quote lapsed at its expiresAt; the ticket says so and offers a fresh one. */
-  quoteExpired: boolean;
-  onRefreshQuote: () => void;
   onBuy: () => Promise<void>;
   phase: TradePhase;
-  // The trade hook's failure as thrown; the ticket chooses the copy.
-  error: unknown;
-  // Opens the deposit flow. A buy the balance cannot cover grows a Top Up
-  // button beside a disabled Buy; omit it and the button never appears.
-  onAddFunds?: () => void;
+  error: string | null;
 }
 
 const DECIMAL_INPUT = /^\d*\.?\d*$/;
@@ -206,17 +165,11 @@ function MemeBuyTicket({
   preview,
   previewLoading,
   previewError,
-  quoteExpired,
-  onRefreshQuote,
   onBuy,
   phase,
   error,
-  onAddFunds,
 }: MemeBuyTicketProps) {
   const t = useTranslations("meme");
-  const signedOut = useSignedIn() === "no";
-  const requireSession = useRequireSession();
-  const tErr = useTranslations("tradeErrors");
   const [submitting, setSubmitting] = useState(false);
 
   const symbol = displaySymbol(token.symbol ?? "");
@@ -232,11 +185,6 @@ function MemeBuyTicket({
   const busy = submitting || phaseBusy;
   const blocked = !token.buyEnabled || overBalance || belowMin || fundingBlocked;
   const disabled = busy || blocked || !amountValid;
-
-  // The one block a deposit clears: the balance falls short, or a Solana buy
-  // can't move enough USDC across. Only then, and only when the desk handed us
-  // a deposit route, does the Top Up button stand beside Buy.
-  const showTopUp = (overBalance || fundingBlocked) && onAddFunds != null;
 
   // A Solana buy that still needs its USDC moved cannot be quoted: the trade
   // service prices it against the Solana wallet, which does not hold the money
@@ -265,7 +213,6 @@ function MemeBuyTicket({
           : t("ctaBuy", { symbol });
 
   async function submit() {
-    if (!requireSession("buy")) return;
     if (disabled) return;
     setSubmitting(true);
     try {
@@ -364,61 +311,32 @@ function MemeBuyTicket({
             {preview ? `${(preview.slippageBps / 100).toFixed(2)}%` : "—"}
           </span>
         </div>
-        {/* The fee the preview returned, never a rate the client assumes. */}
-        <div className="flex items-center justify-between">
-          <span className="text-grey-400">{t("platformFee")}</span>
-          <span className="tnum text-white">
-            {preview
-              ? platformFeeText(preview.platformFeeAmountFormatted)
-              : previewLoading
-                ? "…"
-                : "—"}
-          </span>
-        </div>
       </div>
-
-      {quoteExpired ? <QuoteExpiredNote onRetry={onRefreshQuote} /> : null}
-      <MemeRiskSummary token={token} />
 
       {funding.needsFunding && !fundingBlocked ? (
         <p className="text-[11.5px] font-normal text-white/45">{t("estimateNote")}</p>
       ) : null}
       {quoteFailed ? (
         <p className="text-down text-[12.5px] font-normal">
-          {friendlyError(previewError, t("previewFailed"), tErr)}
+          {friendlyError(previewError, t("previewFailed"))}
         </p>
       ) : null}
       {error ? (
         <p role="alert" className="text-down text-[12.5px] font-normal">
-          {friendlyError(error, t("orderFailed"), tErr)}
+          {friendlyError(error, t("orderFailed"))}
         </p>
       ) : null}
 
-      {/* A buy the balance can't cover grows a Top Up button beside a disabled
-          Buy, so the way forward lands where the dead button was rather than
-          only in the "Not enough" line above. Precision and minimum blocks are
-          the user's to fix, so only a shortfall opens the deposit route. */}
-      <div className={`flex gap-3 ${showTopUp ? "" : "flex-col"}`}>
-        <button
-          type="button"
-          onClick={() => void submit()}
-          disabled={!signedOut && disabled}
-          className={`bg-buy h-12 rounded-3xl font-sans text-base font-semibold text-white ${
-            showTopUp ? "flex-1" : "w-full"
-          } ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:opacity-90"}`}
-        >
-          {ctaLabel}
-        </button>
-        {showTopUp ? (
-          <button
-            type="button"
-            onClick={onAddFunds}
-            className="h-12 flex-1 rounded-3xl border border-white/15 bg-white/5 font-sans text-base font-semibold text-white transition-colors hover:bg-white/10"
-          >
-            {t("topUp")}
-          </button>
-        ) : null}
-      </div>
+      <button
+        type="button"
+        onClick={() => void submit()}
+        disabled={disabled}
+        className={`bg-buy h-12 w-full rounded-3xl font-sans text-base font-semibold text-white ${
+          disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:opacity-90"
+        }`}
+      >
+        {ctaLabel}
+      </button>
     </section>
   );
 }
@@ -428,11 +346,6 @@ function MemeBuyTicket({
 // the chart frame and the sell ticket are all presentational.
 function MemeDesk() {
   const t = useTranslations("meme");
-  const tErr = useTranslations("tradeErrors");
-  const tScreener = useTranslations("memeScreener");
-  // "Add funds" the buy ticket hands upward opens here, the same deposit sheet
-  // the RWA desk and dashboard use. The host is mounted at the foot of the desk.
-  const modals = useAppModals();
 
   const [query, setQuery] = useState("");
   // The catalogue arrives whole and is cut into pages here, so the list ends on
@@ -448,53 +361,31 @@ function MemeDesk() {
   const [listPageSize, setListPageSize] = useState(MEME_LIST_PAGE_SIZE);
   const [picked, setPicked] = useState<MemeToken | null>(null);
   const [side, setSide] = useState<MemeTradeSide>("BUY");
-  // The rail opens on the chart: the price is what someone checks before a
-  // trade. Closing it still unmounts the chart (see MemeDeskChart).
-  const [chartOpen, setChartOpen] = useState(true);
+  const [chartOpen, setChartOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [amount, setAmount] = useState("");
   // A Solana order is finished in the sheet; see runTrade below.
   const [sheetToken, setSheetToken] = useState<MemeToken | null>(null);
 
-  // The catalogue a server page of 500 at a time, judged by the Curated / All
-  // view; the phone's grid reads the same pages, so both share one cache entry.
-  const [view, setView] = useState<DiscoveryView>(DEFAULT_DISCOVERY_VIEW);
-  const catalog = useMemeCatalog({ view });
-  // The cached catalogue goes into the search, not just the query: an address,
-  // a market cap or an age is answered from the rows already held, and the
-  // service is still asked for the coins those rows do not cover. A search
-  // reaches the whole catalogue rather than the screener's cut of it, which is
-  // why this is `catalog` and not `source` below.
-  const search = useMemeSearch(query, view, catalog.tokens);
-  // Trending and the market screener. While filters or a sort apply, the
-  // screener's filtered list stands in for the catalogue everywhere the list
-  // reads it: rows, paging and the lookahead. A search still takes priority
-  // over both.
-  const screener = useMemeScreener({ view, trendingPageSize: TRENDING_DESK_PAGE_SIZE });
-  const source = screener.active ? screener.list : catalog;
+  const catalog = useMemeCatalog(1, CATALOG_LIMIT);
+  const search = useMemeSearch(query);
   const portfolio = usePortfolio();
-  const { walletFor, phase, error, trade, linkForPreview } = useMemeTrade();
+  const { walletFor, phase, error, trade } = useMemeTrade();
 
-  const rows = search.active ? search.results : source.tokens;
+  const rows = search.active ? search.results : catalog.tokens;
   // The picked coin stays picked while a search narrows the list, but takes
   // the fresher row whenever the catalogue still carries it.
   const sameCoin = (a: MemeToken, b: MemeToken) =>
     a.address === b.address && a.chainId === b.chainId;
-  const listed = picked ? (rows.find((row) => sameCoin(row, picked)) ?? picked) : (rows[0] ?? null);
-  // The desk trades on a fresh read of the coin, as the sheet does: a catalogue
-  // row can be minutes old, and its risk block and buy/sell switches are what
-  // the ticket acts on. The listed row stands in until the read lands, and a
-  // read for another coin never stands in for this one.
-  const { token: freshRead } = useMemeToken(listed);
-  const selected = listed && freshRead && sameCoin(freshRead, listed) ? freshRead : listed;
+  const selected = picked
+    ? (rows.find((row) => sameCoin(row, picked)) ?? picked)
+    : (rows[0] ?? null);
 
-  // A new search, a new view or newly applied filters make a different list, so
-  // the page someone was on says nothing about where to open it. A page loaded
-  // ahead appends to the same list, so it keeps the page.
-  const listKey = `${view}|${query}|${screener.resetKey}`;
-  const [pagedList, setPagedList] = useState(listKey);
-  if (listKey !== pagedList) {
-    setPagedList(listKey);
+  // A new search is a different list, so the page someone was on says nothing
+  // about where to open it.
+  const [pagedQuery, setPagedQuery] = useState(query);
+  if (query !== pagedQuery) {
+    setPagedQuery(query);
     setRequestedPage(1);
   }
 
@@ -505,44 +396,7 @@ function MemeDesk() {
   // past it.
   const pageCount = Math.max(1, Math.ceil(rows.length / listPageSize));
   const page = Math.min(Math.max(1, requestedPage), pageCount);
-  const pageRows = useMemo(
-    () => rows.slice((page - 1) * listPageSize, page * listPageSize),
-    [rows, page, listPageSize]
-  );
-  const topGainers = useMemo(
-    () => topGainerKeys(pageRows, screener.timeframe),
-    [pageRows, screener.timeframe]
-  );
-  // Heat is measured against every trending coin, not just the page showing.
-  const trendingHeat = useMemo(
-    () => heatShares(screener.trending.tokens, screener.timeframe),
-    [screener.trending.tokens, screener.timeframe]
-  );
-
-  // Nothing asks the reader to fetch: the next server page is pulled in the
-  // background while the reader is within a few pages of the end of what has
-  // loaded, so the numbered bar always has pages ahead to show. A search is its
-  // own complete list, so the catalogue is left alone while one is showing.
-  const catalogPaging = !search.active;
-  const lookahead = useCatalogLookahead({
-    enabled: catalogPaging,
-    pagesAhead: pageCount - page,
-    loaded: source.loaded,
-    shownCount: source.shownCount,
-    hasMore: source.hasMore,
-    isLoading: source.isLoading,
-    isLoadingMore: source.isLoadingMore,
-    failed: source.loadMoreFailed,
-    loadMore: source.loadMore,
-  });
-
-  function changePage(next: number) {
-    setRequestedPage(next);
-    // Past the last loaded page is the reader asking for rows that are not
-    // here yet. The lookahead may have paused on a run of empty server pages,
-    // so this asks outright; the page shows once its rows arrive.
-    if (next > pageCount && catalogPaging) lookahead.requestMore();
-  }
+  const pageRows = rows.slice((page - 1) * listPageSize, page * listPageSize);
 
   const debouncedAmount = useDebouncedValue(amount, PREVIEW_DEBOUNCE_MS);
   const buying = side === "BUY";
@@ -607,13 +461,7 @@ function MemeDesk() {
           chainId: selected.chainId,
         }
       : null;
-  // A LOW_LIQUIDITY coin is confirmed before any preview goes out, and so before
-  // any quote: the dialog opens the first time an amount is typed for it, and
-  // Cancel clears the amount. A coin without that warning never sees it.
-  const consent = useRiskConsent(selected, amount);
-  const preview = useMemePreview(previewInput, consent.consented);
-  // A never-linked wallet's first preview is refused; link it and ask again.
-  usePreviewRelink(preview.error, selected?.chainId ?? null, linkForPreview, preview.refetch);
+  const preview = useMemePreview(previewInput);
 
   function selectToken(token: MemeToken) {
     setPicked(token);
@@ -633,8 +481,7 @@ function MemeDesk() {
   // to the USD balance. Both of those live in MemeTradeSheet, so a Solana order
   // is handed there rather than run here with half the plumbing.
   async function runTrade(input: MemeTradeInput) {
-    // No quote for a LOW_LIQUIDITY coin the user has not confirmed.
-    if (!selected || !consent.consented) return;
+    if (!selected) return;
     if (input.chainId === SOLANA_CHAIN_ID) {
       setSheetToken(selected);
       return;
@@ -646,14 +493,17 @@ function MemeDesk() {
       input.side === "BUY" ? t("buyingToast", { symbol }) : t("sellingToast", { symbol })
     );
     try {
-      const result = await trade(input);
-      toast.success(memeOutcomeToast(t, result, input.side, symbol), { id: toastId });
+      await trade(input);
+      toast.success(
+        input.side === "BUY" ? t("toastBought", { symbol }) : t("toastSold", { symbol }),
+        { id: toastId }
+      );
       setAmount("");
       void portfolio.refetchUntilChanged(tradedNetworks);
     } catch (e) {
-      // The trade hook keeps the failure for the ticket's inline error; the
+      // The trade hook keeps the message for the ticket's inline error; the
       // toast is for the case where the user has already looked away.
-      toast.error(friendlyError(e, t("orderFailed"), tErr), { id: toastId });
+      toast.error(friendlyError(e, t("orderFailed")), { id: toastId });
       void portfolio.refetchFresh(tradedNetworks);
     }
   }
@@ -679,9 +529,12 @@ function MemeDesk() {
     // it, and the `self-stretch` inside the board had no height to stretch to.
     //
     // The figure is the window less what is above and below the desk in the
-    // shell: the topbar is 79px from md up. The desk's own padding is inside
-    // the figure, border-box, so the card keeps the same gutter under it as it
-    // has beside it.
+    // shell: the topbar is 79px from md up, and main reserves whatever the
+    // broadcast dock is holding at the foot of the page in --ws-live-bar, which
+    // the dock rewrites on the root element as a broadcast starts and stops, so
+    // reading it here keeps the desk correct without measuring anything. The
+    // desk's own padding is inside the figure, border-box, so the card keeps the
+    // same gutter under it as it has beside it.
     //
     // A floor, not a fixed height: a rail with the chart and the metrics both
     // open is taller than a short window, and the desk has to grow and let the
@@ -694,7 +547,7 @@ function MemeDesk() {
     // the page hands off to the phone Market page.
     <div
       data-region="meme-desk"
-      className="mx-auto flex w-full max-w-[1520px] flex-col overflow-x-auto p-4 sm:p-6 md:min-h-[calc(100dvh-79px)] lg:p-8"
+      className="mx-auto flex w-full max-w-[1520px] flex-col overflow-x-auto p-4 sm:p-6 md:min-h-[calc(100dvh-79px-var(--ws-live-bar,0px))] lg:p-8"
     >
       <MemeDesktopBoard
         tokens={pageRows}
@@ -702,64 +555,15 @@ function MemeDesk() {
         onSelect={selectToken}
         query={query}
         onQueryChange={setQuery}
-        isLoading={search.active ? search.searching : source.isLoading}
-        failed={search.active ? !!search.error : !!source.error}
+        isLoading={search.active ? search.searching : catalog.isLoading}
+        failed={search.active ? !!search.error : !!catalog.error}
         // A failed search may sit on a healthy catalogue, so the way back there
         // is clearing the search rather than asking again.
-        onRetry={search.active ? () => setQuery("") : () => void source.refetch()}
-        // A filtered list that comes back empty or fails says so in the
-        // screener's words, not as though the whole catalogue were empty or down.
-        emptyText={!search.active && screener.active ? tScreener("noMatches") : undefined}
-        unavailableText={
-          !search.active && screener.active ? tScreener("listUnavailable") : undefined
-        }
+        onRetry={search.active ? () => setQuery("") : () => void catalog.refetch()}
         page={page}
         pageCount={pageCount}
-        onPageChange={changePage}
-        pageMore={catalogPaging && source.hasMore}
-        pageLoadingMore={catalogPaging && source.isLoadingMore}
+        onPageChange={setRequestedPage}
         onPageSizeChange={setListPageSize}
-        listControls={<MemeViewSwitch value={view} onChange={setView} />}
-        trending={
-          <MemeTrendingStrip
-            variant="desk"
-            tokens={screener.trending.pageTokens}
-            rankOffset={(screener.trending.page - 1) * TRENDING_DESK_PAGE_SIZE}
-            heat={trendingHeat}
-            timeframe={screener.timeframe}
-            page={screener.trending.page}
-            pages={screener.trending.pages}
-            onPageChange={screener.trending.setPage}
-            filtered={screener.trending.filtered}
-            isLoading={screener.trending.isLoading}
-            error={screener.trending.error}
-            onRetry={screener.trending.refetch}
-            selectedKey={selected ? catalogKey(selected) : null}
-            // A card picks its coin into the rail, as a row does.
-            onSelect={selectToken}
-          />
-        }
-        screener={
-          <MemeScreenerToolbar
-            variant="desk"
-            timeframe={screener.timeframe}
-            onTimeframeChange={screener.setTimeframe}
-            filters={screener.filters}
-            count={screener.count}
-            preset={screener.preset}
-            onApply={screener.apply}
-            onSortChange={screener.setSort}
-            onPreset={screener.applyPreset}
-            onClearBound={screener.clearBound}
-            onClearAll={screener.clearAll}
-            paused={search.active}
-          />
-        }
-        timeframe={screener.timeframe}
-        sortMetric={screener.filters.sort?.by ?? null}
-        sortOrder={screener.filters.sort?.order ?? "desc"}
-        onSortChange={screener.setSort}
-        topGainers={topGainers}
         pairLabel={selected ? pairLabelFor(selected) : undefined}
         side={side}
         onSideChange={changeSide}
@@ -789,11 +593,9 @@ function MemeDesk() {
                 amount={amount}
                 onAmountChange={setAmount}
                 funding={funding}
-                preview={preview.quote}
+                preview={preview.data ?? null}
                 previewLoading={preview.isFetching}
                 previewError={preview.error}
-                quoteExpired={preview.expired}
-                onRefreshQuote={() => void preview.refetch()}
                 onBuy={() =>
                   // The amount in the field, not the debounced copy the quote
                   // was asked for: the sell ticket sends what it shows, and a
@@ -808,7 +610,6 @@ function MemeDesk() {
                 }
                 phase={phase}
                 error={error}
-                onAddFunds={modals.openFunds}
               />
             ) : (
               <MemeSellPanel
@@ -817,11 +618,9 @@ function MemeDesk() {
                 balanceDecimals={heldDecimals}
                 amount={amount}
                 onAmountChange={setAmount}
-                preview={preview.quote}
+                preview={preview.data ?? null}
                 previewLoading={preview.isFetching}
                 previewError={preview.error}
-                quoteExpired={preview.expired}
-                onRefreshQuote={() => void preview.refetch()}
                 onSell={runTrade}
                 phase={phase}
                 error={error}
@@ -832,30 +631,8 @@ function MemeDesk() {
       />
 
       {sheetToken ? (
-        <MemeTradeSheet
-          token={sheetToken}
-          defaultSide={side}
-          onClose={() => setSheetToken(null)}
-          onTopUp={modals.openFunds}
-        />
+        <MemeTradeSheet token={sheetToken} defaultSide={side} onClose={() => setSheetToken(null)} />
       ) : null}
-
-      {selected ? (
-        <MemeRiskConsent
-          open={consent.prompting}
-          token={selected}
-          onContinue={consent.accept}
-          onCancel={() => setAmount("")}
-        />
-      ) : null}
-
-      {/* Hosts the deposit sheet the buy ticket's "Add funds" opens. */}
-      <AppModalHost
-        active={modals.modal}
-        onClose={modals.close}
-        onConfirmed={modals.showDone}
-        onOpenFunds={modals.openFunds}
-      />
     </div>
   );
 }

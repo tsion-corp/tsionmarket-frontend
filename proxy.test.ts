@@ -1,88 +1,96 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
-import { gate } from "./proxy";
+import { proxy } from "@/proxy";
 
-// A shared link carries ?ref=<code> on whatever page it points at. Nothing read
-// it before: only /r/<code> set the cookie, so attaching a code to a market or
-// a game link attributed nobody (kash ADR-0015).
-
-function visit(url: string, cookie?: string) {
-  const request = new NextRequest(new URL(url));
-  if (cookie) request.cookies.set("ark_ref", cookie);
-  return gate(request);
+function get(path: string) {
+  return proxy(new NextRequest(new URL(`https://tsionark.com${path}`)));
 }
 
-// Stubbed here and cleared after, never cleared first: unstubbing at the START
-// of a test wipes whatever another file had set, so a file that relies on it
-// fails in a batch run and passes on its own.
-beforeEach(() => {
-  vi.stubEnv("NEXT_PUBLIC_LAUNCH_AT", "");
-  vi.stubEnv("MAINTENANCE", "");
-});
+const ORIGINAL = { ...process.env };
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-describe("a referral code on a shared link", () => {
-  it("is stored from any page, not just the invite route", () => {
-    const res = visit("https://tsionark.com/casino/last-standing/274?ref=7k4m9x2p");
-    expect(res.cookies.get("ark_ref")?.value).toBe("7k4m9x2p");
+describe("proxy", () => {
+  beforeEach(() => {
+    delete process.env.ALLOW_ACCESS;
+    delete process.env.NEXT_PUBLIC_LAUNCH_AT;
+  });
+  afterEach(() => {
+    process.env = { ...ORIGINAL };
   });
 
-  // The code now lives in the address bar on purpose (ADR-2026-10-01): a
-  // signed-in user's bar carries their own code, so a refresh must not bounce
-  // through a redirect. The visitor's own sign-in swaps the code client-side.
-  it("stays in the address: no redirect", () => {
-    const res = visit("https://tsionark.com/prediction?ref=7k4m9x2p&utm_source=x");
-    expect(res.headers.get("Location")).toBeNull();
-    expect(res.status).toBe(200);
-    expect(res.cookies.get("ark_ref")?.value).toBe("7k4m9x2p");
+  // The state the site is in almost all of the time. A guard that is not inert
+  // when open is worse than no guard.
+  describe("open", () => {
+    it("lets every path through when neither switch is closed", () => {
+      for (const path of ["/", "/privacy", "/dashboard", "/api/kash/status"]) {
+        expect(get(path).status, path).toBe(200);
+      }
+    });
+
+    it("stays open once the launch time has passed", () => {
+      process.env.NEXT_PUBLIC_LAUNCH_AT = new Date(Date.now() - 60_000).toISOString();
+      expect(get("/dashboard").status).toBe(200);
+    });
+
+    it("ignores a launch time it cannot parse rather than closing the site", () => {
+      process.env.NEXT_PUBLIC_LAUNCH_AT = "not a date";
+      expect(get("/dashboard").status).toBe(200);
+    });
   });
 
-  it("still lets the launch gate send a closed site home, keeping the query", () => {
-    vi.stubEnv("NEXT_PUBLIC_LAUNCH_AT", "2999-01-01T00:00:00Z");
-    const res = visit("https://tsionark.com/prediction?ref=7k4m9x2p");
-    expect(res.headers.get("Location")).toContain("ref=7k4m9x2p");
-    expect(res.cookies.get("ark_ref")?.value).toBe("7k4m9x2p");
+  describe("maintenance (ALLOW_ACCESS=false)", () => {
+    beforeEach(() => {
+      process.env.ALLOW_ACCESS = "false";
+    });
+
+    // 503 rather than a redirect to a 200: the URLs are real and coming back,
+    // so a crawler must be told to retry, not that the page has moved.
+    it("answers 503 on the landing page, so the notice is not indexed as the site", () => {
+      const res = get("/");
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).toBe("3600");
+      expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
+    });
+
+    it("answers 503 on an app route without redirecting, so the URL survives a refresh", () => {
+      const res = get("/dashboard");
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Location")).toBeNull();
+      expect(res.headers.get("x-middleware-rewrite")).toContain("/");
+    });
+
+    it("keeps the legal documents open and indexable", () => {
+      for (const path of ["/privacy", "/terms"]) {
+        const res = get(path);
+        expect(res.status, path).toBe(200);
+        expect(res.headers.get("X-Robots-Tag"), path).toBeNull();
+      }
+    });
+
+    it("closes the waitlist endpoint, which the maintenance page does not use", () => {
+      expect(get("/api/waitlist").status).toBe(503);
+    });
+
+    it("closes regardless of the launch clock", () => {
+      process.env.NEXT_PUBLIC_LAUNCH_AT = new Date(Date.now() - 60_000).toISOString();
+      expect(get("/dashboard").status).toBe(503);
+    });
   });
 
-  it("takes a username too", () => {
-    expect(visit("https://tsionark.com/spot?ref=alice").cookies.get("ark_ref")?.value).toBe(
-      "alice"
-    );
-  });
+  // Unchanged behaviour, kept because maintenance now shares this function.
+  describe("pre-launch (a launch time in the future)", () => {
+    beforeEach(() => {
+      process.env.NEXT_PUBLIC_LAUNCH_AT = new Date(Date.now() + 60_000).toISOString();
+    });
 
-  it("lower-cases what it was given", () => {
-    expect(visit("https://tsionark.com/spot?ref=7K4M9X2P").cookies.get("ark_ref")?.value).toBe(
-      "7k4m9x2p"
-    );
-  });
+    it("redirects an app route to the landing page", () => {
+      const res = get("/dashboard");
+      expect(res.status).toBe(307);
+      expect(res.headers.get("Location")).toBe("https://tsionark.com/");
+    });
 
-  // The referral belongs to whoever brought this visitor first; a later link
-  // must not take it off them.
-  it("never overwrites a code the visitor already carries", () => {
-    const res = visit("https://tsionark.com/spot?ref=7k4m9x2p", "alice");
-    expect(res.cookies.get("ark_ref")).toBeUndefined();
-    expect(res.headers.get("Location")).toBeNull();
-  });
-
-  it("stores nothing for a code that is neither kind", () => {
-    const res = visit("https://tsionark.com/spot?ref=0x85178feb764f92a919ff49717d9b493aa4f55784");
-    expect(res.cookies.get("ark_ref")).toBeUndefined();
-  });
-
-  // The matcher covers /api too, and a redirect there breaks the call rather
-  // than crediting anyone. A referral arrives on a page somebody opened.
-  it("never redirects an api request", () => {
-    const res = visit("https://tsionark.com/api/kash/referrals/me?ref=7k4m9x2p");
-    expect(res.headers.get("Location")).toBeNull();
-    expect(res.cookies.get("ark_ref")).toBeUndefined();
-  });
-
-  it("leaves a page with no ref alone", () => {
-    const res = visit("https://tsionark.com/spot");
-    expect(res.headers.get("Location")).toBeNull();
-    expect(res.cookies.get("ark_ref")).toBeUndefined();
+    it("leaves the landing page and the waitlist endpoint open", () => {
+      expect(get("/").status).toBe(200);
+      expect(get("/api/waitlist").status).toBe(200);
+    });
   });
 });

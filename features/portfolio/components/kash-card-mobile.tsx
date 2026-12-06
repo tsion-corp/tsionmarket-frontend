@@ -1,14 +1,9 @@
 "use client";
 
-import { useIntertrainKash } from "@/features/portfolio/hooks/use-intertrain-kash";
-import { WskAddressPill } from "@/features/portfolio/components/wsk-address-pill";
 import { useTranslations } from "next-intl";
-import { openSignIn } from "@/hooks/use-sign-in";
 import { AddToMetaMaskButton } from "@/features/portfolio/components/add-to-metamask-button";
 import { useKashAccount, useKashStatus } from "@/features/portfolio/hooks/use-kash";
 import { formatKashAmount } from "@/features/portfolio/lib/kash";
-import { KASH_BUY_ENABLED } from "@/features/portfolio/lib/kash-buy";
-import { KASH_SEND_ENABLED } from "@/features/portfolio/lib/kash-send";
 
 // The whole card background from the mobile comp (node 1:1565): the yellow
 // gradient, the cloud bank, the sparkle field, and the rounded border, exported
@@ -16,12 +11,6 @@ import { KASH_SEND_ENABLED } from "@/features/portfolio/lib/kash-send";
 const DECOR = "/kash/kash-card-decor.png";
 // The Kash+ coin, the same gold mark the desktop card and banner use.
 const COIN = "/kash/kash-plus-coin.png";
-// Literal class names, so Tailwind sees each one.
-const ACTION_COLUMNS: Record<number, string> = {
-  1: "grid-cols-1",
-  2: "grid-cols-2",
-  3: "grid-cols-3",
-};
 
 // The comp's icons, kept as their exact vectors. currentColor lets one glyph
 // serve the black pills and the white Convert pill. The card is 431px wide, so
@@ -51,20 +40,8 @@ function ApproxEqualsGlyph({ className }: { className?: string }) {
   );
 }
 
-// Where Kash history lives: the account's page on the Intertrain explorer.
-const openExplorer = (address: string | null) => {
-  if (address)
-    window.open(
-      `https://explorer.intertrain.online/address/${address}`,
-      "_blank",
-      "noopener,noreferrer"
-    );
-};
-
 interface KashCardMobileProps {
   onBuy: () => void;
-  /** Opens the Send Kash modal: a wallet address and an amount. */
-  onSend: () => void;
   onConvert: () => void;
   onHistory: () => void;
 }
@@ -73,27 +50,19 @@ interface KashCardMobileProps {
 // 1:1565). The dark KashCard still serves `sm` and up; this stands in on a
 // phone. Same rewards data, same actions: the coin balance up top, the unit
 // price under it, and Buy / Convert along the bottom.
-export function KashCardMobile({ onBuy, onSend, onConvert, onHistory }: KashCardMobileProps) {
+export function KashCardMobile({ onBuy, onConvert, onHistory }: KashCardMobileProps) {
   const t = useTranslations("kash");
-  const tAuth = useTranslations("auth");
-  const ik = useIntertrainKash();
-  // With the new wallet Kash is native on Intertrain: Add Kash and Send, no convert.
-  const actionCount = ik.active ? 1 : 1 + Number(KASH_SEND_ENABLED) + Number(KASH_BUY_ENABLED);
-  const { data: account, isError, signedOut, walletMissing } = useKashAccount();
+  const { data: account, isError, walletMissing } = useKashAccount();
   const { data: status } = useKashStatus();
 
   // An unknown balance must never render as zero: someone who holds KASH would
   // read "0 KASH+" as their money gone, and loading/no-wallet/error all leave
   // account undefined. Distinguish those states instead, like the desktop card.
-  const unavailable = ik.active
-    ? ik.unavailable
-    : !account && !signedOut && (isError || walletMissing);
-  const loading = ik.active ? ik.loading : !account && !signedOut && !unavailable;
+  const unavailable = !account && (isError || walletMissing);
+  const loading = !account && !unavailable;
 
-  const balanceDisplay = ik.active
-    ? (ik.balance ?? "0")
-    : formatKashAmount(account?.balance ?? "0");
-  const unitPrice = ik.active ? "1" : status?.price.kashPriceUsd;
+  const balanceDisplay = formatKashAmount(account?.balance ?? "0");
+  const unitPrice = status?.price.kashPriceUsd;
 
   return (
     <div
@@ -126,7 +95,7 @@ export function KashCardMobile({ onBuy, onSend, onConvert, onHistory }: KashCard
           </span>
           <span className="flex items-center gap-[2.3cqw]">
             <button
-              onClick={ik.active ? () => openExplorer(ik.address) : onHistory}
+              onClick={onHistory}
               className="cursor-pointer text-[3.25cqw] font-medium transition-opacity hover:opacity-70"
             >
               {t("history")}
@@ -137,15 +106,7 @@ export function KashCardMobile({ onBuy, onSend, onConvert, onHistory }: KashCard
 
         {/* Balance, centered in the space between the header and the actions */}
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          {signedOut ? (
-            <button
-              type="button"
-              onClick={openSignIn}
-              className="max-w-[82%] cursor-pointer text-[3.25cqw] leading-[1.4] font-medium text-black/70 underline-offset-2 hover:underline"
-            >
-              {tAuth("signInToSeeBalance")}
-            </button>
-          ) : loading ? (
+          {loading ? (
             // Hold the figure's space with a skeleton rather than a "0" the read
             // has not confirmed.
             <div className="h-[9.3cqw] w-[38cqw] animate-pulse rounded-[2cqw] bg-black/10" />
@@ -156,10 +117,7 @@ export function KashCardMobile({ onBuy, onSend, onConvert, onHistory }: KashCard
           ) : (
             <>
               <div className="tnum ws-display text-[9.3cqw] leading-none font-bold tracking-[-0.02em] whitespace-nowrap">
-                {balanceDisplay} {ik.active ? "KASH" : "KASH+"}{" "}
-                {ik.active ? null : (
-                  <span className="ml-[1.5cqw] text-[0.42em] font-normal">ESP</span>
-                )}
+                {balanceDisplay} KASH+
               </div>
               {unitPrice && (
                 <div className="mt-[3.5cqw] flex items-center justify-center gap-[1cqw] text-[2.7cqw] font-medium text-black/55">
@@ -170,44 +128,26 @@ export function KashCardMobile({ onBuy, onSend, onConvert, onHistory }: KashCard
               )}
             </>
           )}
-          {/* Outside the balance states: shows while loading, failed or locked too. */}
-          {!signedOut || ik.active ? <WskAddressPill className="mt-[3cqw] max-w-[88%]" /> : null}
         </div>
 
-        {/* Actions, above the cloud bank. Three across on a phone rather than
-            two: a third row of pills would push the cloud bank off the card,
-            and the labels are one short word each. The type is a share of the
-            card's width with a floor, and a pill may shrink below its label:
-            at 15px fixed, "Convert" ran past the card on a narrow slide. */}
-        <div className={`grid gap-[1.9cqw] ${ACTION_COLUMNS[actionCount]}`}>
-          {KASH_BUY_ENABLED || ik.active ? (
-            <button
-              onClick={onBuy}
-              className="flex min-w-0 cursor-pointer items-center justify-center gap-[1.4cqw] rounded-full bg-white px-[1.5cqw] py-[14px] text-[clamp(11px,4.1cqw,15px)] font-semibold text-black shadow-[0_1.6px_3.3px_rgba(90,60,0,0.18)] transition-transform active:scale-[0.98]"
-            >
-              <ArrowDownGlyph className="h-[3.7cqw] w-[3.7cqw]" />
-              {t("buy")}
-            </button>
-          ) : null}
-          {/* Ink on the card's own gold, so Buy stays the one bright pill. */}
-          {KASH_SEND_ENABLED || ik.active ? (
-            <button
-              onClick={onSend}
-              className="flex min-w-0 cursor-pointer items-center justify-center gap-[1.4cqw] rounded-full border border-black/20 bg-black/[0.07] px-[1.5cqw] py-[14px] text-[clamp(11px,4.1cqw,15px)] font-semibold text-black transition-transform active:scale-[0.98]"
-            >
-              <ArrowDownGlyph className="h-[3.7cqw] w-[3.7cqw] rotate-180" />
-              {t("send")}
-            </button>
-          ) : null}
-          {ik.active ? null : (
-            <button
-              onClick={onConvert}
-              className="flex min-w-0 cursor-pointer items-center justify-center gap-[1.4cqw] rounded-full bg-black px-[1.5cqw] py-[14px] text-[clamp(11px,4.1cqw,15px)] font-semibold text-white shadow-[0_1.6px_3.3px_rgba(0,0,0,0.28)] transition-transform active:scale-[0.98]"
-            >
-              <ArrowsLeftRightGlyph className="h-[3.7cqw] w-[3.7cqw]" />
-              {t("convert")}
-            </button>
-          )}
+        {/* Actions, above the cloud bank */}
+        <div className="grid grid-cols-2 gap-[1.9cqw]">
+          {/* Send is off the card for now. The modal and its wiring stay; only
+              the door is gone, so restoring it is this one pill. */}
+          <button
+            onClick={onBuy}
+            className="flex h-[9.6cqw] cursor-pointer items-center justify-center gap-[1.6cqw] rounded-full bg-white text-[3.5cqw] font-semibold text-black shadow-[0_1.6px_3.3px_rgba(90,60,0,0.18)] transition-transform active:scale-[0.98]"
+          >
+            <ArrowDownGlyph className="h-[3.7cqw] w-[3.7cqw]" />
+            {t("buy")}
+          </button>
+          <button
+            onClick={onConvert}
+            className="flex h-[9.6cqw] cursor-pointer items-center justify-center gap-[1.6cqw] rounded-full bg-black text-[3.5cqw] font-semibold text-white shadow-[0_1.6px_3.3px_rgba(0,0,0,0.28)] transition-transform active:scale-[0.98]"
+          >
+            <ArrowsLeftRightGlyph className="h-[3.7cqw] w-[3.7cqw]" />
+            {t("convert")}
+          </button>
         </div>
       </div>
     </div>

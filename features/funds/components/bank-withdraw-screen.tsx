@@ -1,31 +1,30 @@
 "use client";
-import { useAuthSession } from "@/hooks/use-auth-session";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { usePrivy } from "@privy-io/react-auth";
 import { SheetNav } from "@/components/ui/sheet-nav";
-import { useModalScreen } from "@/components/ui/modal-shell";
-import { MASK_ATTRIBUTE } from "@/lib/analytics/clarity";
+import { MASK_ATTRIBUTE, NO_AUTOCAPTURE_CLASS } from "@/lib/analytics/clarity";
+import { track } from "@/lib/analytics/mixpanel";
 import { ArrowUpRightIcon, CheckIcon, SearchIcon, SwapIcon } from "@/components/ui/icons";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useSendToken } from "@/hooks/use-withdraw";
 import {
   useCreateOfframpOrder,
   useRampingBanks,
-  useRampingQuote,
   useRampingRates,
   useRampOrder,
   useResolveBankAccount,
 } from "@/hooks/use-ramping";
 import { friendlyError } from "@/lib/errors";
-import { FormFeedback, asError, asNotice, type Feedback } from "@/components/ui/form-feedback";
+import { getWalletAddress } from "@/lib/user";
 import { formatAmount, fromBaseUnits, toBaseUnits } from "@/lib/trade/math";
 import { SETTLE_CHAINS } from "@/lib/deposit";
 import {
   idempotencyKey,
   isValidOfframpAmount,
+  ngnForUsdcExact,
   OFFRAMP_MIN_USDC,
-  payoutNgnAfterFee,
   usdcForNgnExact,
   type OfframpOrder,
   type RampBank,
@@ -108,6 +107,15 @@ interface SelectedBank {
   // What the picker shows. The popular tiles use a short, recognisable label
   // ("OPay", "First Bank") rather than the registry's full legal name.
   name: string;
+  /**
+   * The bank registry's own name for the same institution.
+   *
+   * The two lists reached the same bank by different names: a popular tile
+   * carried our label, a search result carried the registry's, so one bank
+   * arrived at analytics as both "OPay" and "Opay" and split every breakdown
+   * in two. This is the one name that is reported.
+   */
+  railName: string;
   initials: string;
   color: string;
 }
@@ -139,11 +147,10 @@ function BankAvatar({
 // Naira figure shown comes from the order once the rail reports it.
 export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
   const t = useTranslations("bankWithdraw");
-  const { authenticated, evmAddress, solanaAddress, profile } = useAuthSession();
-  const addressFor = (chain: string) => (chain === "solana" ? solanaAddress : evmAddress);
+  const { user } = usePrivy();
   const { tokens, refetch: refetchPortfolio } = usePortfolio();
   const { sendToken } = useSendToken();
-  const walletAddress = evmAddress;
+  const walletAddress = getWalletAddress(user, "ethereum");
 
   const rates = useRampingRates();
   const banks = useRampingBanks(true);
@@ -152,15 +159,6 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
 
   const [query, setQuery] = useState("");
   const [bank, setBank] = useState<SelectedBank | null>(null);
-  const [showBankPicker, setShowBankPicker] = useState(false);
-
-  // The flow takes the whole phone, and Back sits beside the shell's close
-  // button rather than scrolling with the form. The bank picker is a step of
-  // its own, so it hands back its own way out.
-  useModalScreen({
-    back: showBankPicker ? () => setShowBankPicker(false) : onBack,
-    fullScreen: true,
-  });
   const [account, setAccount] = useState("");
   // Users type Naira by default (the amount they want in their bank) and can
   // switch the entry to USDC. The withdrawal itself is always USDC.
@@ -169,18 +167,7 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
   const [creation, setCreation] = useState<OfframpOrder | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-
-  // Any edit to the amount, the bank or the account number starts a different
-  // withdrawal, so the previous attempt's result stops describing it. Without
-  // this the note survived every edit and every revisit of the screen, which
-  // is how a working offramp came to look broken.
-  const editing =
-    <T,>(set: (v: T) => void) =>
-    (v: T) => {
-      setFeedback(null);
-      set(v);
-    };
+  const [sendError, setSendError] = useState<string | null>(null);
 
   const usdc = tokens.find(
     (tk) => tk.network === BASE.alchemyNetwork && tk.symbol.toUpperCase() === "USDC"
@@ -208,17 +195,8 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
   const amountUsdcText =
     entry === "usdc" ? amountInput : isFullBalance ? exactBalance : (typedUsdcExact ?? "0");
   const validAmount = isValidOfframpAmount(amount, balance);
-  // The rail prices the withdrawal and reports the payout net of its flat fee.
-  // Its figure is what the bank receives; the local one only fills the gap
-  // while the quote is in flight, so it is marked as an estimate.
-  const quote = useRampingQuote("offramp", validAmount ? amountUsdcText : null);
-  const quotedNgn = quote.data?.side === "offramp" ? quote.data.outputAmount : null;
-  const estimatedNgn =
-    rateStr && validAmount && amountUsdcText
-      ? payoutNgnAfterFee(amountUsdcText, rateStr, quote.data?.feeAmount ?? null)
-      : null;
-  const payoutNgn = quotedNgn ?? estimatedNgn;
-  const payoutIsQuoted = quotedNgn !== null;
+  const payoutNgn =
+    rateStr && validAmount && amountUsdcText ? ngnForUsdcExact(amountUsdcText, rateStr) : null;
   const minNgn = ngnRate > 0 ? OFFRAMP_MIN_USDC * ngnRate : null;
 
   // Switching entry currency carries the typed value across at the live rate,
@@ -243,6 +221,44 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
   // the pre-send estimate until then.
   const paidNgn = order?.amountNgn ?? payoutNgn;
 
+  // Reported once on settlement, from the order's own figures. The amounts and
+  // the rail, never the account it was paid into.
+  const reportedComplete = useRef(false);
+  useEffect(() => {
+    if (!done || reportedComplete.current) return;
+    // What the rail says it moved beats what was typed: a payout converts at
+    // the rate that applied when it ran, which is not always the one quoted on
+    // this screen.
+    const usd = Number(order?.amountUsdc) || amount;
+    const rate = Number(order?.rate) || ngnRate;
+    const ngn = Number(paidNgn) || (rate > 0 ? usd * rate : 0);
+    if (!(usd > 0) || !(ngn > 0)) {
+      // A guessed figure on a money event is worse than a late one, and the
+      // Naira leg is the whole point of reporting this rail. Stay quiet and let
+      // a later poll, which will carry the order's figures, report it.
+      console.warn("[analytics] bank withdrawal settled with no figures to report");
+      return;
+    }
+    reportedComplete.current = true;
+    // No recipient here, deliberately: a bank withdrawal's recipient is an
+    // account number, which must never leave the app. The crypto rail sends
+    // recipient_address because an on-chain address is public; this one has no
+    // equivalent that is safe to send.
+    track("withdraw_completed", {
+      method: "bank",
+      asset: "USDC",
+      amount_usd: usd,
+      // The net Naira that reached the account, and the rate the two legs
+      // imply, so amount_ngn / fx_rate is always amount_usd. Two decimals, the
+      // precision the rail quotes rates at. The rail reports no fee of its
+      // own, so none is sent rather than a zero standing in.
+      amount_ngn: ngn,
+      fx_rate: Math.round((ngn / usd) * 100) / 100,
+      // The registry's name, not the tile's label, so one bank is one row.
+      bank: bank?.railName ?? "",
+    });
+  }, [done, order, paidNgn, amount, ngnRate, bank]);
+
   // Popular banks resolved to real uuids against the live list.
   const popularBanks = useMemo(() => {
     const list = banks.data ?? [];
@@ -252,6 +268,7 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
         ? {
             uuid: match.uuid,
             name: p.label,
+            railName: match.name,
             initials: p.initials,
             color: p.color,
           }
@@ -269,22 +286,22 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
       .map((n: RampBank) => ({
         uuid: n.uuid,
         name: n.name,
+        railName: n.name,
         initials: initialsForName(n.name),
         color: colorForName(n.name),
       }));
   }, [query, banks.data]);
 
   const pickBank = (b: SelectedBank) => {
-    editing(setBank)(b);
+    setBank(b);
     setQuery("");
-    setShowBankPicker(false);
     setAccount("");
     resolve.reset();
   };
 
   const onAccountChange = (raw: string) => {
     const next = raw.replace(/\D/g, "").slice(0, 10);
-    editing(setAccount)(next);
+    setAccount(next);
     resolve.reset();
     // Verify as soon as a full account number is entered, no extra tap.
     if (bank && next.length === 10) {
@@ -327,17 +344,9 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
           <ArrowUpRightIcon size={14} />
         </a>
         {!done && !payoutFailed ? (
-          <div className="relative mx-auto mt-6 mb-2 size-[56px]">
-            <div className="absolute inset-0 rounded-full border-[4px] border-white/20" />
-            <div
-              className="absolute inset-0 animate-spin rounded-full border-[4px] border-transparent"
-              style={{
-                borderTopColor: "#7ce7b0",
-                borderRightColor: "#7ce7b0",
-                animationDuration: "1.2s",
-                animationTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
-              }}
-            />
+          <div className="mt-4 flex items-center justify-center gap-2 text-[12.5px] text-white/45">
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
+            {t("settling")}
           </div>
         ) : null}
         <button
@@ -345,7 +354,7 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
             refetchPortfolio();
             onBack();
           }}
-          className="mt-6 flex h-[64px] w-full cursor-pointer items-center justify-center rounded-full bg-white font-sans text-[18px] font-semibold text-[#181818] hover:opacity-90"
+          className="text-ink mt-5 w-full cursor-pointer rounded-[14px] bg-white p-3.5 font-sans text-[15px] font-semibold hover:opacity-90"
         >
           {t("finish")}
         </button>
@@ -355,7 +364,7 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
 
   const submit = async () => {
     if (!bank || !verifiedName || !validAmount || !walletAddress) return;
-    setFeedback(null);
+    setSendError(null);
     setSubmitting(true);
     let broadcasting = false;
     try {
@@ -371,7 +380,7 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
       });
       setCreation(result);
       if (!result.depositAddress) {
-        setFeedback(asError(t("noAddress")));
+        setSendError(t("noAddress"));
         return;
       }
       broadcasting = true;
@@ -386,11 +395,7 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
     } catch (e) {
       // Past broadcast, a failure can't be reported as "not sent": the transfer
       // may already be on-chain. Surface an unconfirmed note instead.
-      // Past broadcast this is a notice, not an error: the transfer may
-      // already be on chain, so it is never shown in the failure colour.
-      setFeedback(
-        broadcasting ? asNotice(t("sendUnconfirmed")) : asError(friendlyError(e, t("createFailed")))
-      );
+      setSendError(broadcasting ? t("sendUnconfirmed") : friendlyError(e, t("createFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -399,124 +404,141 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
   const ready =
     Boolean(bank) && Boolean(verifiedName) && Boolean(walletAddress) && validAmount && !submitting;
 
-  // The initial screen shows the bank pill, account input, continue and
-  // beneficiaries. Once the account is verified and continue is tapped, it
-  // advances to the amount step. The bank picker (search + popular) opens as
-  // an overlay when the pill is tapped.
-  const showAmountStep = Boolean(verifiedName) && !showBankPicker;
+  return (
+    <div>
+      <SheetNav title={t("title")} subtitle={t("subtitle")} onBack={onBack} />
 
-  // Continue from the initial screen: bank + account must be verified.
-  const canContinue = Boolean(bank) && Boolean(verifiedName);
+      {/* Step 1: bank */}
+      {bank ? (
+        <button
+          onClick={() => {
+            setBank(null);
+            setAccount("");
+            resolve.reset();
+          }}
+          className="flex w-full cursor-pointer items-center gap-3 rounded-[14px] border border-white/10 bg-white/4 px-3.5 py-3 text-left transition-colors hover:bg-white/6"
+        >
+          <BankAvatar initials={bank.initials} color={bank.color} />
+          <span className="min-w-0 flex-1 truncate font-sans text-[14.5px] font-medium text-white">
+            {bank.name}
+          </span>
+          <span className="text-accent shrink-0 text-[12.5px] font-medium">{t("change")}</span>
+        </button>
+      ) : (
+        <div>
+          <label className="focus-within:border-accent/45 flex items-center gap-2.5 rounded-[14px] border border-white/10 bg-black/35 px-3.5 py-3 transition-colors">
+            <SearchIcon size={16} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("searchBank")}
+              className="w-full bg-transparent font-sans text-[14.5px] text-white outline-none placeholder:text-white/35"
+            />
+          </label>
 
-  // Bank picker overlay — search + popular banks, shown when the pill is tapped.
-  if (showBankPicker) {
-    return (
-      <div>
-        <SheetNav title={t("title")} subtitle={t("subtitle")} />
-
-        <label className="focus-within:border-accent/45 mt-6 flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 py-4 transition-colors">
-          <SearchIcon size={16} />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("searchBank")}
-            autoFocus
-            className="w-full bg-transparent font-sans text-[14px] text-white outline-none placeholder:text-white/40"
-          />
-        </label>
-
-        {banks.isPending ? (
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-[52px] animate-pulse rounded-2xl bg-white/5" />
-            ))}
-          </div>
-        ) : banks.isError ? (
-          <div className="mt-4 rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 py-5 text-center">
-            <p className="text-[13px] text-white/55">{t("banksFailed")}</p>
-            <button
-              onClick={() => banks.refetch()}
-              className="mt-3 cursor-pointer rounded-[12px] border border-white/15 bg-white/8 px-4 py-2 font-sans text-[13px] font-medium text-white hover:bg-white/12"
-            >
-              {t("retry")}
-            </button>
-          </div>
-        ) : query.trim() ? (
-          <div className="mt-4 overflow-hidden rounded-2xl border border-white/15 bg-[#1b1b1b]">
-            {results.map((b) => (
+          {banks.isPending ? (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="h-[52px] animate-pulse rounded-[14px] bg-white/5" />
+              ))}
+            </div>
+          ) : banks.isError ? (
+            <div className="mt-3 rounded-[14px] border border-white/8 px-3.5 py-4 text-center">
+              <p className="text-[13px] text-white/55">{t("banksFailed")}</p>
               <button
-                key={b.uuid}
-                onClick={() => pickBank(b)}
-                className="flex w-full cursor-pointer items-center gap-3 border-b border-white/8 px-5 py-3 text-left transition-colors last:border-0 hover:bg-white/6"
+                onClick={() => banks.refetch()}
+                className="mt-3 cursor-pointer rounded-[12px] border border-white/15 bg-white/8 px-4 py-2 font-sans text-[13px] font-medium text-white hover:bg-white/12"
               >
-                <BankAvatar initials={b.initials} color={b.color} size={30} />
-                <span className="min-w-0 flex-1 truncate font-sans text-[13.5px] text-white/85">
-                  {b.name}
-                </span>
+                {t("retry")}
               </button>
-            ))}
-            {results.length === 0 ? (
-              <div className="px-3.5 py-4 text-center text-[13px] text-white/45">
-                {t("noBankMatch")}
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <>
-            <div className="mt-5 mb-2.5 text-[14px] font-medium text-white/50">{t("popular")}</div>
-            <div className="grid grid-cols-2 gap-3">
-              {popularBanks.map((b) => (
+            </div>
+          ) : query.trim() ? (
+            // Search results across every bank.
+            <div className="mt-3 overflow-hidden rounded-[14px] border border-white/8">
+              {results.map((b) => (
                 <button
                   key={b.uuid}
                   onClick={() => pickBank(b)}
-                  className="flex cursor-pointer items-center gap-2.5 rounded-full border border-white/12 bg-white/5 px-3 py-3 text-left transition-colors hover:border-white/20 hover:bg-white/10"
+                  className="flex w-full cursor-pointer items-center gap-3 border-b border-white/5 px-3.5 py-2.5 text-left transition-colors last:border-0 hover:bg-white/6"
                 >
                   <BankAvatar initials={b.initials} color={b.color} size={30} />
-                  <span className="min-w-0 flex-1 truncate font-sans text-[13px] font-medium text-white">
+                  <span className="min-w-0 flex-1 truncate font-sans text-[13.5px] text-white/85">
                     {b.name}
                   </span>
                 </button>
               ))}
+              {results.length === 0 ? (
+                <div className="px-3.5 py-4 text-center text-[13px] text-white/45">
+                  {t("noBankMatch")}
+                </div>
+              ) : null}
             </div>
-            <p className="mt-3 text-center text-[14px] font-normal text-white/45">
-              {t("searchHint")}
-            </p>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  // Amount step — shown after account is verified and "continue" was tapped.
-  if (showAmountStep) {
-    return (
-      <div>
-        <SheetNav title={t("title")} subtitle={t("subtitle")} />
-
-        {/* Selected bank pill */}
-        <button
-          onClick={() => {
-            setShowBankPicker(true);
-            setAccount("");
-            resolve.reset();
-          }}
-          className="mt-6 flex w-full cursor-pointer items-center gap-3 rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 py-4 text-left transition-colors hover:bg-white/6"
-        >
-          <BankAvatar initials={bank!.initials} color={bank!.color} />
-          <span className="min-w-0 flex-1 truncate font-sans text-[14px] font-medium text-white">
-            {bank!.name}
-          </span>
-          <span className="text-accent shrink-0 text-[12.5px] font-medium">{t("change")}</span>
-        </button>
-
-        {/* Verified account */}
-        <div className="mt-3 font-sans text-[13px] font-medium text-white/70">
-          {account} &middot; {verifiedName}
+          ) : (
+            // Popular banks as quick-pick tiles.
+            <>
+              <div className="mt-3.5 mb-2 text-[11.5px] font-medium tracking-[0.04em] text-white/40 uppercase">
+                {t("popular")}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {popularBanks.map((b) => (
+                  <button
+                    key={b.uuid}
+                    onClick={() => pickBank(b)}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-[14px] border border-white/8 bg-white/4 px-3 py-2.5 text-left transition-colors hover:border-white/16 hover:bg-white/8"
+                  >
+                    <BankAvatar initials={b.initials} color={b.color} size={30} />
+                    <span className="min-w-0 flex-1 truncate font-sans text-[13px] font-medium text-white">
+                      {b.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2.5 text-center text-[12px] font-normal text-white/40">
+                {t("searchHint")}
+              </p>
+            </>
+          )}
         </div>
+      )}
 
-        {/* Amount entry */}
-        <div className="mt-6 rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 pt-5 pb-6">
-          <div className="mb-6 flex justify-between text-[14px] font-medium text-white/50">
+      {/* Step 2: account number (auto-verifies at 10 digits) */}
+      {bank ? (
+        <div className="mt-3">
+          <div className="mb-1.5 text-[12px] font-medium tracking-[0.02em] text-white/45 uppercase">
+            {t("accountLabel")}
+          </div>
+          <div className="focus-within:border-accent/45 flex items-center gap-2 rounded-[13px] border border-white/10 bg-black/35 px-3.5 transition-colors">
+            <input
+              {...MASK_ATTRIBUTE}
+              inputMode="numeric"
+              value={account}
+              maxLength={10}
+              onChange={(e) => onAccountChange(e.target.value)}
+              placeholder="0123456789"
+              className={`tnum w-full bg-transparent py-3 font-sans text-[14.5px] text-white outline-none placeholder:text-white/30 ${NO_AUTOCAPTURE_CLASS}`}
+            />
+            {resolve.isPending ? (
+              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
+            ) : verifiedName ? (
+              <CheckIcon size={16} className="text-accent shrink-0" />
+            ) : null}
+          </div>
+          {verifiedName ? (
+            <div className="mt-1.5 font-sans text-[13px] font-medium text-white">
+              {verifiedName}
+            </div>
+          ) : resolve.isError ? (
+            <p className="text-down mt-1.5 text-[12.5px]">
+              {friendlyError(resolve.error, t("verifyFailed"))}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Step 3: amount, typed in Naira or USDC with a pill toggle between. */}
+      {verifiedName ? (
+        <div className="ws-inset mt-3 p-[15px]">
+          <div className="mb-[9px] flex justify-between text-xs font-normal text-white/55">
             <span>{t("amountLabel")}</span>
             <button
               onClick={() => {
@@ -528,21 +550,21 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
               {t("maxBalance", { amount: formatAmount(balance) })}
             </button>
           </div>
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
             <input
               inputMode="decimal"
               value={formatAmountInput(amountInput)}
               onChange={(e) => {
                 const raw = e.target.value.replace(/,/g, "");
-                if (DECIMAL.test(raw)) editing(setAmountInput)(raw);
+                if (DECIMAL.test(raw)) setAmountInput(raw);
               }}
               placeholder={entry === "ngn" ? "0" : "0.00"}
-              className="ws-display tnum w-full border-none bg-transparent text-[42px] text-white outline-none placeholder:text-white/40"
+              className="ws-display tnum w-full border-none bg-transparent text-[28px] text-white outline-none placeholder:text-white/30"
             />
             <button
               onClick={toggleEntry}
               aria-label={t("switchCurrency")}
-              className="group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/5 px-3 py-3 font-sans text-[14px] font-medium text-white/70 transition-all duration-200 hover:border-white/22 hover:bg-white/10 hover:text-white active:scale-[0.96]"
+              className="group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-3.5 py-2 font-sans text-[13.5px] font-medium text-white/85 transition-all duration-200 hover:border-white/22 hover:bg-white/10 hover:text-white active:scale-[0.96]"
             >
               <SwapIcon
                 size={13}
@@ -551,16 +573,14 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
               {entry === "ngn" ? "NGN" : "USD"}
             </button>
           </div>
-          <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/8 pt-3 text-[14px] font-normal text-white/55">
+          <div className="mt-2 flex items-center justify-between gap-3 border-t border-white/8 pt-2 text-[13px] font-normal text-white/55">
             <span>
               {amount > balance
                 ? t("overBalance")
                 : validAmount
                   ? entry === "ngn"
                     ? t("usdcEquivalent", { amount: formatAmount(amount) })
-                    : t(payoutIsQuoted ? "youReceiveExact" : "youReceive", {
-                        amount: `₦${formatNgn(Number(payoutNgn ?? 0))}`,
-                      })
+                    : t("youReceive", { amount: `₦${formatNgn(Number(payoutNgn ?? 0))}` })
                   : entry === "ngn" && minNgn != null
                     ? t("enterMinNgn", { amount: `₦${formatNgn(minNgn)}` })
                     : t("enterMin", { amount: OFFRAMP_MIN_USDC })}
@@ -572,107 +592,26 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
             ) : null}
           </div>
         </div>
+      ) : null}
 
-        <FormFeedback feedback={feedback} />
+      {sendError ? <p className="text-down mt-3 text-[13px]">{sendError}</p> : null}
 
+      {verifiedName ? (
         <button
           onClick={submit}
           disabled={!ready}
-          className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="text-ink mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-white p-3.5 font-sans text-[15px] font-semibold hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {submitting ? (
             <>
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#181818]/30 border-t-[#181818]" />
+              <span className="border-ink/30 border-t-ink h-4 w-4 animate-spin rounded-full border-2" />
               {t("processing")}
             </>
           ) : (
             t("withdraw")
           )}
         </button>
-      </div>
-    );
-  }
-
-  // Initial screen: bank pill + account input + continue + beneficiaries.
-  return (
-    <div>
-      <SheetNav title={t("title")} subtitle={t("subtitle")} />
-
-      {/* Bank selector pill */}
-      <button
-        onClick={() => setShowBankPicker(true)}
-        className="mt-[26px] flex h-[51px] w-full cursor-pointer items-center rounded-full border border-white/80 bg-[#1b1b1b] px-5 text-left transition-colors hover:bg-white/6"
-      >
-        {bank ? (
-          <>
-            <BankAvatar initials={bank.initials} color={bank.color} size={22} />
-            <span className="ml-2.5 min-w-0 flex-1 truncate font-sans text-[13px] font-semibold text-white">
-              {bank.name}
-            </span>
-          </>
-        ) : (
-          <span className="min-w-0 flex-1 font-sans text-[13px] font-semibold text-[#8d8d8d]">
-            Select bank
-          </span>
-        )}
-        <span className="shrink-0 font-sans text-[8px] font-medium text-white/70">
-          {bank ? "Change Bank" : "Select"} &#9662;
-        </span>
-      </button>
-
-      {/* Account number input */}
-      <div className="mt-[26px]">
-        <div className="focus-within:border-accent/45 flex h-[61px] items-center gap-2 rounded-xl border border-white/15 bg-[#1b1b1b] px-5 transition-colors">
-          <input
-            {...MASK_ATTRIBUTE}
-            inputMode="numeric"
-            value={account}
-            maxLength={10}
-            onChange={(e) => onAccountChange(e.target.value)}
-            placeholder={t("accountLabel")}
-            className="tnum w-full bg-transparent font-sans text-[13px] font-medium text-white outline-none placeholder:text-white/50"
-          />
-          {resolve.isPending ? (
-            <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
-          ) : verifiedName ? (
-            <CheckIcon size={16} className="text-accent shrink-0" />
-          ) : null}
-        </div>
-        {verifiedName ? (
-          <div className="mt-1.5 font-sans text-[13px] font-medium text-white">{verifiedName}</div>
-        ) : resolve.isError ? (
-          <p className="text-down mt-1.5 text-[12.5px]">
-            {friendlyError(resolve.error, t("verifyFailed"))}
-          </p>
-        ) : null}
-      </div>
-
-      {/* Continue button */}
-      <button
-        onClick={() => {
-          /* canContinue advances to amount step by virtue of showAmountStep */
-        }}
-        disabled={!canContinue}
-        className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        continue
-      </button>
-
-      <FormFeedback feedback={feedback} />
-
-      {/* Recent beneficiaries. A tab switcher (Recent/Favorite/View All) used
-          to sit here; there is no backend for any of those lists yet, so it
-          only looked interactive. Restoring it is worth doing once there's
-          something behind it to switch to. */}
-      <div className="mt-8 px-2">
-        <span className="font-sans text-[13px] font-semibold text-white">Recent</span>
-      </div>
-
-      {/* Recent beneficiaries list (placeholder — no backend endpoint yet) */}
-      <div className="mt-5 space-y-[17px] pl-[30px]">
-        {/* Empty state: no saved beneficiaries yet */}
-        <p className="text-[13px] font-medium text-white/40">No recent beneficiaries</p>
-      </div>
+      ) : null}
     </div>
   );
 }

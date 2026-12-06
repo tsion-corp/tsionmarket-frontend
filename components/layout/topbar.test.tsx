@@ -5,7 +5,6 @@ import type { User } from "@privy-io/react-auth";
 // Real English rather than echoed keys, so the accessible names asserted below
 // are the ones a user reads. An unknown key still surfaces as its path.
 const MESSAGES: Record<string, Record<string, string>> = {
-  auth: { signIn: "Sign in" },
   topbar: { account: "Account" },
   tour: { replayCta: "Take a tour" },
   // Kept so the "no holdings trigger here" assertion below looks for the real
@@ -19,28 +18,10 @@ vi.mock("next-intl", () => ({
 }));
 
 let privyUser: User | null = null;
-// The topbar reads the session through the Decane-backed seam; the profile is
-// derived from the Privy-shaped test user with the same helper the app used to.
-vi.mock("@/hooks/use-auth-session", async () => {
-  const { deriveProfile, getWalletAddress } = await import("@/lib/user");
-  return {
-    useAuthSession: () => ({
-      ready: true,
-      authenticated: privyUser !== null,
-      evmAddress: privyUser ? getWalletAddress(privyUser, "ethereum") : null,
-      solanaAddress: privyUser ? getWalletAddress(privyUser, "solana") : null,
-      profile: deriveProfile(privyUser),
-      logout: vi.fn(),
-    }),
-  };
-});
-
-// The name the shell shows is the Ark ID when the wallet has one. The lookup
-// behind it needs a query client; these tests are about the chrome, so the
-// answer is stubbed and one test flips it.
-const arkName = vi.hoisted(() => ({ value: null as string | null }));
-vi.mock("@/hooks/use-ark-name", () => ({
-  useArkName: () => arkName.value,
+vi.mock("@privy-io/react-auth", () => ({
+  usePrivy: () => ({ user: privyUser }),
+  getAccessToken: vi.fn(),
+  getIdentityToken: vi.fn(),
 }));
 
 let pathname = "/portfolio";
@@ -70,19 +51,6 @@ vi.mock("@/hooks/use-portfolio", () => portfolio);
 
 import { Topbar } from "@/components/layout/topbar";
 
-const signedInUser = {
-  id: "did:privy:topbar",
-  linkedAccounts: [
-    {
-      type: "wallet",
-      walletClientType: "privy",
-      chainType: "ethereum",
-      address: "0x759f3b2d9e41c7a05f68d4e9b17c3a2f0e5dc61c",
-      delegated: true,
-    },
-  ],
-} as unknown as User;
-
 // Two controls carry the walkthrough: the phone's labelled pill and the desktop
 // circle. Each breakpoint shows exactly one of them, and CSS decides which, so
 // the test picks them apart by the class that hides each.
@@ -101,17 +69,6 @@ describe("Topbar tour button", () => {
     privyUser = null;
     pathname = "/portfolio";
     render(<Topbar onOpenAccount={() => {}} />);
-  });
-
-  it("names the account by its Ark ID when the wallet holds one", () => {
-    arkName.value = "signor.ark";
-    privyUser = signedInUser;
-    try {
-      render(<Topbar onOpenAccount={() => {}} />);
-      expect(screen.getByText("signor.ark")).toBeInTheDocument();
-    } finally {
-      arkName.value = null;
-    }
   });
 
   it("puts the desktop circle in the right-hand cluster wearing the bell treatment", () => {
@@ -173,7 +130,6 @@ describe("Topbar chrome", () => {
   });
 
   it("keeps the 79px band, the starburst, and the account button", () => {
-    privyUser = signedInUser;
     const { container } = render(<Topbar onOpenAccount={() => {}} />);
     const bar = container.firstElementChild as HTMLElement;
 
@@ -182,22 +138,5 @@ describe("Topbar chrome", () => {
     expect(bar.className).toContain("bg-[url('/rollout/chrome/topbar-starburst.svg')]");
     expect(bar.className).toContain("bg-cover");
     expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument();
-  });
-
-  it("offers Sign in in place of the account button while signed out", () => {
-    privyUser = null;
-    render(<Topbar onOpenAccount={() => {}} />);
-    expect(screen.queryByRole("button", { name: "Account" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
-  });
-
-  it("keeps the account controls in the app topbar on ArkBall", () => {
-    privyUser = signedInUser;
-    pathname = "/casino/arkball";
-    const { container } = render(<Topbar onOpenAccount={() => {}} />);
-    expect(container.firstElementChild).toContainElement(
-      screen.getByRole("button", { name: "Account" })
-    );
-    expect(screen.queryByRole("link", { name: "Balance $1.17" })).not.toBeInTheDocument();
   });
 });

@@ -1,30 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { apiError } from "@/lib/api/envelope";
-import {
-  friendlyError,
-  isGasFeeError,
-  isAlreadySettledError,
-  InsufficientBalanceError,
-  isShortBalanceError,
-  requestIdOf,
-  supportDetail,
-  tradeErrorKey,
-  type TradeErrorKey,
-} from "@/lib/errors";
+import { friendlyError, isAlreadySettledError, supportDetail } from "@/lib/errors";
 
 describe("friendlyError", () => {
-  it("does not expose identity-provider configuration errors", () => {
-    expect(
-      friendlyError(
-        apiError(
-          "UNAUTHORIZED",
-          "access token comes from a provider this service does not accept",
-          401
-        )
-      )
-    ).toBe("Your session needs to be refreshed. Sign in again and retry.");
-  });
-
   it("preserves the actionable confirmed-balance message", () => {
     const message = "Your Solana balance changed. Review the updated Max amount and try again.";
     expect(friendlyError(new Error(message), "Order rejected")).toBe(message);
@@ -49,35 +27,12 @@ describe("friendlyError", () => {
     expect(friendlyError("cannot estimate gas")).toMatch(/network's coin/i);
   });
 
-  // Reported from staging on 2026-09-12: selling USD₮0 on HyperEVM, a chain
-  // with no sponsorship policy, failed with "gas required exceeds allowance"
-  // and the sheet said the asset balance was short. The wallet held the asset;
-  // what it lacked was HYPE for the fee, and the reader was sent to try a
-  // smaller amount, which can never work.
-  it("reads a gas shortfall as a fee problem, not a balance problem", () => {
-    const reverted = new Error(
-      "Execution reverted with reason: gas required exceeds allowance (15321)."
-    );
-    expect(friendlyError(reverted)).toMatch(/network's coin/i);
-    expect(friendlyError(reverted)).not.toMatch(/enough of this asset/i);
-    expect(isGasFeeError(reverted)).toBe(true);
-    expect(isGasFeeError(new Error("Dai/insufficient-balance"))).toBe(false);
-  });
-
   it("does not tell someone to retry when sponsorship is out of monthly capacity", () => {
     const message = friendlyError(
       "Gas sponsorship is out of monthly capacity on the sponsoring account; sponsored transactions are paused until it is restored."
     );
     expect(message).toMatch(/paused|unavailable/i);
     expect(message).not.toMatch(/busy|try again/i);
-  });
-
-  it("recognizes Alchemy's BSO team sponsorship limit wording", () => {
-    const message = friendlyError(
-      "This transaction's USD cost will put your team over your gas sponsorship Limit."
-    );
-    expect(message).toMatch(/paused|unavailable/i);
-    expect(message).not.toMatch(/try again/i);
   });
 
   it("maps rate limits", () => {
@@ -104,19 +59,10 @@ describe("friendlyError", () => {
     expect(friendlyError("ZeroDev bundler timed out")).toBe(expected);
   });
 
-  it("explains an incompatible gas-sponsorship policy", () => {
-    expect(friendlyError("Unsupported Policy Type: BUNDLER_SPONSORSHIP")).toBe(
-      "This gas-sponsored transaction is temporarily unavailable. Your funds are safe."
+  it("explains chess cashier balance failures precisely", () => {
+    expect(friendlyError(apiError("CONFLICT", "insufficient available balance", 409))).toMatch(
+      /chess balance/i
     );
-  });
-
-  it("keeps generic balance failures product-neutral", () => {
-    expect(friendlyError(apiError("CONFLICT", "insufficient available balance", 409))).toBe(
-      "Your available balance is too low for that. Add funds or choose a smaller amount."
-    );
-  });
-
-  it("explains explicit chess balance failures precisely", () => {
     expect(
       friendlyError(apiError("PLAYER_BALANCE_INSUFFICIENT", "player balance insufficient", 409))
     ).toMatch(/deposit more usdc|smaller stake/i);
@@ -282,105 +228,5 @@ describe("supportDetail", () => {
     expect(detail.endsWith("\u2026")).toBe(true);
     expect(detail).not.toMatch(/\n/);
     expect(supportDetail(new Error("short reason"))).toBe("short reason");
-  });
-});
-
-// The trade service's failures arrive with a machine code and a requestId.
-// The code is what the copy is chosen by, in the reader's language. The
-// requestId is a support token, not a sentence, so it stays out of the
-// message and reaches support through supportDetail. The
-// service's own message never reaches the screen: it is written for its
-// logs, and one day it will be a stack trace.
-describe("trade service errors", () => {
-  // Shaped like lib/meme/api's TradeApiError without importing the client
-  // module: lib/errors.ts recognises the error by name, not by class.
-  function tradeError(code: string, message: string, status: number, requestId: string | null) {
-    const error = Object.assign(new Error(message), { code, status, requestId });
-    error.name = "TradeApiError";
-    return error;
-  }
-  // Stands in for next-intl's t("tradeErrors"): the key comes back so the
-  // assertion can see which copy was chosen.
-  const translate = (key: TradeErrorKey) => `[${key}]`;
-
-  it.each<[string, TradeErrorKey]>([
-    ["TOKEN_BLOCKED", "tokenBlocked"],
-    ["TOKEN_RISK_BLOCKED", "tokenRiskBlocked"],
-    ["TOKEN_BUY_DISABLED", "tokenBuyDisabled"],
-    ["TOKEN_SELL_DISABLED", "tokenSellDisabled"],
-    ["INSUFFICIENT_BALANCE", "insufficientBalance"],
-    ["NO_SWAP_ROUTE", "noSwapRoute"],
-    ["HIGH_PRICE_IMPACT", "highPriceImpact"],
-    ["INVALID_SLIPPAGE", "invalidSlippage"],
-    ["QUOTE_EXPIRED", "quoteExpired"],
-    ["SWAP_ALREADY_SUBMITTED", "swapAlreadySubmitted"],
-    ["WALLET_OWNERSHIP_MISMATCH", "walletOwnershipMismatch"],
-    ["QUOTE_PROVIDER_ERROR", "quoteProviderError"],
-    ["PROVIDER_ERROR", "providerError"],
-    ["TOKEN_NOT_FOUND", "tokenNotFound"],
-    ["UNAUTHORIZED", "unauthorized"],
-    ["SERVICE_UNAVAILABLE", "serviceUnavailable"],
-    ["BAD_RESPONSE", "badResponse"],
-    ["NOT_CONFIGURED", "notConfigured"],
-    ["FAILED", "failed"],
-    ["REVERTED", "reverted"],
-    ["EXPIRED", "expired"],
-    ["CANCELLED", "cancelled"],
-  ])("maps %s to our own copy", (code, key) => {
-    const message = friendlyError(tradeError(code, "upstream wording", 422, null), "x", translate);
-    expect(message).toBe(`[${key}]`);
-    expect(tradeErrorKey(tradeError(code, "", 422, null))).toBe(key);
-  });
-
-  it("keeps the requestId out of the message, and reachable beside it", () => {
-    const e = tradeError("NO_SWAP_ROUTE", "no route", 422, "req-abc-1");
-    // A UUID in the middle of a sentence is noise to everyone who is not
-    // support, so the message is the sentence alone.
-    expect(friendlyError(e, "x", translate)).toBe("[noSwapRoute]");
-    expect(friendlyError(e, "x", translate)).not.toContain("req-abc-1");
-    // Still readable for the surfaces that show it as fine print.
-    expect(supportDetail(e)).toBe("Ref: req-abc-1");
-    expect(requestIdOf(e)).toBe("req-abc-1");
-    expect(requestIdOf(new Error("plain"))).toBeNull();
-  });
-
-  it("never prints the service's own message, even when it looks harmless", () => {
-    // A short plain sentence with a 4xx status is exactly what the generic
-    // passthrough would have kept before.
-    const e = tradeError("VALIDATION_ERROR", "amount must be positive", 400, "req-2");
-    const message = friendlyError(e, "fallback", translate);
-    expect(message).not.toContain("amount must be positive");
-    expect(message).toBe("[unknown]");
-    // And without a translator the fallback stands in for the copy; the
-    // upstream text still does not leak.
-    expect(friendlyError(e, "fallback")).toBe("fallback");
-  });
-
-  it("leaves errors from other services on the existing rules", () => {
-    expect(
-      friendlyError(apiError("BAD_REQUEST", "withdrawal amount must be greater than zero", 400))
-    ).toBe("withdrawal amount must be greater than zero");
-  });
-
-  it("puts the reference, not the upstream wording, in the fine print", () => {
-    const e = tradeError("NO_SWAP_ROUTE", "internal route table miss", 422, "req-9");
-    expect(supportDetail(e)).toBe("Ref: req-9");
-    expect(supportDetail(tradeError("FAILED", "The trade didn't complete.", 200, null))).toBe(
-      "The trade didn't complete."
-    );
-  });
-});
-
-describe("isShortBalanceError", () => {
-  it("is true for our own shortfall and for an on-chain balance revert", () => {
-    expect(isShortBalanceError(new InsufficientBalanceError("Your USDC balance is too low."))).toBe(
-      true
-    );
-    expect(isShortBalanceError(new Error("ERC20: transfer amount exceeds balance"))).toBe(true);
-  });
-
-  it("is false for anything else", () => {
-    expect(isShortBalanceError(new Error("The current odds could not be refreshed."))).toBe(false);
-    expect(isShortBalanceError(null)).toBe(false);
   });
 });

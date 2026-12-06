@@ -1,9 +1,6 @@
 import { act, render, renderHook, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { NextIntlClientProvider } from "next-intl";
-import enMessages from "@/messages/en.json";
-// Moved from features/trade/lib/meme-fixture on staging; the merge applied the rename.
-import { memeToken } from "@/lib/meme/fixture";
+import { memeToken } from "@/features/trade/lib/meme-fixture";
 import { AppModalHost, useAppModals } from "@/components/layout/modals/app-modals";
 
 // The dynamic import in app-modals.tsx resolves this real module, so mocking
@@ -16,32 +13,6 @@ vi.mock("@/features/trade/components/meme-trade-sheet", () => ({
     return <div data-testid="meme-trade-sheet">{props.defaultSide}</div>;
   },
 }));
-
-const gate = vi.hoisted(() => ({ signedIn: true, asked: [] as string[] }));
-vi.mock("@/hooks/use-require-session", () => ({
-  useRequireSession: () => (action: string) => {
-    if (gate.signedIn) return true;
-    gate.asked.push(action);
-    return false;
-  },
-}));
-
-describe("useAppModals signed out", () => {
-  it("opens no money sheet and names what was asked for", () => {
-    gate.signedIn = false;
-    gate.asked = [];
-    try {
-      const { result } = renderHook(() => useAppModals());
-      act(() => result.current.openFunds());
-      act(() => result.current.openWithdraw());
-      act(() => result.current.openMemeBuy(memeToken({ symbol: "PEPE" })));
-      expect(result.current.modal).toBeNull();
-      expect(gate.asked).toEqual(["fund", "withdraw", "buy"]);
-    } finally {
-      gate.signedIn = true;
-    }
-  });
-});
 
 describe("useAppModals openMemeBuy", () => {
   it("puts a memeBuy variant carrying the token in state", () => {
@@ -59,17 +30,12 @@ describe("AppModalHost on a memeBuy modal", () => {
     memeSheetProps.length = 0;
     const token = memeToken({ symbol: "PEPE" });
 
-    // Every modal here is a dynamic import, so its loading fallback renders
-    // first and that fallback speaks. The host always sits inside the intl
-    // provider in the app; the test has to say so too.
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
-        <AppModalHost
-          active={{ type: "memeBuy", memeBuy: token }}
-          onClose={vi.fn()}
-          onConfirmed={vi.fn()}
-        />
-      </NextIntlClientProvider>
+      <AppModalHost
+        active={{ type: "memeBuy", memeBuy: token }}
+        onClose={vi.fn()}
+        onConfirmed={vi.fn()}
+      />
     );
 
     expect(await screen.findByTestId("meme-trade-sheet")).toHaveTextContent("BUY");

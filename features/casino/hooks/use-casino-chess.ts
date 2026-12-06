@@ -1,7 +1,7 @@
 "use client";
-import { useAuthSession } from "@/hooks/use-auth-session";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePrivy } from "@privy-io/react-auth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   deleteMatchComment,
@@ -41,6 +41,7 @@ import {
   upsertMatchComment,
 } from "@/features/casino/lib/api/chess";
 import { useCasinoWallet } from "@/features/casino/hooks/use-casino-wallet";
+import { track } from "@/lib/analytics/mixpanel";
 import { newChessIdempotencyKey } from "@/features/casino/lib/api/chess-idempotency";
 import { CHESS_PRODUCT_KEYS } from "@/features/casino/hooks/use-chess-products";
 import { CASHIER_KEYS } from "@/features/casino/hooks/use-chess-cashier";
@@ -53,7 +54,6 @@ import {
   applyRematchTakenFrame,
   applyStateFrame,
   applyTakebackOffersFrame,
-  mergeChessCommandAcknowledgement,
   mergeChessMatchSnapshot,
   type ChessChatMessageWire,
   type ChessCommentDeletedFrame,
@@ -81,10 +81,13 @@ import type {
   CreateChessChallengeInput,
 } from "@/features/casino/lib/api/types";
 
-// The socket is the live path. Before its first authoritative data frame, the
-// match polls quickly; after that, version replay and socket snapshots repair
-// state and HTTP runs only when the socket closes or explicitly requests resync.
+// The socket is the live path; the poll is only a safety net. Before the first
+// live frame (or if the socket falls silent) the match polls fast, because a
+// board two seconds behind is visibly wrong. Once frames are flowing it backs
+// off to a slow reconcile that merely repairs a missed frame — this keeps a
+// spectator from hammering the gateway, which rate-limits per IP.
 const MATCH_POLL_MS = 1_000;
+const MATCH_POLL_LIVE_MS = 5_000;
 const MATCH_WAITING_POLL_MS = 1_000;
 const LOBBY_POLL_MS = 10_000;
 // Chat lines and move comments arrive instantly over the live socket, but the
@@ -134,7 +137,7 @@ function incrementSeconds(timeControl: string): number {
 
 export function optimisticMove(base: ChessMatch, uci: string): OptimisticMatchState | null {
   if (base.state !== "in_progress") return null;
-  const nextPosition = applyUciToFen(base.fen, uci, base.variant);
+  const nextPosition = applyUciToFen(base.fen, uci);
   if (!nextPosition) {
     return null;
   }
@@ -172,23 +175,11 @@ function requireWallet(address: string | null): string {
 
 export function chessMatchRefetchMs(
   state: ChessMatchState | undefined,
-  socketLive: boolean,
-  computerGame = false,
-  computerTurnPending = false
+  socketLive: boolean
 ): number | false {
   if (state === "settled" || state === "cancelled") return false;
-  // A live socket gets versioned deltas plus periodic socket snapshots. HTTP
-  // becomes the recovery path only when the gateway reports a gap or closes.
-  if (socketLive) return false;
   if (state === "awaiting_opponent") return MATCH_WAITING_POLL_MS;
-  // The human write returns before the backend worker computes its reply. Keep
-  // a short-lived poll while that reply is pending so a missed socket frame
-  // cannot leave the board frozen until a reload.
-  if (computerTurnPending) return MATCH_POLL_MS;
-  // Nothing can change remotely while an untimed computer game is waiting for
-  // the human, so stop polling again as soon as the engine reply is observed.
-  if (computerGame) return false;
-  return MATCH_POLL_MS;
+  return socketLive ? MATCH_POLL_LIVE_MS : MATCH_POLL_MS;
 }
 
 interface ChessLobbyOptions {
@@ -322,21 +313,7 @@ export function useChessMatch(matchId: string | null, seatName: string | null = 
     refetchOnMount: "always",
     refetchOnReconnect: "always",
     refetchOnWindowFocus: "always",
-    refetchInterval: (q) => {
-      const current = q.state.data;
-      const computerSide =
-        current?.computer?.side === "white"
-          ? "w"
-          : current?.computer?.side === "black"
-            ? "b"
-            : null;
-      return chessMatchRefetchMs(
-        current?.state,
-        socketLive,
-        !!current?.computer,
-        current?.state === "in_progress" && computerSide === current.turn
-      );
-    },
+    refetchInterval: (q) => chessMatchRefetchMs(q.state.data?.state, socketLive),
     // A second browser/tab on the same game must keep moving even when it is
     // backgrounded. If the live socket is absent or silent (local backend with
     // no broker fanout, dropped relay, etc.), window-focus refetch is too late:
@@ -374,13 +351,12 @@ export function useChessMatch(matchId: string | null, seatName: string | null = 
     if (!liveTopic || !matchId) return;
     return subscribeChessTopic(liveTopic, (frame) => {
       const { type, data } = frame;
-      if (type === "__ready") {
-        // Subscription acceptance is not proof that the service-to-gateway
-        // relay is healthy. The retained snapshot or first data frame is.
-        return;
-      }
-      if (type === "__resync") {
-        setLiveMatchId((current) => (current === matchId ? null : current));
+      if (type === "__open") {
+        // The gateway does not replay state on subscribe, so every open or
+        // reconnect forces one fresh snapshot from REST. Do not mark the relay
+        // live yet: if this topic never starts flowing, the fast poll is the
+        // only thing keeping the opponent's move from appearing five seconds
+        // late.
         void queryClient.refetchQueries({
           queryKey: CHESS_KEYS.match(matchId),
           type: "active",
@@ -410,8 +386,9 @@ export function useChessMatch(matchId: string | null, seatName: string | null = 
       ) {
         return;
       }
-      // The shared socket already routed and revision-checked this frame, so it
-      // is safe to apply directly and leave HTTP polling as a slow safety net.
+      // The shared socket already routed this frame here by its topic, so it is
+      // this match's. A frame proves the relay is live: let the match poll drop
+      // to its slow safety-net interval.
       setLiveMatchId(matchId);
 
       // Apply the pushed payload straight to the cache so the move renders the
@@ -508,9 +485,7 @@ export function useChessMatch(matchId: string | null, seatName: string | null = 
   const applyMatch = useCallback(
     (next: ChessMatch) => {
       setOptimistic(null);
-      queryClient.setQueryData<ChessMatch>(CHESS_KEYS.match(next.id), (previous) => {
-        return mergeChessCommandAcknowledgement(previous, next);
-      });
+      queryClient.setQueryData(CHESS_KEYS.match(next.id), next);
       if (next.state === "settled" && next.rating?.rated) {
         void queryClient.invalidateQueries({
           queryKey: ["casino", "chess", "ratings"],
@@ -567,18 +542,7 @@ export function useChessMatch(matchId: string | null, seatName: string | null = 
         setOptimistic(next);
       }
     },
-    onError: () => {
-      setOptimistic(null);
-      if (matchId) {
-        void queryClient.refetchQueries({
-          queryKey: CHESS_KEYS.match(matchId),
-          type: "active",
-        });
-      }
-    },
-    // The command acknowledgement already carries committed authoritative
-    // state. Socket events update the opponent/spectators; HTTP is reserved for
-    // reconnect gaps and explicit snapshot repair, not one refetch per move.
+    onError: () => setOptimistic(null),
     onSuccess: applyMatch,
   });
 
@@ -818,7 +782,6 @@ export function useChessMatch(matchId: string | null, seatName: string | null = 
     requestingHint: hint.isPending,
     extendTime: timeExtension.mutateAsync,
     extendingTime: timeExtension.isPending,
-    claimTimeout: flag.mutateAsync,
     claimingTimeout: flag.isPending,
   };
 }
@@ -837,7 +800,7 @@ export function useChessMatchSocial(
 ) {
   const queryClient = useQueryClient();
   const wallet = useCasinoWallet();
-  const { ready, authenticated, evmAddress, solanaAddress, profile } = useAuthSession();
+  const { ready, authenticated } = usePrivy();
   // On a tournament board the caller is their seat name; otherwise the wallet.
   // The note is per-caller, so it is cached under whichever identity acts.
   const viewer = seatName ?? wallet.address?.toLowerCase() ?? "anon";
@@ -951,13 +914,35 @@ export function useChessMatchSocial(
   };
 }
 
+// A time control reads as "30s", "2m" or a legacy "5+3". The catalog wants it
+// in minutes, so a per-move budget in seconds becomes a fraction of one.
+//
+// Returns 0 for anything it cannot read. Analytics must never be the reason a
+// join fails, and this runs inside the mutation's onSuccess, where a throw
+// would take the navigation with it.
+function clockMinutes(label: string | undefined): number {
+  const main = label?.split("+")[0]?.trim();
+  if (!main) return 0;
+  if (main.endsWith("m")) return Number(main.slice(0, -1)) || 0;
+  if (main.endsWith("s")) return Number(main.slice(0, -1)) / 60 || 0;
+  return Number(main) || 0;
+}
+
 export function useCreateChallenge() {
   const queryClient = useQueryClient();
   const wallet = useCasinoWallet();
   return useMutation({
     mutationFn: (input: CreateChessChallengeInput) =>
       createChallenge({ ...input, creator: requireWallet(wallet.address) }),
-    onSuccess: ({ match }) => {
+    onSuccess: ({ match }, input) => {
+      const stake = Number(match.stakeUsdc ?? 0);
+      track("chess_game_created", {
+        clock_min: clockMinutes(input.timeControl),
+        stake_usd: stake,
+        // The catalog's "quick" is this app's auto-pairing mode.
+        mode: input.mode === "auto" ? "quick" : "invite",
+      });
+      if (stake > 0) track("game_staked", { game: "chess", amount_usd: stake });
       queryClient.setQueryData(CHESS_KEYS.match(match.id), match);
       void queryClient.invalidateQueries({ queryKey: CHESS_KEYS.challenges });
     },
@@ -972,9 +957,7 @@ export function useCreateComputerMatch() {
       createComputerMatch({
         ...input,
         player: requireWallet(wallet.address),
-        ...(input.stakeUsdc
-          ? { idempotencyKey: input.idempotencyKey ?? newChessIdempotencyKey() }
-          : {}),
+        ...(input.stakeUsdc ? { idempotencyKey: newChessIdempotencyKey() } : {}),
       }),
     onSuccess: (match) => {
       queryClient.setQueryData(CHESS_KEYS.match(match.id), match);
@@ -993,6 +976,14 @@ export function useAcceptChallenge() {
     mutationFn: (challengeId: string) =>
       acceptChallenge(challengeId, requireWallet(wallet.address)),
     onSuccess: (match) => {
+      const stake = Number(match.stakeUsdc ?? 0);
+      track("chess_challenge_accepted", {
+        stake_usd: stake,
+        clock_min: clockMinutes(match.timeControl),
+      });
+      // Both seats are filled, so the game is under way.
+      track("chess_game_started", { stake_usd: stake });
+      if (stake > 0) track("game_staked", { game: "chess", amount_usd: stake });
       queryClient.setQueryData(CHESS_KEYS.match(match.id), match);
       void queryClient.invalidateQueries({ queryKey: CHESS_KEYS.challenges });
     },

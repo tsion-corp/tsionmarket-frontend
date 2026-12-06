@@ -1,10 +1,8 @@
-import { ArkBallSection } from "@/features/casino/components/arkball/arkball-section";
-import { CasinoPage } from "@/features/casino/components/casino-page";
-import { ChessProfileBalance } from "@/features/casino/components/chess-app/chess-profile-balance";
+import { CasinoPage, ArkBallSection } from "@/features/casino";
 
 export default function ArkBallPage() {
   return (
-    <CasinoPage backActions={<ChessProfileBalance compact showArkadeLink={false} />}>
+    <CasinoPage>
       <ArkBallSection />
     </CasinoPage>
   );

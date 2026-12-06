@@ -2,7 +2,6 @@
 
 # dependencies
 /node_modules
-**/node_modules
 /.pnp
 .pnp.*
 .yarn/*
@@ -21,15 +20,6 @@ git.txt
 
 # production
 /build
-/features/casino/components/chess/.build/build/
-/features/casino/components/chess/*/dist/
-# Lichess runtime bundles are deployable assets, not disposable local output.
-# Keep source maps and the Ark puzzle bundle ignored; CI builds the latter.
-/public/compiled/*.map
-/public/compiled/ark-puzzle.js
-/public/css/*.map
-/public/css/ark-puzzle.css
-/public/hashed/
 
 # misc
 .DS_Store
@@ -54,7 +44,6 @@ next-env.d.ts
 
 # agent tooling and vendored skills (keep only the tracked engineering standards)
 .agents/
-.worktrees/
 .claude/*
 !.claude/skills/
 .claude/skills/*
@@ -72,18 +61,3 @@ design_handoff_*/
 
 # ESLint cache, kept by CI between runs
 .eslintcache
-
-# The legacy directory is hashed and safe, but 5MB per revision is a real
-# cost in git history, and production reads it from LEGACY_DIRECTORY_URL.
-# Commit it only if you intend the bundled mode, which needs it in the repo.
-config/legacy-directory.csv
-
-# Local CCTP test harness (scratch, not for commit)
-cctp-run.mjs
-cctp-hypercore-run.mjs
-cctp-arb-to-base.mjs
-
-# Cloudflare Workers (OpenNext) build output and local secrets
-.open-next/
-.wrangler/
-.dev.vars

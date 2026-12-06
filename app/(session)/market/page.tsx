@@ -4,10 +4,12 @@ import { Suspense, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { AppModalHost, useAppModals } from "@/components/layout/modals/app-modals";
-import { TabBar } from "@/components/layout/tab-bar";
+import { CurvedTabBar } from "@/components/layout/curved-tab-bar";
 import { buildNav } from "@/components/layout/nav-items";
+import { loadInterest } from "@/lib/preferences";
 import { useAppNavigate } from "@/hooks/use-app-navigate";
 import { MobileMarketView } from "@/features/trade/components/mobile-market-view";
+import { PredictionMarketList } from "@/features/prediction";
 import { RwaSection } from "@/features/rwa";
 
 // The phone Market page (Figma 173:42337): a full-screen Spot trading view with
@@ -22,7 +24,7 @@ import { RwaSection } from "@/features/rwa";
 export default function MarketPage() {
   const modals = useAppModals();
   const tSections = useTranslations("sections");
-  const nav = useMemo(() => buildNav(tSections), [tSections]);
+  const nav = useMemo(() => buildNav(loadInterest(), tSections), [tSections]);
   const navigate = useAppNavigate();
   return (
     <AuthGuard>
@@ -32,21 +34,23 @@ export default function MarketPage() {
         <MobileMarketView
           onOpenDetail={modals.openDetail}
           onOpenBuy={modals.openBuy}
-          onAddFunds={modals.openFunds}
-          rwaSlot={<RwaSection onAddFunds={modals.openFunds} />}
+          predictionSlot={<PredictionMarketList />}
+          rwaSlot={
+            <RwaSection
+              phone
+              onOpenDetail={modals.openDetail}
+              onOpenConfirm={modals.openConfirm}
+              onAddFunds={modals.openFunds}
+            />
+          }
         />
       </Suspense>
-      <AppModalHost
-        active={modals.modal}
-        onClose={modals.close}
-        onConfirmed={modals.showDone}
-        onOpenFunds={modals.openFunds}
-      />
+      <AppModalHost active={modals.modal} onClose={modals.close} onConfirmed={modals.showDone} />
 
       {/* The bottom nav, so Market is not a one-way trip. The view reserves room
           for it (see the pb on its content column) so nothing hides behind it.
           Market is reached from the second icon, so it reads active here. */}
-      <TabBar items={nav} activeSection="spot" onNavigate={navigate} />
+      <CurvedTabBar items={nav} activeSection="spot" onNavigate={navigate} />
     </AuthGuard>
   );
 }

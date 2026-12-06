@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { MethodTile } from "@/features/funds/components/method-tile";
+import { track } from "@/lib/analytics/mixpanel";
 import { CryptoWithdrawScreen } from "@/features/funds/components/crypto-withdraw-screen";
 import { BankWithdrawScreen } from "@/features/funds/components/bank-withdraw-screen";
-import { PaycrestWithdrawScreen } from "@/features/funds/components/paycrest-withdraw-screen";
 import { SwapIcon, BankIcon } from "@/components/ui/icons";
-import { BANK_RAIL, BANK_WITHDRAW_ENABLED } from "@/features/funds/lib/flags";
+import { BANK_WITHDRAW_ENABLED } from "@/features/funds/lib/flags";
 
 type Step = "chooser" | "crypto" | "bank";
 
@@ -16,14 +16,13 @@ export function WithdrawModal({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>("chooser");
   const back = () => setStep("chooser");
 
+  // Reported once per open, at the top of the withdraw funnel.
+  useEffect(() => {
+    track("withdraw_opened");
+  }, []);
+
   if (step === "crypto") return <CryptoWithdrawScreen onBack={back} />;
-  if (step === "bank") {
-    return BANK_RAIL === "paycrest" ? (
-      <PaycrestWithdrawScreen onBack={back} />
-    ) : (
-      <BankWithdrawScreen onBack={back} />
-    );
-  }
+  if (step === "bank") return <BankWithdrawScreen onBack={back} />;
 
   return (
     <div>
@@ -46,6 +45,12 @@ export function WithdrawModal({ onClose }: { onClose: () => void }) {
           />
         )}
       </div>
+      <button
+        onClick={onClose}
+        className="mt-4 w-full cursor-pointer rounded-[14px] border border-white/12 bg-white/5 p-3 font-sans text-[14px] font-medium text-white hover:bg-white/10"
+      >
+        {t("close")}
+      </button>
     </div>
   );
 }

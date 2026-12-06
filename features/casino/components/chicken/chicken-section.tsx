@@ -1,19 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { AppModalHost, useAppModals } from "@/components/layout/modals/app-modals";
-import { useMoney } from "@/components/ui/currency-select";
 import type { ChickenDifficulty, ChickenSession } from "@/features/casino/lib/api/arkjet";
 import { useChicken } from "@/features/casino/hooks/use-chicken";
-import { gameActionError } from "@/features/casino/lib/game-error";
-import { sampleTrafficPass } from "@/features/casino/lib/chicken-traffic";
-import { usePortfolio } from "@/hooks/use-portfolio";
-import { fromBaseUnits } from "@/lib/trade/math";
-import { amountUnits, normalizeArkjetAmount, stepArkjetAmount } from "../../lib/arkjet-funding";
-import { GameHowToPlay } from "../game-how-to-play";
-import { GameMoneyInput } from "../game-money-input";
 import { ChickenCharacter, type ChickenAnimation } from "./chicken-character";
 import styles from "./chicken.module.css";
 
@@ -23,7 +13,7 @@ const DIFFICULTY_LABEL: Record<ChickenDifficulty, string> = {
   medium: "🐔 Medium",
   hard: "🍗 Hard",
 };
-const FAST_STAKES = [1, 2, 5, 10];
+const FAST_STAKES = [10, 25, 50, 100];
 const PLANES = [
   "plane-cargo",
   "plane-double-engine",
@@ -38,16 +28,6 @@ const CHECKPOINT_REVEAL_MS = 150;
 const RESULT_HOLD_MS = 1_000;
 const WORLD_RESET_MS = 500;
 
-const ArkjetCashier = dynamic(
-  () => import("../arkjet/arkjet-cashier").then((module) => module.ArkjetCashier),
-  { ssr: false }
-);
-
-const ArkadeCampaignBadge = dynamic(
-  () => import("../campaign/arkade-campaign-badge").then((module) => module.ArkadeCampaignBadge),
-  { ssr: false }
-);
-
 type VisualPhase =
   "setup" | "ready" | "walking" | "waiting" | "lost" | "lost-reset" | "won" | "won-reset";
 
@@ -57,49 +37,37 @@ interface ResultBanner {
   detail?: string;
 }
 
-interface CrossingTraffic {
-  collision: boolean;
-  key: string;
-  step: number;
-  texture: string;
-}
-
 function delay(milliseconds: number) {
   return new Promise<void>((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
-function collisionPlaneTexture(resultHash: string) {
-  const hashPrefix = resultHash.replace(/^0x/, "").slice(0, 8);
-  const hashValue = Number.parseInt(hashPrefix, 16);
-  return PLANES[(Number.isFinite(hashValue) ? hashValue : 0) % PLANES.length];
+function money(value: string | null | undefined, currency: string) {
+  const parsed = Number(value ?? 0);
+  return `${Number.isFinite(parsed) ? parsed.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : value} ${currency}`;
 }
 
-function LanePlane({ muted }: { muted: boolean }) {
-  const [plane, setPlane] = useState({
-    durationMs: 500,
-    pass: 0,
-    texture: 0,
-    visible: false,
-  });
+function LanePlane() {
+  const [plane, setPlane] = useState({ visible: false, texture: 0, pass: 0 });
 
   useEffect(() => {
     let timer: number | undefined;
     let flight: number | undefined;
 
     const schedule = () => {
-      const next = sampleTrafficPass(PLANES.length);
-      timer = window.setTimeout(() => {
-        setPlane((current) => ({
-          durationMs: next.durationMs,
-          pass: current.pass + 1,
-          texture: next.textureIndex,
-          visible: true,
-        }));
-        flight = window.setTimeout(() => {
-          setPlane((current) => ({ ...current, visible: false }));
-          schedule();
-        }, next.durationMs);
-      }, next.delayMs);
+      timer = window.setTimeout(
+        () => {
+          setPlane((current) => ({
+            visible: true,
+            texture: Math.floor(Math.random() * PLANES.length),
+            pass: current.pass + 1,
+          }));
+          flight = window.setTimeout(() => {
+            setPlane((current) => ({ ...current, visible: false }));
+            schedule();
+          }, 500);
+        },
+        Math.floor(100 + Math.random() * 3_900)
+      );
     };
 
     schedule();
@@ -114,9 +82,8 @@ function LanePlane({ muted }: { muted: boolean }) {
     // eslint-disable-next-line @next/next/no-img-element
     <img
       key={plane.pass}
-      className={`${styles.plane} ${muted ? styles.planeMuted : ""}`}
+      className={styles.plane}
       src={`${ASSET}/img/${PLANES[plane.texture]}@2x.png`}
-      style={{ "--plane-duration": `${plane.durationMs}ms` } as CSSProperties}
       alt=""
     />
   );
@@ -124,24 +91,17 @@ function LanePlane({ muted }: { muted: boolean }) {
 
 export function ChickenSection() {
   const game = useChicken();
-  const portfolio = usePortfolio({ scope: "base" });
-  const modals = useAppModals();
-  const money = useMoney();
   const [difficulty, setDifficulty] = useState<ChickenDifficulty>("medium");
-  const [amount, setAmount] = useState("0.10");
+  const [amount, setAmount] = useState("10.00");
   const [notice, setNotice] = useState<string | null>(null);
-  const [cashierOpen, setCashierOpen] = useState(false);
-  const [cashierInitialAmount, setCashierInitialAmount] = useState<string | undefined>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [chickenEntered, setChickenEntered] = useState(false);
   const [visualStep, setVisualStep] = useState(0);
   const [revealedStep, setRevealedStep] = useState(0);
   const [visualSessionId, setVisualSessionId] = useState<string | null>(null);
   const [phase, setPhase] = useState<VisualPhase>("setup");
   const [resultBanner, setResultBanner] = useState<ResultBanner | null>(null);
-  const [crossingTraffic, setCrossingTraffic] = useState<CrossingTraffic | null>(null);
   const animationSequence = useRef(0);
   const interactionLocked = useRef(false);
   const session = game.session;
@@ -158,42 +118,7 @@ export function ChickenSection() {
     visualSession?.steps.filter((item) => item.won && item.step <= revealedStep) ?? [];
   const currentWonStep = visibleSteps.at(-1)?.step ?? 0;
   const nextStep = currentStep + 1;
-  const currency = game.risk?.currency ?? game.balance?.currency ?? "USDC";
-  const displayCurrency = money.ready ? money.currency.code : "USD";
-  const formatGameMoney = (value: string | null | undefined) => {
-    const parsed = Number(value ?? 0);
-    return Number.isFinite(parsed) ? money.formatExact(parsed) : String(value ?? "");
-  };
-  const minimumStake = game.risk?.minimumBet ?? "0.1";
-  const normalizedAmount = normalizeArkjetAmount(amount, 6);
-  const validAmount = amountUnits(normalizedAmount, 6) >= amountUnits(minimumStake, 6);
-  const needsFunding =
-    validAmount &&
-    amountUnits(normalizedAmount, 6) >
-      amountUnits(normalizeArkjetAmount(game.balance?.available ?? "0", 6), 6);
-  const requiredUnits = amountUnits(normalizedAmount, 6);
-  const playableUnits = amountUnits(normalizeArkjetAmount(game.balance?.available ?? "0", 6), 6);
-  const shortfallUnits = requiredUnits > playableUnits ? requiredUnits - playableUnits : 0n;
-  const walletToken = portfolio.tokens.find(
-    (token) => token.network === "base-mainnet" && token.symbol.toUpperCase() === "USDC"
-  );
-  const walletRaw = BigInt(walletToken?.rawBalance ?? "0");
-  const openFunding = () => {
-    if (!portfolio.loading && walletRaw < shortfallUnits) {
-      modals.openFunds();
-      return;
-    }
-    setCashierInitialAmount(fromBaseUnits(shortfallUnits, 6));
-    setCashierOpen(true);
-  };
-  const openBalance = () => {
-    if (!portfolio.loading && needsFunding && walletRaw < shortfallUnits) {
-      modals.openFunds();
-      return;
-    }
-    setCashierInitialAmount(needsFunding ? fromBaseUnits(shortfallUnits, 6) : undefined);
-    setCashierOpen(true);
-  };
+  const currency = game.risk?.currency ?? game.balance?.currency ?? "NGN";
   const overlayVisible = menuOpen || historyOpen;
   const visualBusy = !["ready", "waiting"].includes(phase);
   const controlsLocked = game.pending || visualBusy;
@@ -207,7 +132,11 @@ export function ChickenSection() {
         : phase === "waiting"
           ? "Idle Active"
           : "Start";
-  const stageMessage = notice;
+  const stageMessage =
+    notice ??
+    (activeSession?.liquidityCrashStep
+      ? `Cash out by step ${activeSession.maximumPayableStep}. Step ${activeSession.liquidityCrashStep} is the liquidity limit.`
+      : null);
   const worldStyle = {
     "--world-transition": ["lost-reset", "won-reset"].includes(phase)
       ? `${WORLD_RESET_MS}ms`
@@ -265,7 +194,6 @@ export function ChickenSection() {
     if (animationSequence.current !== sequence) return;
 
     setPhase(terminalPhase === "lost" ? "lost-reset" : "won-reset");
-    setCrossingTraffic(null);
     setVisualStep(0);
     await delay(WORLD_RESET_MS);
     if (animationSequence.current !== sequence) return;
@@ -288,12 +216,6 @@ export function ChickenSection() {
     if (!outcome) throw new Error("The Chicken step result is missing");
 
     setVisualSessionId(updated.sessionId);
-    setCrossingTraffic({
-      collision: !outcome.won,
-      key: `${updated.sessionId}-${outcome.resultHash}`,
-      step: outcome.step,
-      texture: collisionPlaneTexture(outcome.resultHash),
-    });
     setPhase("walking");
     setVisualStep(outcome.step);
 
@@ -312,12 +234,11 @@ export function ChickenSection() {
       setResultBanner({
         tone: "lost",
         title: "Lost",
+        detail: outcome.outcomeReason === "liquidity" ? "Liquidity limit" : undefined,
       });
       await resetVisual(sequence, "lost");
       return;
     }
-
-    setCrossingTraffic(null);
 
     if (updated.status === "active") {
       setPhase("waiting");
@@ -328,7 +249,7 @@ export function ChickenSection() {
     setResultBanner({
       tone: "won",
       title: "Win",
-      detail: formatGameMoney(updated.payout),
+      detail: money(updated.payout, updated.currency),
     });
     await resetVisual(sequence, "won");
   }
@@ -340,7 +261,6 @@ export function ChickenSection() {
     setNotice(null);
     setResultBanner(null);
     if (freshRound) {
-      setCrossingTraffic(null);
       setVisualSessionId(null);
       setVisualStep(0);
       setRevealedStep(0);
@@ -352,8 +272,7 @@ export function ChickenSection() {
       if (animationSequence.current === sequence) await animateResolvedStep(updated, sequence);
     } catch (error) {
       if (animationSequence.current !== sequence) return;
-      setCrossingTraffic(null);
-      setNotice(gameActionError(error, "Chicken Cross", "That crossing could not be completed."));
+      setNotice(error instanceof Error ? error.message : "Something went wrong");
       setPhase(visualStep > 0 ? "waiting" : "ready");
     } finally {
       if (animationSequence.current === sequence) interactionLocked.current = false;
@@ -365,7 +284,6 @@ export function ChickenSection() {
     interactionLocked.current = true;
     const sequence = ++animationSequence.current;
     setNotice(null);
-    setCrossingTraffic(null);
     try {
       const updated = await operation();
       if (animationSequence.current !== sequence) return;
@@ -374,12 +292,12 @@ export function ChickenSection() {
       setResultBanner({
         tone: "won",
         title: "Win",
-        detail: formatGameMoney(updated.payout),
+        detail: money(updated.payout, updated.currency),
       });
       await resetVisual(sequence, "won");
     } catch (error) {
       if (animationSequence.current !== sequence) return;
-      setNotice(gameActionError(error, "Chicken Cross", "That cashout could not be completed."));
+      setNotice(error instanceof Error ? error.message : "Something went wrong");
       setPhase("waiting");
     } finally {
       if (animationSequence.current === sequence) interactionLocked.current = false;
@@ -389,11 +307,6 @@ export function ChickenSection() {
   return (
     <main className={styles.game}>
       <header className={styles.header}>
-        <Link href="/casino" className={styles.backButton} aria-label="Back to Arkade">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="m14.5 5-7 7 7 7" />
-          </svg>
-        </Link>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className={styles.logoDesktop} src={`${ASSET}/img/logo@2x.png`} alt="Pilot Chicken" />
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -402,42 +315,11 @@ export function ChickenSection() {
           src={`${ASSET}/img/logo-mobile@2x.png`}
           alt="Pilot Chicken"
         />
-        <button
-          type="button"
-          className={styles.howToPlayTag}
-          onClick={() => {
-            setHistoryOpen(false);
-            setMenuOpen(false);
-            setHowToPlayOpen(true);
-          }}
-        >
-          ? How to play
-        </button>
-        <ArkadeCampaignBadge
-          className={styles.campaignSlot}
-          enabled={game.authReady && game.authenticated}
-        />
         <div className={styles.headerRight}>
-          <button
-            type="button"
-            className={styles.balance}
-            aria-label={game.authenticated ? "Open Chicken Cross balance" : "Sign in to add funds"}
-            onClick={() => {
-              setHistoryOpen(false);
-              setMenuOpen(false);
-              if (game.authenticated) {
-                openBalance();
-              } else game.login();
-            }}
-          >
-            <span className={styles.balanceAmount}>
-              {formatGameMoney(game.authenticated ? game.balance?.available : "0")}
-            </span>
-            <span className={styles.balanceCurrency}>{displayCurrency}</span>
-            <span className={styles.balanceAdd} aria-hidden="true">
-              +
-            </span>
-          </button>
+          <div className={styles.balance}>
+            <span>{game.authenticated ? (game.balance?.available ?? "0.00") : "0.00"}</span>
+            <span>{currency}</span>
+          </div>
           <button
             type="button"
             className={styles.circleButton}
@@ -511,11 +393,14 @@ export function ChickenSection() {
               {ladder.map((hundredths, index) => {
                 const step = index + 1;
                 const result = visibleSteps.find((item) => item.step === step);
+                const boundary = visualSession?.liquidityCrashStep === step;
                 const cleared = Boolean(result?.won);
                 const isCurrent = currentWonStep === step;
-                const traffic = crossingTraffic?.step === step ? crossingTraffic : null;
                 return (
-                  <div className={styles.roadLane} key={`${stageDifficulty}-${step}`}>
+                  <div
+                    className={`${styles.roadLane} ${boundary ? styles.liquidityLane : ""}`}
+                    key={`${stageDifficulty}-${step}`}
+                  >
                     <div className={styles.checkpoint}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -533,16 +418,8 @@ export function ChickenSection() {
                         <span>{(hundredths / 100).toFixed(2)}x</span>
                       </div>
                     ) : null}
-                    <LanePlane muted={Boolean(traffic)} />
-                    {traffic?.collision ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        key={traffic.key}
-                        className={`${styles.plane} ${styles.collisionPlane}`}
-                        src={`${ASSET}/img/${traffic.texture}@2x.png`}
-                        alt=""
-                      />
-                    ) : null}
+                    {boundary ? <span className={styles.liquidityTag}>LIMIT</span> : null}
+                    <LanePlane />
                   </div>
                 );
               })}
@@ -637,7 +514,7 @@ export function ChickenSection() {
             <span className={styles.menuRow}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`${ASSET}/icons/icon-free-bets.svg`} alt="" />
-              Free Tickets
+              Free Bets
             </span>
             <button
               type="button"
@@ -656,18 +533,11 @@ export function ChickenSection() {
               <img src={`${ASSET}/icons/icon-game-limits.svg`} alt="" />
               Game Limits
             </span>
-            <button
-              type="button"
-              className={styles.menuRow}
-              onClick={() => {
-                setMenuOpen(false);
-                setHowToPlayOpen(true);
-              }}
-            >
+            <span className={styles.menuRow}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`${ASSET}/icons/icon-hint.svg`} alt="" />
               How to Play
-            </button>
+            </span>
             <span className={styles.menuRow}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`${ASSET}/icons/icon-game-rules.svg`} alt="" />
@@ -692,10 +562,10 @@ export function ChickenSection() {
         <div className={styles.betWrapper}>
           <div className={styles.tabs}>
             <button type="button" className={styles.activeTab}>
-              Ticket
+              Bet
             </button>
             <button type="button" disabled>
-              Free Ticket
+              Free Bet
             </button>
           </div>
           <div className={styles.betHalf}>
@@ -704,26 +574,32 @@ export function ChickenSection() {
                 <button
                   type="button"
                   disabled={active || controlsLocked}
-                  onClick={() => setAmount(stepArkjetAmount(amount, minimumStake, "decrease"))}
+                  onClick={() =>
+                    setAmount(
+                      String(Math.max(Number(game.risk?.minimumBet ?? 10), Number(amount) - 10))
+                    )
+                  }
                   aria-label="Decrease stake"
                 >
                   −
                 </button>
                 <label>
                   <span className={styles.srOnly}>Stake</span>
-                  <GameMoneyInput
+                  <input
+                    type="number"
                     inputMode="decimal"
+                    min={game.risk?.minimumBet ?? "10"}
+                    step="0.01"
                     disabled={active || controlsLocked}
                     value={amount}
-                    currencyDecimals={6}
-                    onValueChange={setAmount}
+                    onChange={(event) => setAmount(event.target.value)}
                   />
-                  <small>{displayCurrency}</small>
+                  <small>{currency}</small>
                 </label>
                 <button
                   type="button"
                   disabled={active || controlsLocked}
-                  onClick={() => setAmount(stepArkjetAmount(amount, minimumStake, "increase"))}
+                  onClick={() => setAmount(String(Number(amount || 0) + 10))}
                   aria-label="Increase stake"
                 >
                   +
@@ -737,7 +613,7 @@ export function ChickenSection() {
                     key={stake}
                     onClick={() => setAmount(String(stake))}
                   >
-                    {money.formatExact(stake)}
+                    {stake}
                   </button>
                 ))}
               </div>
@@ -747,29 +623,17 @@ export function ChickenSection() {
                 <button
                   type="button"
                   className={styles.mainBet}
-                  disabled={controlsLocked || !validAmount || active}
+                  disabled={controlsLocked || !amount || active}
                   onClick={() => {
                     if (!game.authenticated) {
                       game.login();
                       return;
                     }
-                    if (needsFunding) {
-                      openFunding();
-                      return;
-                    }
                     void executeStep(() => game.start({ amount, currency, difficulty }), true);
                   }}
                 >
-                  <span>
-                    {game.pending
-                      ? "WAIT..."
-                      : !game.authenticated
-                        ? "SIGN IN"
-                        : needsFunding
-                          ? "ADD FUNDS"
-                          : "SUBMIT"}
-                  </span>
-                  <span>{formatGameMoney(amount)}</span>
+                  <span>{game.pending ? "WAIT..." : game.authenticated ? "BET" : "SIGN IN"}</span>
+                  <span>{money(amount, currency)}</span>
                 </button>
               ) : (
                 <>
@@ -780,7 +644,7 @@ export function ChickenSection() {
                     onClick={() => void executeCashout(() => game.cashout(activeSession))}
                   >
                     <span>CASH OUT</span>
-                    <span>{formatGameMoney(activeSession.potentialPayout)}</span>
+                    <span>{money(activeSession.potentialPayout, currency)}</span>
                   </button>
                   <button
                     type="button"
@@ -797,37 +661,6 @@ export function ChickenSection() {
           </div>
         </div>
       </section>
-
-      {cashierOpen ? (
-        <ArkjetCashier
-          balance={game.balance}
-          minimumAmount={game.risk?.minimumBet ?? "0.10"}
-          initialAmount={cashierInitialAmount}
-          productName="Chicken Cross"
-          onClose={() => setCashierOpen(false)}
-          onOpenFunds={() => {
-            setCashierOpen(false);
-            modals.openFunds();
-          }}
-        />
-      ) : null}
-      <GameHowToPlay
-        accent="chicken"
-        open={howToPlayOpen}
-        title="How to play Chicken Cross"
-        steps={[
-          "Choose a difficulty and ticket amount, then submit to start the crossing.",
-          "Press Next to cross one lane. Every safe lane increases your possible payout.",
-          "Cash out after a safe lane. If the chicken is hit before cashout, the ticket loses.",
-        ]}
-        onClose={() => setHowToPlayOpen(false)}
-      />
-      <AppModalHost
-        active={modals.modal}
-        onClose={modals.close}
-        onConfirmed={modals.showDone}
-        onOpenFunds={modals.openFunds}
-      />
     </main>
   );
 }

@@ -13,7 +13,6 @@ import { tokenBg } from "@/lib/trade/assets";
 import { formatQty } from "@/lib/format";
 import { displaySymbol } from "@/lib/buy";
 import type { TokenBalance } from "@/hooks/use-portfolio";
-import { isUnpricedHolding } from "@/features/portfolio/lib/holdings";
 
 interface HoldingsMobileProps {
   rows: TokenBalance[];
@@ -71,7 +70,7 @@ export function HoldingsMobile({
             />
           </div>
           <label className="flex shrink-0 items-center gap-2 text-[12px] font-normal whitespace-nowrap text-white/55">
-            {t("hideSmallBalances")}
+            {t("hideZeroValue")}
             <Switch size="sm" checked={hideZero} onCheckedChange={onHideZero} />
           </label>
         </div>
@@ -143,9 +142,7 @@ export function HoldingsMobile({
                 </span>
               </span>
               <span className="tnum shrink-0 text-right font-sans text-[14.5px] font-medium">
-                {isUnpricedHolding(token)
-                  ? t("valuationUnavailable")
-                  : money.format(token.valueUsd)}
+                {money.format(token.valueUsd)}
               </span>
             </button>
           ))}

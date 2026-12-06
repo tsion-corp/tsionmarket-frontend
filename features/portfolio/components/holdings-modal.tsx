@@ -9,19 +9,9 @@ import { SearchField } from "@/components/ui/search-field";
 import { SkeletonLine } from "@/components/ui/skeleton-line";
 import { WalletIcon } from "@/components/ui/icons";
 import { useMoney } from "@/components/ui/currency-select";
-import {
-  HoldingsViewSwitch,
-  type HoldingsView,
-} from "@/features/portfolio/components/holdings-view-switch";
-import { MemePositions } from "@/features/portfolio/components/meme-positions";
 import { TypeChip } from "@/features/portfolio/components/type-chip";
 import { displayNetworkIconKey, displayNetworkLabel } from "@/features/portfolio/lib/network-label";
-import {
-  isDustHolding,
-  isUnpricedHolding,
-  memeTokenOf,
-  selectHoldings,
-} from "@/features/portfolio/lib/holdings";
+import { isDustHolding, selectHoldings } from "@/features/portfolio/lib/holdings";
 import { usePortfolio, type TokenBalance } from "@/hooks/use-portfolio";
 import { displaySymbol } from "@/lib/buy";
 import { coingeckoId } from "@/lib/coingecko";
@@ -60,13 +50,35 @@ function hasBalance(token: TokenBalance): boolean {
   return BigInt(token.rawBalance) > 0n;
 }
 
+// A held meme balance as the trade sheet's listing shape. The sheet re-fetches
+// the fresh catalog entry (risk, tradability) by address itself.
+function toMemeToken(token: TokenBalance): MemeToken {
+  return {
+    chainId: 8453,
+    address: token.address as string,
+    name: token.name,
+    symbol: token.symbol,
+    decimals: token.decimals,
+    logoUrl: token.logo,
+    priceUsd: token.priceUsd > 0 ? String(token.priceUsd) : null,
+    liquidityUsd: null,
+    volume24hUsd: null,
+    priceChange24hPercent: null,
+    marketCapUsd: null,
+    fdvUsd: null,
+    pairAddress: null,
+    dexName: null,
+    riskLevel: "UNKNOWN",
+    buyEnabled: true,
+    sellEnabled: true,
+    warnings: [],
+  };
+}
+
 /**
- * What the wallet holds, one tap from the balance card's coins button. Two
- * views behind one switch: Coins, a searchable list of the assets with a
- * balance, each opening the asset sheet that already carries "Buy more" and
- * "Sell"; and Memecoins, the trade service's positions with their profit and
- * loss. The Memecoins view mounts only once it is picked, so opening the sheet
- * asks the trade service for nothing.
+ * What the wallet holds, one tap from the balance card's coins button: a
+ * searchable list of the assets with a balance, each opening the asset sheet
+ * that already carries "Buy more" and "Sell".
  *
  * Rendered as the child of a ModalShell, so it mounts only while the modal is
  * open. That matters: the card draws on the dashboard's first paint, and the
@@ -86,11 +98,8 @@ export function HoldingsModal({
   const router = useRouter();
   const { tokens, loading, error, refetch } = usePortfolio();
   const [search, setSearch] = useState("");
-  const [view, setView] = useState<HoldingsView>("coins");
 
   const titleId = useId();
-  const panelId = useId();
-  const tabIdPrefix = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   // Cleared when a row hands the user on to another sheet: sending focus back
   // to the coins button behind that sheet would pull it off the new dialog.
@@ -156,11 +165,10 @@ export function HoldingsModal({
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    // Into the dialog itself, not the filter. Focusing the field raised the
-    // phone keyboard over the very list the reader opened this to read, and
-    // filtering is a choice they make by tapping it. The panel takes focus so
-    // the trap below and the screen reader still start inside the dialog.
-    rootRef.current?.focus();
+    // Straight into the filter, which is what this modal is for. Queried
+    // rather than held by ref: SearchField owns its own input and does not
+    // forward one, and reaching for it here keeps that primitive untouched.
+    rootRef.current?.querySelector("input")?.focus();
     return () => {
       document.body.style.overflow = previousOverflow;
       if (restoreFocus.current) opener?.focus();
@@ -177,10 +185,7 @@ export function HoldingsModal({
       onClose();
 
       const isRwa = token.kind === "rwa" && token.address !== null;
-      // Trade-service memecoins sell through the meme sheet, on their own chain.
-      const meme = memeTokenOf(token);
-      // A real balance nobody could price: its value is unknown, never "$0.00".
-      const unpriced = isUnpricedHolding(token);
+      const isMeme = token.meme === true && token.address !== null;
       const isPredictionCollateral = isPolymarketCollateral(token.network, token.address);
       const sellable = canSellAsset(token.network, token.address);
 
@@ -213,10 +218,10 @@ export function HoldingsModal({
                 mode: "sell",
               }),
           }
-        : meme
+        : isMeme
           ? {
               cta2: t("sell", { name: token.name }),
-              onCta2: () => onOpenMemeSell(meme),
+              onCta2: () => onOpenMemeSell(toMemeToken(token)),
             }
           : sellable
             ? {
@@ -240,17 +245,14 @@ export function HoldingsModal({
         sym: token.symbol,
         name: token.name,
         sub: `${formatQty(token.balance)} ${token.symbol}`,
-        price: unpriced ? t("valuationUnavailable") : money.format(token.priceUsd),
+        price: money.format(token.priceUsd),
         chg: "",
         bg: tokenBg(token.symbol),
         stats: [
           { k: t("holdings"), v: `${formatQty(token.balance)} ${token.symbol}` },
-          { k: t("marketPrice"), v: unpriced ? "—" : money.format(token.priceUsd) },
+          { k: t("marketPrice"), v: money.format(token.priceUsd) },
           { k: t("network"), v: displayNetworkLabel(token) },
-          {
-            k: t("positionValue"),
-            v: unpriced ? t("valuationUnavailable") : money.format(token.valueUsd),
-          },
+          { k: t("positionValue"), v: money.format(token.valueUsd) },
         ],
         cta: isPredictionCollateral ? t("managePrediction") : t("buyMore", { name: token.name }),
         onCta: buyAction,
@@ -263,26 +265,12 @@ export function HoldingsModal({
     [money, onClose, onOpenBuy, onOpenDetail, onOpenMemeSell, onOpenRwaTrade, onOpenSell, router, t]
   );
 
-  // A memecoin position's Sell hands on to the meme trade sheet, so this sheet
-  // gets out of its way the same as a coin row does.
-  const sellMemePosition = useCallback(
-    (token: MemeToken) => {
-      restoreFocus.current = false;
-      onClose();
-      onOpenMemeSell(token);
-    },
-    [onClose, onOpenMemeSell]
-  );
-
   return (
     <div
       ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      // Focusable so the panel itself can hold focus on open, but never a tab
-      // stop of its own.
-      tabIndex={-1}
       data-sensitive="balance"
     >
       <div id={titleId} className="ws-display pr-10 text-[20px]">
@@ -290,155 +278,127 @@ export function HoldingsModal({
       </div>
 
       <div className="mt-3.5">
-        <HoldingsViewSwitch
-          view={view}
-          onChange={setView}
-          labels={{
-            group: t("holdingsViewsLabel"),
-            coins: t("holdingsViewCoins"),
-            memecoins: t("holdingsViewMemecoins"),
-          }}
-          panelId={panelId}
-          tabIdPrefix={tabIdPrefix}
+        <SearchField
+          value={search}
+          onChange={setSearch}
+          label={t("searchHoldings")}
+          placeholder={t("searchPlaceholder")}
         />
       </div>
 
-      <div role="tabpanel" id={panelId} aria-labelledby={`${tabIdPrefix}-${view}`}>
-        {view === "memecoins" ? (
-          <MemePositions onSell={sellMemePosition} />
-        ) : (
-          <>
-            <div className="mt-3.5">
-              <SearchField
-                value={search}
-                onChange={setSearch}
-                label={t("searchHoldings")}
-                placeholder={t("searchPlaceholder")}
-              />
+      {loading ? (
+        <div className="mt-3" aria-hidden="true">
+          {SKELETON_ROWS.map((i) => (
+            <div key={i} className="flex items-center gap-3 border-t border-white/6 py-3.5">
+              <span className="size-9 shrink-0 animate-pulse rounded-[11px] bg-white/8" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-sans text-[14.5px] font-medium">
+                  <SkeletonLine width="w-14" />
+                </span>
+                <span className="mt-0.5 block text-[12px] font-normal">
+                  <SkeletonLine width="w-28" />
+                </span>
+              </span>
+              <span className="shrink-0 text-right font-sans text-[14.5px] font-medium">
+                <SkeletonLine width="w-16" />
+              </span>
             </div>
-
-            {loading ? (
-              <div className="mt-3" aria-hidden="true">
-                {SKELETON_ROWS.map((i) => (
-                  <div
-                    key={i}
-                    className="flex items-center gap-3 border-t border-white/6 px-2 py-3.5"
-                  >
-                    <span className="size-9 shrink-0 animate-pulse rounded-[11px] bg-white/8" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-sans text-[14.5px] font-medium">
-                        <SkeletonLine width="w-14" />
-                      </span>
-                      <span className="mt-0.5 block text-[12px] font-normal">
-                        <SkeletonLine width="w-28" />
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-right font-sans text-[14.5px] font-medium">
-                      <SkeletonLine width="w-16" />
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : errored ? (
-              <div className="mt-4 flex flex-col items-center gap-3 px-2 py-8 text-center">
-                <div className="grid size-12 place-items-center rounded-2xl bg-white/6">
-                  <WalletIcon size={22} />
-                </div>
-                <div className="ws-display text-[19px]">{t("errorTitle")}</div>
-                <p className="max-w-[300px] text-[13px] leading-[1.5] font-normal text-white/55">
-                  {t("errorBody")}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => refetch()}
-                  className="text-ink mt-1 cursor-pointer rounded-xl bg-white px-5 py-2.5 font-sans text-[13px] font-semibold hover:opacity-90"
-                >
-                  {t("tryAgain")}
-                </button>
-              </div>
-            ) : isEmpty ? (
-              <div className="mt-4 flex flex-col items-center gap-3 px-2 py-8 text-center">
-                <div className="grid size-12 place-items-center rounded-2xl bg-white/6">
-                  <WalletIcon size={22} />
-                </div>
-                <div className="ws-display text-[19px]">{t("emptyTitle")}</div>
-                <p className="max-w-[300px] text-[13px] leading-[1.5] font-normal text-white/55">
-                  {t("emptyBody")}
-                </p>
-                <button
-                  type="button"
-                  onClick={onAddFunds}
-                  className="text-ink mt-1 cursor-pointer rounded-xl bg-white px-5 py-2.5 font-sans text-[13px] font-semibold hover:opacity-90"
-                >
-                  {t("addFunds")}
-                </button>
-              </div>
-            ) : rows.length === 0 ? (
-              <div className="mt-4 px-2 py-8 text-center text-[13px] font-normal text-white/45">
-                {t("noSearchMatches")}
-              </div>
-            ) : (
-              // Far more of the window than the old min(52vh,420px), and stated
-              // against the chrome rather than against the viewport alone. The shell
-              // caps its panel at 92vh; the title, the view switch, the search field
-              // and the panel's own padding cost about 205px above and below this
-              // list. Budgeting 88vh minus 215px therefore leaves the panel a little
-              // slack at every height, so the list scrolls and the panel never does:
-              // a second scrollbar there would carry the close button off the top.
-              // 660px is the ceiling, because a list taller than that stops being
-              // scannable.
-              <div className="mt-3 max-h-[min(88vh_-_215px,660px)] overflow-y-auto">
-                {rows.map((token) => (
-                  // data-no-ripple, because the hover lift is not declared here.
-                  // globals.css gives every button ws-pressable through @layer base
-                  // with :where(button:not([data-no-ripple])), and that utility's
-                  // hover is translateY(-2px) scale(1.02). A list of rows must not
-                  // grow under the pointer, so the row opts out of the rule entirely
-                  // and states its own feedback: the background alone, cross-faded by
-                  // transition-colors, which now owns the transition list.
-                  <button
-                    key={token.symbol + token.network}
-                    type="button"
-                    data-no-ripple
-                    onClick={() => openToken(token)}
-                    className="flex w-full cursor-pointer items-center gap-3 border-t border-white/6 px-2 py-3.5 text-left transition-colors duration-150 hover:bg-white/6"
-                  >
-                    <span className="relative shrink-0">
-                      <AssetIcon
-                        sym={displaySymbol(token.symbol)}
-                        bg={tokenBg(token.symbol)}
-                        logo={token.logo}
-                        fallback="gradient"
-                      />
-                      <span className="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-[#0d0d0f] p-[1.5px]">
-                        <NetworkIcon network={displayNetworkIconKey(token)} size={14} />
-                      </span>
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className="truncate font-sans text-[14.5px] font-medium">
-                          {displaySymbol(token.symbol)}
-                        </span>
-                        <span className="shrink-0">
-                          <TypeChip kind={token.kind} />
-                        </span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-[12px] font-normal text-white/50">
-                        {formatQty(token.balance)} · {displayNetworkLabel(token)}
-                      </span>
-                    </span>
-                    <span className="tnum shrink-0 text-right font-sans text-[14.5px] font-medium">
-                      {isUnpricedHolding(token)
-                        ? t("valuationUnavailable")
-                        : money.format(token.valueUsd)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </div>
+          ))}
+        </div>
+      ) : errored ? (
+        <div className="mt-4 flex flex-col items-center gap-3 px-2 py-8 text-center">
+          <div className="grid size-12 place-items-center rounded-2xl bg-white/6">
+            <WalletIcon size={22} />
+          </div>
+          <div className="ws-display text-[19px]">{t("errorTitle")}</div>
+          <p className="max-w-[300px] text-[13px] leading-[1.5] font-normal text-white/55">
+            {t("errorBody")}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="text-ink mt-1 cursor-pointer rounded-xl bg-white px-5 py-2.5 font-sans text-[13px] font-semibold hover:opacity-90"
+          >
+            {t("tryAgain")}
+          </button>
+        </div>
+      ) : isEmpty ? (
+        <div className="mt-4 flex flex-col items-center gap-3 px-2 py-8 text-center">
+          <div className="grid size-12 place-items-center rounded-2xl bg-white/6">
+            <WalletIcon size={22} />
+          </div>
+          <div className="ws-display text-[19px]">{t("emptyTitle")}</div>
+          <p className="max-w-[300px] text-[13px] leading-[1.5] font-normal text-white/55">
+            {t("emptyBody")}
+          </p>
+          <button
+            type="button"
+            onClick={onAddFunds}
+            className="text-ink mt-1 cursor-pointer rounded-xl bg-white px-5 py-2.5 font-sans text-[13px] font-semibold hover:opacity-90"
+          >
+            {t("addFunds")}
+          </button>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="mt-4 px-2 py-8 text-center text-[13px] font-normal text-white/45">
+          {t("noSearchMatches")}
+        </div>
+      ) : (
+        // Far more of the window than the old min(52vh,420px), and stated
+        // against the chrome rather than against the viewport alone. The shell
+        // caps its panel at 92vh; the title, the search field and the panel's
+        // own padding cost about 155px above and below this list. Budgeting
+        // 88vh minus 160px therefore leaves the panel a little slack at every
+        // height, so the list scrolls and the panel never does: a second
+        // scrollbar there would carry the close button off the top. 660px is
+        // the ceiling, because a list taller than that stops being scannable.
+        <div className="mt-3 max-h-[min(88vh_-_160px,660px)] overflow-y-auto">
+          {rows.map((token) => (
+            // data-no-ripple, because the hover lift is not declared here.
+            // globals.css gives every button ws-pressable through @layer base
+            // with :where(button:not([data-no-ripple])), and that utility's
+            // hover is translateY(-2px) scale(1.02). A list of rows must not
+            // grow under the pointer, so the row opts out of the rule entirely
+            // and states its own feedback: the background alone, cross-faded by
+            // transition-colors, which now owns the transition list.
+            <button
+              key={token.symbol + token.network}
+              type="button"
+              data-no-ripple
+              onClick={() => openToken(token)}
+              className="flex w-full cursor-pointer items-center gap-3 border-t border-white/6 py-3.5 text-left transition-colors duration-150 hover:bg-white/6"
+            >
+              <span className="relative shrink-0">
+                <AssetIcon
+                  sym={displaySymbol(token.symbol)}
+                  bg={tokenBg(token.symbol)}
+                  logo={token.logo}
+                  fallback="gradient"
+                />
+                <span className="absolute -right-1 -bottom-1 grid place-items-center rounded-full bg-[#0d0d0f] p-[1.5px]">
+                  <NetworkIcon network={displayNetworkIconKey(token)} size={14} />
+                </span>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate font-sans text-[14.5px] font-medium">
+                    {displaySymbol(token.symbol)}
+                  </span>
+                  <span className="shrink-0">
+                    <TypeChip kind={token.kind} />
+                  </span>
+                </span>
+                <span className="mt-0.5 block truncate text-[12px] font-normal text-white/50">
+                  {formatQty(token.balance)} · {displayNetworkLabel(token)}
+                </span>
+              </span>
+              <span className="tnum shrink-0 text-right font-sans text-[14.5px] font-medium">
+                {money.format(token.valueUsd)}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { usePrivy } from "@privy-io/react-auth";
 import { useSolanaToBase } from "@/hooks/use-solana-to-base";
 import { useSendToken } from "@/hooks/use-withdraw";
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { getWalletAddress } from "@/lib/user";
 import { fetchSellQuote } from "@/lib/sell";
 
 export interface SellExecuteInput {
@@ -37,7 +38,7 @@ export interface SellExecuteResult {
 // its deposit address and Dextopus settles Base USDC. Quote or preflight
 // failures stop before funds move; they are never rerouted to another provider.
 export function useSell() {
-  const { evmAddress, solanaAddress } = useAuthSession();
+  const { user } = usePrivy();
   const { sendToken } = useSendToken();
   const settleSolana = useSolanaToBase();
 
@@ -50,8 +51,9 @@ export function useSell() {
     mutationFn: async ({ network, asset, decimals, amount, slippageBps, maxRequested = false }) => {
       // Proceeds settle as USDC on Base, an EVM asset, so the recipient is the
       // EVM wallet. Refunds go back to the wallet on the asset's own chain.
-      const recipient = evmAddress;
-      const refundTo = network === "solana-mainnet" ? solanaAddress : evmAddress;
+      const recipient = getWalletAddress(user, "ethereum");
+      const originChainType = network === "solana-mainnet" ? "solana" : "ethereum";
+      const refundTo = getWalletAddress(user, originChainType);
       if (!recipient) throw new Error("No Base wallet is connected.");
       if (!refundTo) throw new Error("No wallet for this asset's network.");
 

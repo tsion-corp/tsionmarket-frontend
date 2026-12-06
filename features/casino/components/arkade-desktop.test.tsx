@@ -5,20 +5,13 @@ import { NextIntlClientProvider } from "next-intl";
 import enMessages from "@/messages/en.json";
 import type { CasinoGame } from "@/features/casino/lib/games";
 
-// The campaign banner reads the session and the campaign query; here it is a
-// marker, because these tests are about the hub's own layout.
-vi.mock("@/features/casino/components/campaign/arkade-campaign-banner", () => ({
-  ArkadeCampaignBanner: () => <div data-testid="campaign-banner" />,
-}));
+vi.mock("@/lib/analytics/mixpanel", () => ({ track: vi.fn() }));
 
-// The head shows the wallet balance; the balance is not under test, so the hook
-// is stubbed to a settled, empty portfolio.
-vi.mock("@/hooks/use-portfolio", () => ({
-  usePortfolio: () => ({ tokens: [], loading: false, totalUsd: 0 }),
-}));
-
+import { track } from "@/lib/analytics/mixpanel";
 import { ArkadeDesktop } from "@/features/casino/components/arkade-desktop";
 import { ArkadeDesktopRow } from "@/features/casino/components/arkade-desktop-row";
+
+const tracked = vi.mocked(track);
 
 // Copy the desktop Arkade needs that the catalogues do not carry yet. The
 // adoption PR adds these six keys to en, de, es, fr and pt; until then the
@@ -183,18 +176,32 @@ describe("ArkadeDesktopRow", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
-  it("draws the rail with the shared desktop card, as buttons", () => {
+  it("leaves game_opened to the route that owns the navigation", () => {
+    // The desktop rail is presentational: it hands the game back and the
+    // casino route fires the event beside its router push. Reporting from the
+    // shared card as well would double-count every desktop open, and the two
+    // surfaces would need two copies of the catalogue's id map.
+    tracked.mockClear();
+    const onSelectGame = vi.fn();
+    renderWithIntl(<ArkadeDesktopRow games={[chess]} label="Row 1" onSelectGame={onSelectGame} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Play Chess" }));
+    expect(onSelectGame).toHaveBeenCalledWith(chess);
+    expect(tracked).not.toHaveBeenCalled();
+  });
+
+  it("draws the rail with the shared card, as buttons", () => {
     renderWithIntl(<ArkadeDesktopRow games={[chess, arkball]} label="Row 1" />);
 
     for (const item of screen.getAllByRole("listitem")) {
       const card = item.firstElementChild as HTMLElement;
-      expect(card.className).toContain("border-[1.66px]");
+      expect(card.className).toContain("ws-card");
       expect(card.className).toContain("h-[204px]");
       expect(card.tagName).toBe("BUTTON");
     }
-    // chess is head-to-head, so its action reads Challenge over the dark pill —
-    // the desktop card's action, not the phone's chrome CTA.
-    expect(screen.getByText(enMessages.casino.hub.challenge).className).toContain("bg-[#2d2f31]");
+    // Desktop metrics: the badge and the pill are sized by padding here, not
+    // by a fixed height the way the phone's are.
+    expect(screen.getAllByText("Play now")[0].className).toContain("py-2.5");
   });
 
   it("draws cover art with object-fit cover, so nothing figurative is stretched", () => {
@@ -208,13 +215,6 @@ describe("ArkadeDesktopRow", () => {
 });
 
 describe("ArkadeDesktop", () => {
-  // Built, and hidden by the team's call (2026-09-30). The mount stays behind
-  // ARKADE_CAMPAIGN_BANNER_HIDDEN so showing it again is one flag.
-  it("does not mount the campaign banner while it is hidden", () => {
-    renderWithIntl(<ArkadeDesktop games={catalogue} />);
-    expect(screen.queryByTestId("campaign-banner")).toBeNull();
-  });
-
   it("lays the catalogue out as rails of three, as the desktop comp draws it", () => {
     renderWithIntl(<ArkadeDesktop games={catalogue} />);
 
@@ -228,10 +228,8 @@ describe("ArkadeDesktop", () => {
   it("renders every game in the catalogue it is handed", () => {
     renderWithIntl(<ArkadeDesktop games={catalogue} />);
 
-    // The featured game's name also shows in the banner, so a name can appear
-    // more than once; each must appear at least once.
     for (const name of ["Chess", "ArkBall", "Checkers", "The Last Man", "Poker"]) {
-      expect(screen.getAllByText(name).length).toBeGreaterThan(0);
+      expect(screen.getByText(name)).toBeInTheDocument();
     }
   });
 
