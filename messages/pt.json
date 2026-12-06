@@ -2955,5 +2955,15 @@
     "lastManMarathonLead": "Last Man",
     "lastManMarathonTitle": "Marathon",
     "lastManJoinNow": "Entrar"
+  },
+  "walletSecurity": {
+    "lockedTitle": "A sua nova carteira está bloqueada",
+    "lockedCta": "Desbloquear",
+    "modalTitle": "Desbloqueie a sua carteira",
+    "modalBody": "As suas chaves estão encriptadas com segurança neste dispositivo. Desbloqueie a sua carteira para aprovar transações.",
+    "unlockButton": "Desbloquear carteira",
+    "unlocking": "A desbloquear…",
+    "closeButton": "Fechar",
+    "transactionNote": "As suas chaves estão encriptadas com segurança neste dispositivo. Desbloqueie a sua carteira para aprovar transações."
   }
 }

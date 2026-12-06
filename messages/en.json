@@ -2955,5 +2955,15 @@
     "lastManMarathonLead": "Last Man",
     "lastManMarathonTitle": "Marathon",
     "lastManJoinNow": "Join Now"
+  },
+  "walletSecurity": {
+    "lockedTitle": "Your new wallet is locked",
+    "lockedCta": "Unlock it",
+    "modalTitle": "Unlock your wallet",
+    "modalBody": "Your keys are encrypted securely on this device. Unlock your wallet to approve transactions.",
+    "unlockButton": "Unlock wallet",
+    "unlocking": "Unlocking…",
+    "closeButton": "Close",
+    "transactionNote": "Your keys are encrypted securely on this device. Unlock your wallet to approve transactions."
   }
 }

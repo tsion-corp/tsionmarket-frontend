@@ -2955,5 +2955,15 @@
     "lastManMarathonLead": "Last Man",
     "lastManMarathonTitle": "Marathon",
     "lastManJoinNow": "Rejoindre"
+  },
+  "walletSecurity": {
+    "lockedTitle": "Votre nouveau portefeuille est verrouillé",
+    "lockedCta": "Le déverrouiller",
+    "modalTitle": "Déverrouiller votre portefeuille",
+    "modalBody": "Vos clés sont chiffrées en toute sécurité sur cet appareil. Déverrouillez votre portefeuille pour approuver les transactions.",
+    "unlockButton": "Déverrouiller",
+    "unlocking": "Déverrouillage…",
+    "closeButton": "Fermer",
+    "transactionNote": "Vos clés sont chiffrées en toute sécurité sur cet appareil. Déverrouillez votre portefeuille pour approuver les transactions."
   }
 }

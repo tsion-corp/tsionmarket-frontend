@@ -2955,5 +2955,15 @@
     "lastManMarathonLead": "Last Man",
     "lastManMarathonTitle": "Marathon",
     "lastManJoinNow": "Mitmachen"
+  },
+  "walletSecurity": {
+    "lockedTitle": "Deine neue Wallet ist gesperrt",
+    "lockedCta": "Entsperren",
+    "modalTitle": "Wallet entsperren",
+    "modalBody": "Deine Schlüssel sind sicher auf diesem Gerät verschlüsselt. Entsperre deine Wallet, um Transaktionen zu bestätigen.",
+    "unlockButton": "Wallet entsperren",
+    "unlocking": "Wird entsperrt…",
+    "closeButton": "Schließen",
+    "transactionNote": "Deine Schlüssel sind sicher auf diesem Gerät verschlüsselt. Entsperre deine Wallet, um Transaktionen zu bestätigen."
   }
 }
