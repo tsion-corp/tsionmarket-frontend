@@ -1,25 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import type { User } from "@privy-io/react-auth";
 import { Sidebar } from "./sidebar";
 import { buildNav, type NavItem } from "./nav-items";
 import type { DashboardSection } from "@/lib/modal-types";
 
-const hasNewWallet = vi.hoisted(() => ({ value: false }));
-vi.mock("@/hooks/use-has-custom-wallet", () => ({
-  useHasCustomWallet: () => hasNewWallet.value,
-}));
-
 // The rail's own markup is what is under test, so its neighbours are stubbed:
-// labels come from a provider, the profile from Privy, and next/link from a
-// router that no test mounts.
+// labels come from a provider, the profile from Privy, Go Live from a
+// broadcast session, and next/link from a router that no test mounts.
 //
-// The stub returns the real English strings rather than echoing key names, so
-// the accessible names under test are the ones a user reads. An unknown key
-// still surfaces as its path, so a typo fails loudly.
+// The rail reads two message namespaces, and one of them supplies the square's
+// visible label, so the stub returns the real English strings rather than
+// echoing key names: the accessible names under test are then the ones a user
+// reads. An unknown key still surfaces as its path, so a typo fails loudly.
 const MESSAGES: Record<string, Record<string, string>> = {
-  auth: { signIn: "Sign in" },
   topbar: { menu: "Menu", closeMenu: "Close menu" },
+  square: { title: "Market Square" },
 };
 vi.mock("next-intl", () => ({
   useTranslations: (namespace: string) => (key: string) =>
@@ -28,31 +24,16 @@ vi.mock("next-intl", () => ({
 // The signed-in account the rail reads. Each test sets the shape it needs, so
 // the mock hands back whatever this holds at render time.
 let privyUser: User | null = null;
-// The rail reads the session through the Decane-backed seam. The cases still
-// describe the account as a Privy-shaped user, so derive the seam's profile
-// and address from it with the same helpers the app used to.
-vi.mock("@/hooks/use-auth-session", async () => {
-  const { deriveProfile, getWalletAddress } = await import("@/lib/user");
-  return {
-    useAuthSession: () => ({
-      ready: true,
-      authenticated: privyUser !== null,
-      evmAddress: privyUser ? getWalletAddress(privyUser, "ethereum") : null,
-      solanaAddress: privyUser ? getWalletAddress(privyUser, "solana") : null,
-      profile: deriveProfile(privyUser),
-      logout: vi.fn(),
-    }),
-  };
-});
-
-// The name the shell shows is the Ark ID when the wallet has one. The lookup
-// behind it needs a query client; these tests are about the chrome, so the
-// answer is stubbed and one test flips it.
-const arkName = vi.hoisted(() => ({ value: null as string | null }));
-vi.mock("@/hooks/use-ark-name", () => ({
-  useArkName: () => arkName.value,
+vi.mock("@privy-io/react-auth", () => ({
+  usePrivy: () => ({ user: privyUser }),
+  useLogout: () => ({ logout: vi.fn() }),
+  useLinkWithPasskey: () => ({ linkWithPasskey: vi.fn() }),
+  getAccessToken: vi.fn(),
+  getIdentityToken: vi.fn(),
 }));
-
+vi.mock("@/components/broadcast/go-live-control", () => ({
+  GoLiveControl: () => <button type="button">Go Live</button>,
+}));
 // AccountPopover is now always mounted (it plays its own exit animation off
 // its `open` prop), which pulls in InviteFriendsModal and its react-query
 // hook. The rail's own markup is what is under test here, not the popover, so
@@ -60,30 +41,23 @@ vi.mock("@/hooks/use-ark-name", () => ({
 vi.mock("@/components/layout/account-popover", () => ({
   AccountPopover: () => null,
 }));
-// The rail also mounts the Ark ID card and its modal, which read the
-// reverse-name record through a react-query hook. The rail's own markup is
-// what is under test, so they are stubbed like the popover above.
-vi.mock("@/features/bns/components/ark-id-card", () => ({ ArkIdCard: () => null }));
-vi.mock("@/features/bns/components/ark-id-modal", () => ({ ArkIdModal: () => null }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => "/portfolio",
 }));
 vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    className,
-  }: {
-    children: React.ReactNode;
-    href: string;
-    className?: string;
-  }) => (
-    <a href={href} className={className}>
-      {children}
-    </a>
+  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
+    <a href={href}>{children}</a>
   ),
 }));
+// Both switches are stubbed even though the rail reads only the first: the
+// factory replaces the whole module, so a missing export would read as false
+// and quietly stand in for "shown" if the rail ever reached for it.
+vi.mock("@/lib/market-square", () => ({
+  MARKET_SQUARE_HIDDEN: true,
+  SQUARE_SECTIONS_HIDDEN: true,
+  marketSquareHref: () => "https://square.test",
+}));
+
 // Signed in with a wallet alone: no Google, no email, no Twitter, which is
 // what an SMS or wallet sign-in looks like once Privy has minted the embedded
 // wallet. The address truncates to the 0x759f…c61c the design shows.
@@ -115,55 +89,89 @@ function renderSidebar() {
 describe("Sidebar", () => {
   beforeEach(() => {
     privyUser = null;
-    hasNewWallet.value = false;
   });
 
-  it("offers the Legacy Wallet only once the account has a new wallet", () => {
+  /**
+   * A deployment with no square to link to, which is what an unset
+   * NEXT_PUBLIC_MARKET_SQUARE_URL and what an operator takedown both produce,
+   * offers no way in from the rail rather than a link that goes nowhere. The
+   * module reads its environment at import, and the test run loads no .env, so
+   * this is also the state the suite sees by default.
+   */
+  it("offers no Market Square entry while the square is hidden", () => {
     renderSidebar();
-    expect(screen.queryByRole("link", { name: /legacy wallet/i })).toBeNull();
-    hasNewWallet.value = true;
-    cleanup();
-    renderSidebar();
-    expect(screen.getByRole("link", { name: /legacy wallet/i })).toHaveAttribute(
+    expect(screen.queryByRole("link", { name: /market square/i })).toBeNull();
+    // The rest of the rail is untouched by the hide.
+    expect(screen.getByRole("button", { name: "Portfolio" })).toBeInTheDocument();
+  });
+
+  it("puts the entry back above the sections when the square is shown again", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/market-square", () => ({
+      MARKET_SQUARE_HIDDEN: false,
+      marketSquareHref: () => "https://square.test",
+    }));
+    const { Sidebar: Shown } = await import("./sidebar");
+    render(
+      <Shown
+        items={[{ id: "portfolio", label: "Portfolio", icon: () => null }]}
+        activeSection="portfolio"
+        onNavigate={() => {}}
+        open={false}
+        onClose={() => {}}
+      />
+    );
+    expect(screen.getByRole("link", { name: /market square/i })).toHaveAttribute(
       "href",
-      "/legacy-wallet"
+      "https://square.test"
     );
   });
 
-  // The Ark ID is the identity people hand out, so the footer names the
-  // person by it once the wallet holds one; without one, the profile name.
-  it("names the account by its Ark ID when the wallet holds one", () => {
-    arkName.value = "signor.ark";
-    privyUser = walletOnlyUser;
-    try {
-      renderSidebar();
-      expect(screen.getByText("signor.ark")).toBeInTheDocument();
-      expect(screen.queryByText("World Street user")).toBeNull();
-    } finally {
-      arkName.value = null;
-    }
+  /**
+   * The shipped configuration: the square's deployment is configured and open,
+   * so the rail links out to it, while the square's own sections inside the
+   * app are off. The two are separate switches, and this asserts the rail
+   * reads only the first. Gating the rail on the sections switch would take
+   * the entry away with them, which is the state this replaced.
+   */
+  it("keeps the rail entry while the square's in-app sections are hidden", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/market-square", () => ({
+      MARKET_SQUARE_HIDDEN: false,
+      SQUARE_SECTIONS_HIDDEN: true,
+      marketSquareHref: () => "https://square.test",
+    }));
+    const { Sidebar: Shown } = await import("./sidebar");
+    render(
+      <Shown
+        items={[{ id: "portfolio", label: "Portfolio", icon: () => null }]}
+        activeSection="portfolio"
+        onNavigate={() => {}}
+        open={false}
+        onClose={() => {}}
+      />
+    );
+    expect(screen.getByRole("link", { name: /market square/i })).toHaveAttribute(
+      "href",
+      "https://square.test"
+    );
   });
 
-  it("offers Sign in in place of the account button while signed out", async () => {
-    privyUser = null;
-    const { useSignInOpen } = await import("@/hooks/use-sign-in");
-    const { closeSignIn } = await import("@/hooks/use-sign-in");
-    closeSignIn();
-    renderSidebar();
-    expect(screen.queryByText("World Street user")).toBeNull();
-    const signIn = screen.getByRole("button", { name: "Sign in" });
-    signIn.click();
-    function Probe() {
-      return <span data-testid="open">{String(useSignInOpen())}</span>;
-    }
-    render(<Probe />);
-    expect(screen.getByTestId("open").textContent).toBe("true");
-    closeSignIn();
-  });
-
-  it("renders the sections in the order it is given", () => {
+  /**
+   * The 2.0 rail seats the square between Prediction and Arkade rather than in
+   * a promoted block of its own, so its position is part of the design and is
+   * asserted against the rendered order, not against the markup that produces
+   * it.
+   */
+  it("seats the square between Prediction and Arkade", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/market-square", () => ({
+      MARKET_SQUARE_HIDDEN: false,
+      marketSquareHref: () => "https://square.test",
+    }));
+    const { Sidebar: Shown } = await import("./sidebar");
     const { container } = render(
-      <Sidebar
+      <Shown
         items={[
           { id: "prediction", label: "Prediction", icon: () => null },
           { id: "casino", label: "Arkade", icon: () => null },
@@ -178,30 +186,53 @@ describe("Sidebar", () => {
     const rail = container.querySelector("nav");
     if (rail === null) throw new Error("the rail rendered no nav element");
     const rows = [...rail.children].map((el) => el.textContent);
-    expect(rows).toEqual(["Prediction", "Arkade", "Arktivity"]);
+    expect(rows).toEqual(["Prediction", "Market Square", "Arkade", "Arktivity"]);
+  });
+
+  // With no Arkade entry to sit above, the square must still appear rather
+  // than fall out of the rail entirely.
+  it("keeps the square in the rail when there is no Arkade entry", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/market-square", () => ({
+      MARKET_SQUARE_HIDDEN: false,
+      marketSquareHref: () => "https://square.test",
+    }));
+    const { Sidebar: Shown } = await import("./sidebar");
+    render(
+      <Shown
+        items={[{ id: "portfolio", label: "Portfolio", icon: () => null }]}
+        activeSection="portfolio"
+        onNavigate={() => {}}
+        open={false}
+        onClose={() => {}}
+      />
+    );
+    expect(screen.getByRole("link", { name: /market square/i })).toBeInTheDocument();
   });
 
   /**
-   * The account footer names the person and nothing else. It carried the
-   * wallet address under the name; an address is an identifier a reader can
-   * be asked to hand over, and the chrome put it on screen on every page
-   * whether or not it was wanted. The deposit screen is where an address is
-   * shown now, because that is the one place it is needed.
+   * The account footer's second line is the wallet that holds the money, the
+   * same line the topbar shows, truncated by the same helper. It used to be
+   * the email, which disagreed with the head on screen and rendered empty for
+   * anyone who signed in with a wallet or a phone number.
    */
-  it("shows no wallet address under the name in the account footer", () => {
+  it("shows the truncated wallet address under the name in the account footer", () => {
     privyUser = walletOnlyUser;
     renderSidebar();
-    expect(screen.queryByText("0x759f…c61c")).not.toBeInTheDocument();
+    expect(screen.getByText("0x759f…c61c")).toBeInTheDocument();
   });
 
-  // The name is the whole footer: nothing takes the second line's place, so
-  // there is no blank row of dead space under it either.
-  it("renders the name alone, with no second line", () => {
+  // A wallet-only sign-in has no email at all, so the old second line was a
+  // blank row of dead space under the name. The address fills it instead.
+  it("renders no blank second line for a wallet-only account with no email", () => {
     privyUser = walletOnlyUser;
     renderSidebar();
     const lines = screen.getByText("World Street user").parentElement;
     if (lines === null) throw new Error("the account footer rendered no name line");
-    expect([...lines.children].map((el) => el.textContent)).toEqual(["World Street user"]);
+    expect([...lines.children].map((el) => el.textContent)).toEqual([
+      "World Street user",
+      "0x759f…c61c",
+    ]);
   });
 
   // No wallet, no second line: an empty element in its place is the same dead
@@ -266,10 +297,17 @@ describe("Real assets in the rail", () => {
   }
 
   it("offers the Real assets entry", () => {
-    renderRail(buildNav());
+    renderRail(buildNav(null));
     expect(screen.getByRole("button", { name: "Real assets" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Portfolio" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Spot" })).toBeInTheDocument();
+  });
+
+  // An onboarding interest that leads with Real assets (stocks, gold, yield,
+  // real estate, treasuries) brings the row forward through the reorder.
+  it("offers the entry for the interests that point at it", () => {
+    renderRail(buildNav("stocks"));
+    expect(screen.getByRole("button", { name: "Real assets" })).toBeInTheDocument();
   });
 
   // The switch still works: listing the id takes the row out again without
@@ -284,7 +322,7 @@ describe("Real assets in the rail", () => {
     const { Sidebar: Hidden } = await import("./sidebar");
     return render(
       <Hidden
-        items={buildHidden()}
+        items={buildHidden(null)}
         activeSection={activeSection}
         onNavigate={() => {}}
         open={false}

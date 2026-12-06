@@ -1,15 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
+
 import { useTranslations } from "next-intl";
-import { openSignIn } from "@/hooks/use-sign-in";
-import { useQuery } from "@tanstack/react-query";
 import { ButtonSpinner } from "@/components/ui/button-spinner";
-import { CopyButton } from "@/components/ui/copy-button";
 import { SyncingValue } from "@/components/ui/syncing-value";
-import { reverseResolveArkAddress } from "@/lib/bns/api";
 import { AddToMetaMaskButton } from "@/features/portfolio/components/add-to-metamask-button";
-import { useIntertrainKash } from "@/features/portfolio/hooks/use-intertrain-kash";
-import { WskAddressPill } from "@/features/portfolio/components/wsk-address-pill";
 import { useKashSyncing } from "@/features/portfolio/hooks/use-kash-sync";
 import {
   useKashAccount,
@@ -18,8 +14,7 @@ import {
 } from "@/features/portfolio/hooks/use-kash";
 import { formatKashAmount, gateProgress, pointsToKash } from "@/features/portfolio/lib/kash";
 import { KASH_POINTS_LIVE } from "@/features/portfolio/lib/kash-launch";
-import { KASH_BUY_ENABLED } from "@/features/portfolio/lib/kash-buy";
-import { KASH_SEND_ENABLED } from "@/features/portfolio/lib/kash-send";
+import { setProfile } from "@/lib/analytics/mixpanel";
 
 // The design's Kash+ coin. A bitmap in Figma too, so it stays one.
 const COIN = "/market/kash-coin.png";
@@ -37,20 +32,8 @@ function ButtonIcon({ src, flip }: { src: string; flip?: "vertical" | "both" }) 
   );
 }
 
-// Where Kash history lives: the account's page on the Intertrain explorer.
-const openExplorer = (address: string | null) => {
-  if (address)
-    window.open(
-      `https://explorer.intertrain.online/address/${address}`,
-      "_blank",
-      "noopener,noreferrer"
-    );
-};
-
 interface KashCardProps {
   onBuy: () => void;
-  /** Opens the Send Kash modal: a wallet address and an amount. */
-  onSend: () => void;
   /** Settle accrued points into KSH now. Absent while there is nothing to claim. */
   onClaim?: () => void;
   claiming?: boolean;
@@ -67,7 +50,6 @@ interface KashCardProps {
 // a way a bare lock never does.
 export function KashCard({
   onBuy,
-  onSend,
   onClaim,
   claiming,
   onConvert,
@@ -75,44 +57,32 @@ export function KashCard({
   onUpgrade,
 }: KashCardProps) {
   const t = useTranslations("kash");
-  const tAuth = useTranslations("auth");
-  const tc = useTranslations("common");
   const { data: engineStatus } = useKashStatus();
   // True only while an action's effects are still landing — not on the
   // background poll, which would leave the card permanently pulsing.
   const syncing = useKashSyncing();
-  const { data: account, isError, signedOut, walletMissing, wallet } = useKashAccount();
+  const { data: account, isError, walletMissing } = useKashAccount();
   const { data: subscription } = useKashSubscription();
-
-  // The wallet's own Ark ID, shown on the card as a copyable identity. Shares
-  // the ["bns","reverse",wallet] cache with the sidebar card and the send
-  // modal, so surfacing it here is one lookup, not a third. Only a verified
-  // .ark reverse counts: an unverified record means the name isn't actually
-  // pointed at this wallet yet.
-  const arkReverse = useQuery({
-    queryKey: ["bns", "reverse", wallet],
-    queryFn: () => reverseResolveArkAddress(wallet as string),
-    enabled: Boolean(wallet),
-    staleTime: 60_000,
-    retry: false,
-  });
-  const arkName =
-    arkReverse.data?.verified && arkReverse.data.name?.toLowerCase().endsWith(".ark")
-      ? arkReverse.data.name
-      : null;
 
   // An unknown balance must never render as zero: someone who holds KASH would
   // read that as their money gone, and once the "0" fallback is applied the two
   // states are indistinguishable. Say which one this is instead.
-  const ik = useIntertrainKash();
-  const unavailable = ik.active
-    ? ik.unavailable
-    : !account && !signedOut && (isError || walletMissing);
-  const loading = ik.active ? ik.loading : !account && !signedOut && !unavailable;
+  const unavailable = !account && (isError || walletMissing);
+  const loading = !account && !unavailable;
 
-  // With the new wallet, Kash is native WSK: one for one, so the balance is its own dollar value.
-  const balance = ik.active ? (ik.balance ?? "0") : (account?.balance ?? "0");
+  const balance = account?.balance ?? "0";
 
+  // The engine holds the authoritative Kash figures, so the profile mirrors
+  // them rather than accumulating its own totals from events. Runs whenever the
+  // card has fresh data; re-setting the same values is cheap and idempotent.
+  useEffect(() => {
+    if (!account) return;
+    setProfile({
+      kash_balance: Number(account.balance),
+      lifetime_kash_earned: Number(account.lifetimeEarned),
+      kash_active: Number(account.balance) > 0 || Number(account.lifetimeEarned) > 0,
+    });
+  }, [account]);
   const balanceDisplay = formatKashAmount(balance);
   // Step the type down as the number grows so a six-figure balance stays on one
   // line instead of wrapping under the KASH suffix or overflowing the card. Each
@@ -126,13 +96,13 @@ export function KashCard({
       : balanceDisplay.length > 9
         ? "text-[clamp(22px,2.35vw,44px)]"
         : "text-[clamp(28px,3.15vw,60px)]";
-  const balanceUsd = ik.active ? balance : (account?.balanceUsd ?? "0");
-  const gateMet = ik.active ? true : (account?.gate.met ?? false);
+  const balanceUsd = account?.balanceUsd ?? "0";
+  const gateMet = account?.gate.met ?? false;
   const shortfall = account?.gate.shortfall ?? "0";
   const progress = account ? gateProgress(account) : 0;
 
   // Claimable, not cumulative — see KashAccount.week.
-  const unclaimed = ik.active ? "0" : (account?.week.unclaimed ?? "0");
+  const unclaimed = account?.week.unclaimed ?? "0";
   // What the claim actually pays out. Falls back to the points figure only if
   // the price is unavailable — never renders an empty or NaN amount.
   const hasClaimable = Number(unclaimed) > 0;
@@ -152,7 +122,7 @@ export function KashCard({
     <div
       data-tour="kash"
       data-sensitive="balance"
-      className="relative isolate flex h-full flex-col overflow-hidden rounded-[18px] bg-[linear-gradient(180deg,#FEE685_0%,#FFD425_100%)] p-5 text-black sm:px-[24px] sm:pt-[56px] sm:pb-[48px]"
+      className="relative isolate flex min-h-[280px] flex-col overflow-hidden rounded-[18px] bg-[linear-gradient(180deg,#FEE685_0%,#FFD425_100%)] p-5 text-black sm:p-6"
     >
       {/* Decorative only: the designer's two passes of sparkles over the head
           of the card, her cloud bank along its foot. Each export is already
@@ -217,7 +187,7 @@ export function KashCard({
               </span>
             ) : (
               <button
-                onClick={ik.active ? () => openExplorer(ik.address) : onHistory}
+                onClick={onHistory}
                 className="ws-pressable cursor-pointer rounded-full px-[10px] py-[5px] font-sans text-[19px] leading-[1.3] font-normal whitespace-nowrap text-black"
               >
                 {t("history")}
@@ -236,15 +206,7 @@ export function KashCard({
       <div className="mt-[22.5px] flex grow flex-col items-center justify-center">
         {/* Side padding and a wrap, so the ticker drops below a very long
             holding instead of the pair running into the card's edges. */}
-        {signedOut ? (
-          <button
-            type="button"
-            onClick={openSignIn}
-            className="max-w-full px-4 text-center font-serif text-[15px] leading-[1.5] font-medium text-black/70 underline-offset-2 hover:underline"
-          >
-            {tAuth("signInToSeeBalance")}
-          </button>
-        ) : loading ? (
+        {loading ? (
           // Reading in flight: hold the figure's space with a skeleton rather
           // than printing a zero the read has not confirmed.
           <>
@@ -263,22 +225,19 @@ export function KashCard({
               className={`tnum flex max-w-full flex-wrap items-baseline justify-center gap-x-2 gap-y-1 px-2 py-[16.63px] font-serif leading-[1.1] font-bold tracking-[-0.05em] ${balanceTextSize}`}
             >
               <SyncingValue syncing={syncing}>{balanceDisplay}</SyncingValue>
-              <span className="whitespace-nowrap">{ik.active ? "KASH" : "KASH +"}</span>
-              {ik.active ? null : <span className="ml-2 text-[0.38em] font-normal">ESP</span>}
+              <span className="whitespace-nowrap">KASH +</span>
             </div>
             <div className="flex max-w-full flex-wrap items-center justify-center gap-[6.05px] px-2 font-serif text-[16px] leading-[21.93px] font-medium tracking-[-0.08px] text-black/80">
               {/* The unit price, so the holding above is checkable rather than a
                   number the user has to trust. */}
-              {ik.active || engineStatus ? (
+              {engineStatus ? (
                 <>
                   <span className="tnum">1 KASH</span>
                   <span className="block size-[24.19px] shrink-0">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src="/market/kash-icon-approx-equals.svg" alt="≈" className="size-full" />
                   </span>
-                  <span className="tnum">
-                    ${ik.active ? "1" : engineStatus?.price.kashPriceUsd}
-                  </span>
+                  <span className="tnum">${engineStatus.price.kashPriceUsd}</span>
                 </>
               ) : null}
             </div>
@@ -290,22 +249,8 @@ export function KashCard({
                 ${balanceUsd}
               </div>
             ) : null}
-            {/* The wallet's Ark ID, so a holder can read and copy the name that
-                receives their Kash without leaving the card. Only shown once
-                the name is verified against this wallet. */}
-            {arkName ? (
-              <div className="mt-2.5 flex max-w-full items-center gap-1.5 rounded-full border border-black/15 bg-black/6 py-1 pr-1 pl-3.5">
-                <span className="truncate font-serif text-[13px] leading-[1.3] font-medium tracking-[-0.01em] text-black/75">
-                  {arkName}
-                </span>
-                <CopyButton value={arkName} size="sm" tone="ink" toastMessage={tc("copied")} />
-              </div>
-            ) : null}
           </>
         )}
-        {/* The new wallet's Intertrain address, where this card's Kash is received. Outside the
-            balance states: it shows whether the balance is loading, failed or locked. */}
-        {!signedOut || ik.active ? <WskAddressPill className="mt-2.5" /> : null}
       </div>
 
       {/* The design runs the card's actions the full width, so they share the
@@ -319,41 +264,22 @@ export function KashCard({
           the row wraps instead of squeezing them. min-h rather than h so a
           wrapped row still cannot clip a label. */}
       <div className="mt-[24px] flex flex-wrap gap-[10.23px] sm:ml-[2.18px]">
-        {KASH_BUY_ENABLED || ik.active ? (
-          <button
-            onClick={onBuy}
-            className="ws-pressable flex min-h-[52.41px] flex-1 basis-[121.73px] cursor-pointer items-center justify-center gap-[6px] rounded-full border-[1.92px] border-[#FFD52D] bg-white px-[22px] py-[13px] font-serif text-[16px] leading-[24.92px] font-medium whitespace-nowrap text-black"
-          >
-            {/* Buy brings Kash IN, so the arrow points down into the balance,
-                the deposit convention every wallet shares. */}
-            <ButtonIcon src="/market/kash-icon-arrow-buy.svg" />
-            {t("buy")}
-          </button>
-        ) : null}
-        {/* Send sits between Buy and Convert: the three are what you can do
-            with a balance, in the order you would do them. Ink on the card's
-            own gold rather than a third fill, so Buy stays the one bright
-            pill and the row does not read as three equal shouts. */}
-        {KASH_SEND_ENABLED || ik.active ? (
-          <button
-            onClick={onSend}
-            className="ws-pressable flex min-h-[52.41px] flex-1 basis-[121.73px] cursor-pointer items-center justify-center gap-[6px] rounded-full border-[1.92px] border-black/25 bg-black/[0.07] px-[22px] py-[13px] font-serif text-[16px] leading-[24.92px] font-medium whitespace-nowrap text-black"
-          >
-            {/* Both exported arrows point down, so send is the same glyph
-                turned to point up: money leaving, against Buy's arriving. */}
-            <ButtonIcon src="/market/kash-icon-arrow-send.svg" flip="vertical" />
-            {t("send")}
-          </button>
-        ) : null}
-        {ik.active ? null : (
-          <button
-            onClick={onConvert}
-            className="ws-pressable flex min-h-[52.41px] flex-1 basis-[147.09px] cursor-pointer items-center justify-center gap-[10.23px] rounded-full border-[1.28px] border-white/14 bg-black px-[22px] py-[13px] font-serif text-[16px] leading-[24.92px] font-medium whitespace-nowrap text-white"
-          >
-            <ButtonIcon src="/market/kash-icon-convert.svg" />
-            {t("convert")}
-          </button>
-        )}
+        {/* Send is off the card for now. The modal and its wiring stay; only
+            the door is gone, so restoring it is this one pill. */}
+        <button
+          onClick={onBuy}
+          className="ws-pressable flex min-h-[52.41px] flex-1 basis-[121.73px] cursor-pointer items-center justify-center gap-[6px] rounded-full border-[1.92px] border-[#FFD52D] bg-white px-[22px] py-[13px] font-serif text-[16px] leading-[24.92px] font-medium whitespace-nowrap text-black"
+        >
+          <ButtonIcon src="/market/kash-icon-arrow-buy.svg" flip="both" />
+          {t("buy")}
+        </button>
+        <button
+          onClick={onConvert}
+          className="ws-pressable flex min-h-[52.41px] flex-1 basis-[147.09px] cursor-pointer items-center justify-center gap-[10.23px] rounded-full border-[1.28px] border-white/14 bg-black px-[22px] py-[13px] font-serif text-[16px] leading-[24.92px] font-medium whitespace-nowrap text-white"
+        >
+          <ButtonIcon src="/market/kash-icon-convert.svg" />
+          {t("convert")}
+        </button>
       </div>
 
       {/* Points section — parked until revenue events feed the engine: a
@@ -434,7 +360,7 @@ export function KashCard({
                 history rather than stacked onto the live number. */}
               {claimedKash !== null && (
                 <button
-                  onClick={ik.active ? () => openExplorer(ik.address) : onHistory}
+                  onClick={onHistory}
                   className="ws-pressable mt-3 flex w-full cursor-pointer items-center justify-between gap-3 border-t border-black/10 pt-3 text-[12px] leading-[1.4]"
                 >
                   <span className="font-normal text-black/50">{t("claimedSoFar")}</span>

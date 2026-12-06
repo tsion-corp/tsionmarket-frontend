@@ -1,16 +1,15 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
 import { useTranslations } from "next-intl";
 import { LanguageSelect } from "@/components/ui/language-select";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { MarketLogo } from "@/components/ui/market-logo";
-import { AccountAvatar } from "@/components/ui/account-avatar";
+import { Avatar } from "@/components/ui/avatar";
 import { HelpIcon } from "@/components/ui/icons";
-import { useAuthSession } from "@/hooks/use-auth-session";
-import { useSignedIn } from "@/hooks/use-signed-in";
-import { SignInButton } from "@/components/auth/sign-in-button";
-import { useDisplayName } from "@/hooks/use-display-name";
+import { truncateAddress } from "@/lib/format";
+import { deriveProfile, getWalletAddress } from "@/lib/user";
 import { requestTourReplay, startDashboardTour } from "@/features/tour";
 
 interface TopbarProps {
@@ -32,9 +31,9 @@ function CompassIcon({ size = 17 }: { size?: number }) {
 }
 
 export function Topbar({ onOpenAccount }: TopbarProps) {
-  const { profile, evmAddress } = useAuthSession();
-  const signedIn = useSignedIn();
-  const displayName = useDisplayName();
+  const { user } = usePrivy();
+  const profile = deriveProfile(user);
+  const address = getWalletAddress(user, "ethereum");
   const t = useTranslations("topbar");
   const tTour = useTranslations("tour");
   const router = useRouter();
@@ -74,32 +73,30 @@ export function Topbar({ onOpenAccount }: TopbarProps) {
   // right colour before the SVG loads.
   return (
     <div className="bg-topbar relative z-[2] flex items-center gap-3 border-b border-white/7 bg-[url('/rollout/chrome/topbar-starburst.svg')] bg-cover bg-center bg-no-repeat px-4 py-3.5 sm:px-5 md:h-[79px] md:border-b-0 md:px-5 md:py-[15px]">
-      {/* Who you are signed in as. Tapping it opens the account modal.
-          The desktop head carries the
-          name on every screen, which is what the design repeats across all
-          seven. The phone keeps its own rule: the name on home, the centred
-          MARKET wordmark everywhere else. The wallet address is deliberately
-          absent from the chrome entirely; the deposit screen is where an
-          address is shown, because that is where one is needed. */}
-      {signedIn === "no" ? <SignInButton variant="topbar" /> : null}
-      {signedIn === "yes" ? (
-        <button
-          type="button"
-          data-tour="profile"
-          onClick={onOpenAccount}
-          aria-label={t("account")}
-          className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left md:hidden md:gap-[8.29px]"
-        >
-          <AccountAvatar seed={evmAddress ?? ""} name={profile.name} size={38} />
-          <span
-            className={`min-w-0 flex-col md:flex md:gap-[5.43px] ${isHome ? "flex" : "hidden"}`}
-          >
-            <span className="block truncate font-sans text-[14px] font-semibold text-white md:font-serif md:text-[15px] md:leading-[17.4px] md:tracking-[-0.15px]">
-              {displayName}
-            </span>
+      {/* Who you are signed in as, and the wallet that holds the money. Tapping
+          it opens the account modal. The desktop head carries the name and the
+          address on every screen, which is what the design repeats across all
+          seven. The phone keeps its own rule: name and address on home, the
+          centred MARKET wordmark everywhere else. */}
+      <button
+        type="button"
+        data-tour="profile"
+        onClick={onOpenAccount}
+        aria-label={t("account")}
+        className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left md:hidden md:gap-[8.29px]"
+      >
+        <Avatar seed={profile.avatarSeed} size={38} />
+        <span className={`min-w-0 flex-col md:flex md:gap-[5.43px] ${isHome ? "flex" : "hidden"}`}>
+          <span className="block truncate font-sans text-[14px] font-semibold text-white md:font-serif md:text-[15px] md:leading-[17.4px] md:tracking-[-0.15px]">
+            {profile.name}
           </span>
-        </button>
-      ) : null}
+          {address ? (
+            <span className="tnum block truncate text-[11.5px] font-normal text-white/45 md:font-serif md:text-[12px] md:leading-[14.3px] md:font-medium">
+              {truncateAddress(address)}
+            </span>
+          ) : null}
+        </span>
+      </button>
       {isHome ? null : (
         <MarketLogo className="pointer-events-none absolute top-1/2 left-1/2 h-[14px] w-auto -translate-x-1/2 -translate-y-1/2 md:hidden" />
       )}

@@ -1,7 +1,7 @@
 import { createServiceClient } from "@/lib/api/service";
 import type {
-  CctpDepositConfig,
-  CctpDepositStatus,
+  DepositAddress,
+  DepositStatus,
   HlAbstractionModeStatus,
   HlAllMids,
   HlApproveBuilderFeeAction,
@@ -13,6 +13,7 @@ import type {
   HlL1Action,
   HlMarketContext,
   HlOrderRow,
+  HlOrderBook,
   HlPositionView,
   HlSendAssetAction,
   HlSetAbstractionAction,
@@ -38,10 +39,7 @@ import type {
 // The app's perp proxy (app/api/perp/[...path]/route.ts), under its /ark/*
 // sub-paths: one backend service and one transport, per this app's
 // architecture rules.
-const perp = createServiceClient(
-  "/api/perp",
-  "The Leverage Trading service is unavailable right now."
-);
+const perp = createServiceClient("/api/perp", "The perp service is unavailable right now.");
 
 export async function getOrCreateWallet(address: string): Promise<HlWallet> {
   return perp.authedGet<HlWallet>(`/ark/wallet/${address}`);
@@ -57,6 +55,10 @@ export async function getPrices(): Promise<HlAllMids> {
 
 export async function getMarketContexts(): Promise<HlMarketContext[]> {
   return perp.get<HlMarketContext[]>("/ark/market-contexts");
+}
+
+export async function getOrderBook(symbol: string): Promise<HlOrderBook> {
+  return perp.get<HlOrderBook>(`/ark/order-book/${symbol}`);
 }
 
 export async function getFundingHistory(
@@ -262,19 +264,15 @@ export async function prepareWithdrawal(
   return perp.post<PreparedWithdrawal>("/ark/withdrawals/prepare", { walletId, amountUsdc });
 }
 
-// `fee` is the platform fee leg, signed beside the withdraw3, or null when the
-// backend prepared none. The backend relays the withdrawal first, then the fee.
 export async function submitWithdrawal(
   walletId: string,
   action: HlWithdraw3Action,
-  signature: HlSignature,
-  fee: { action: HlSendAssetAction; signature: HlSignature } | null
+  signature: HlSignature
 ): Promise<{ treasuryMovementId: string }> {
   return perp.post<{ treasuryMovementId: string }>("/ark/withdrawals/submit", {
     walletId,
     action,
     signature,
-    fee,
   });
 }
 
@@ -330,26 +328,15 @@ export async function submitAbstractionMode(
   });
 }
 
-// ── CCTP deposit (Base -> HyperCore, one hop; llms.txt §6a) ──────────────
+// ── Dextopus funding (Base -> Arbitrum) ──────────────────────────────────
 
-export async function getCctpDepositConfig(): Promise<CctpDepositConfig> {
-  return perp.get<CctpDepositConfig>("/ark/deposit/cctp/config");
+export async function getDepositAddress(address: string): Promise<DepositAddress> {
+  return perp.authedGet<DepositAddress>(`/funding/deposit-address/${address}`);
 }
 
-export async function recordCctpDeposit(
-  walletId: string,
-  burnTxHash: string,
-  amountUsdc: string
-): Promise<{ treasuryMovementId: string }> {
-  return perp.post<{ treasuryMovementId: string }>("/ark/deposit/cctp/record", {
-    walletId,
-    burnTxHash,
-    amountUsdc,
-  });
-}
-
-// `data: null` means the backend has not seen the burn yet, which reads as
-// still pending, not as an error.
-export async function getCctpDepositStatus(txHash: string): Promise<CctpDepositStatus | null> {
-  return perp.authedGet<CctpDepositStatus | null>(`/ark/deposit/cctp/status/${txHash}`);
+// `data: null` (no matching movement recorded yet) reads as "still pending",
+// not an error — the caller's own tx hash existing is not in question, only
+// whether the webhook has landed and been processed yet.
+export async function getDepositStatus(txHash: string): Promise<DepositStatus | null> {
+  return perp.authedGet<DepositStatus | null>(`/funding/deposit-status/${txHash}`);
 }

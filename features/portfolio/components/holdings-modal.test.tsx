@@ -2,7 +2,6 @@ import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TokenBalance } from "@/hooks/use-portfolio";
-import type { MemeToken } from "@/lib/meme/api";
 
 // The modal reads copy from the portfolio catalog. The real English strings are
 // returned rather than the key names, so the assertions below are the words a
@@ -31,10 +30,6 @@ const MESSAGES: Record<string, Record<string, string>> = {
     kindStablecoin: "Stablecoin",
     kindRwa: "RWA",
     kindToken: "Token",
-    valuationUnavailable: "Valuation unavailable",
-    holdingsViewsLabel: "What you hold",
-    holdingsViewCoins: "Coins",
-    holdingsViewMemecoins: "Memecoins",
   },
 };
 vi.mock("next-intl", () => ({
@@ -56,43 +51,6 @@ vi.mock("@/components/ui/currency-select", () => ({
 
 const portfolio = vi.hoisted(() => ({ usePortfolio: vi.fn() }));
 vi.mock("@/hooks/use-portfolio", () => portfolio);
-
-// The Memecoins view has its own suite (meme-positions.test.tsx). Here it is a
-// stand-in that says it mounted and offers one sale, which is all the sheet is
-// responsible for: when it mounts, and where that sale goes.
-const memeView = vi.hoisted(() => ({
-  mounts: 0,
-  token: {
-    chainId: 8453,
-    address: "0x4cd9a847f39106e19a4e41aea8a232e915c82af5",
-    name: "Ethoswarm",
-    symbol: "MENTE",
-    decimals: 18,
-    logoUrl: null,
-    priceUsd: "1.5",
-    liquidityUsd: "80000",
-    volume24hUsd: "1000",
-    priceChange24hPercent: "3",
-    marketCapUsd: null,
-    fdvUsd: null,
-    pairAddress: "0xpair",
-    dexName: "Uniswap",
-    riskLevel: "LOW",
-    buyEnabled: true,
-    sellEnabled: true,
-    warnings: [],
-  } satisfies MemeToken,
-}));
-vi.mock("@/features/portfolio/components/meme-positions", () => ({
-  MemePositions: ({ onSell }: { onSell: (token: MemeToken) => void }) => {
-    memeView.mounts += 1;
-    return (
-      <button type="button" onClick={() => onSell(memeView.token)}>
-        Sell MENTE position
-      </button>
-    );
-  },
-}));
 
 import { HoldingsModal } from "@/features/portfolio/components/holdings-modal";
 
@@ -364,58 +322,6 @@ describe("HoldingsModal", () => {
     expect(onOpenSell).not.toHaveBeenCalled();
   });
 
-  // The catalogue could not price this coin. Its balance is real, so it is
-  // listed, but its value is unknown, not "$0.00".
-  it("says a held meme it cannot price is valuation unavailable, never $0.00", () => {
-    setPortfolio({
-      tokens: [
-        token({
-          symbol: "PEPE",
-          name: "Pepe",
-          network: "base-mainnet",
-          address: "0x6982508145454ce325ddbe47a25d4ec3d2311933",
-          meme: true,
-          priceUsd: 0,
-          valueUsd: 0,
-        }),
-      ],
-    });
-    const { onOpenDetail } = renderModal();
-
-    expect(screen.getByText("Valuation unavailable")).toBeInTheDocument();
-    expect(screen.queryByText("$0.00")).toBeNull();
-
-    fireEvent.click(screen.getByText("PEPE"));
-    const detail = onOpenDetail.mock.calls[0][0];
-    expect(detail.price).toBe("Valuation unavailable");
-    expect(JSON.stringify(detail.stats)).not.toContain("$0.00");
-  });
-
-  // It opened every held meme on Base's 8453, so a Solana coin's sale was
-  // quoted on the wrong chain.
-  it("opens a held Solana meme's sale on Solana, with the mint as written", () => {
-    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-    setPortfolio({
-      tokens: [
-        token({
-          symbol: "BONK",
-          name: "Bonk",
-          network: "solana-mainnet",
-          address: mint,
-          meme: true,
-        }),
-      ],
-    });
-    const { onOpenDetail, onOpenMemeSell } = renderModal();
-
-    fireEvent.click(screen.getByText("BONK"));
-    onOpenDetail.mock.calls[0][0].onCta2();
-
-    expect(onOpenMemeSell).toHaveBeenCalledWith(
-      expect.objectContaining({ chainId: 101, address: mint })
-    );
-  });
-
   it("locks the page behind it and releases it again", () => {
     setPortfolio({ tokens: [token()] });
     const { unmount } = render(<HoldingsModal {...handlers()} />);
@@ -445,19 +351,14 @@ describe("HoldingsModal focus handling", () => {
     setPortfolio({ tokens: [token()] });
   });
 
-  // Focus lands on the dialog, not in the search field: on a phone, focusing
-  // the field raises the keyboard over the very list the reader opened this to
-  // look at. Typing is a choice they make by tapping the field.
-  it("takes focus into the dialog without opening the keyboard, and hands it back on Escape", () => {
+  it("takes focus into the search field, and hands it back to the trigger on Escape", () => {
     render(<Harness />);
     const trigger = screen.getByRole("button", { name: "Your holdings" });
     trigger.focus();
     fireEvent.click(trigger);
 
-    const dialog = screen.getByRole("dialog");
     const search = screen.getByRole("searchbox", { name: "Search your holdings" });
-    expect(document.activeElement).toBe(dialog);
-    expect(document.activeElement).not.toBe(search);
+    expect(document.activeElement).toBe(search);
 
     fireEvent.keyDown(window, { key: "Escape" });
 
@@ -492,9 +393,7 @@ describe("HoldingsModal sizing and hover", () => {
     renderModal();
     const list = screen.getByText("LINK").closest("button")?.parentElement as HTMLElement;
     // The old cap, min(52vh,420px), showed about five rows on a 900px screen.
-    // The view switch above the search field costs about 55px, so the list's
-    // budget grows by the same to keep the panel itself from scrolling.
-    expect(list.className).toContain("max-h-[min(88vh_-_215px,660px)]");
+    expect(list.className).toContain("max-h-[min(88vh_-_160px,660px)]");
     expect(list.className).toContain("overflow-y-auto");
   });
 
@@ -508,45 +407,5 @@ describe("HoldingsModal sizing and hover", () => {
     // The movement goes, the feedback stays, and it still cross-fades.
     expect(row.className).toContain("hover:bg-white/6");
     expect(row.className).toContain("transition-colors");
-  });
-});
-
-describe("HoldingsModal views", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    memeView.mounts = 0;
-    setPortfolio({ tokens: [token()] });
-  });
-
-  it("opens on Coins, and asks nothing of the memecoin service until Memecoins is picked", () => {
-    renderModal();
-    expect(screen.getByRole("tab", { name: "Coins" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("searchbox", { name: "Search your holdings" })).toBeInTheDocument();
-    expect(screen.getByText("LINK")).toBeInTheDocument();
-    expect(memeView.mounts).toBe(0);
-  });
-
-  it("swaps the coin list for the memecoin positions, and back", () => {
-    renderModal();
-    fireEvent.click(screen.getByRole("tab", { name: "Memecoins" }));
-
-    expect(screen.getByRole("tab", { name: "Memecoins" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Memecoins");
-    expect(screen.getByRole("button", { name: "Sell MENTE position" })).toBeInTheDocument();
-    expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(screen.queryByText("LINK")).toBeNull();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Coins" }));
-    expect(screen.getByText("LINK")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Sell MENTE position" })).toBeNull();
-  });
-
-  it("closes the sheet and hands a memecoin position's sale to the meme trade sheet", () => {
-    const { onClose, onOpenMemeSell } = renderModal();
-    fireEvent.click(screen.getByRole("tab", { name: "Memecoins" }));
-    fireEvent.click(screen.getByRole("button", { name: "Sell MENTE position" }));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onOpenMemeSell).toHaveBeenCalledWith(memeView.token);
   });
 });

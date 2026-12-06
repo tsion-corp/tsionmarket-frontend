@@ -6,16 +6,15 @@ import { scrollToSection } from "@/lib/scroll";
 import { isNavTarget, type TradePrefill } from "@/lib/voice/intent";
 import { prefillToQuery } from "@/lib/voice/prefill";
 import { SECTION_ROUTES } from "@/lib/sections";
-import { guardNavigation } from "@/lib/navigation-guard";
 
 // The one place that knows how to move between app sections: a section listed
 // in SECTION_ROUTES is a real route, so it always navigates there; every other
 // section is a scroll-spy anchor that only exists on /portfolio, so it scrolls
-// in-page when already there and otherwise navigates to /portfolio#id first.
+// in-page when already there and otherwise navigates to /dashboard#id first.
 //
 // Every service now has a page of its own, so the anchor path carries just the
-// portfolio. The portfolio still renders an anchored brief per service, which
-// is what a /portfolio#spot link from outside the app lands on.
+// dashboard. The overview renders the discovery briefs, which is what a
+// /dashboard#spot link from outside the app lands on.
 //
 // A voice buy/sell passes an optional `prefill`, encoded as URL query params so
 // the target section opens its trade form staged (the user then confirms). When
@@ -37,30 +36,14 @@ export function useAppNavigate(): (id: string, prefill?: TradePrefill) => void {
       const query = prefill ? prefillToQuery(prefill) : "";
       const route = SECTION_ROUTES[id];
       if (route) {
-        if (
-          route === "/portfolio" &&
-          (pathname === "/portfolio" || pathname === "/dashboard") &&
-          !query
-        ) {
-          scrollToSection("portfolio");
-          return;
-        }
-        const target = query ? `${route}?${query}` : route;
-        // A screen may need to be asked before it is left: a live round offers
-        // the pop-out on the way out. The sidebar and the phone tab bar are
-        // buttons calling this hook, not links, so there is no click for a
-        // listener to catch and the question has to be asked here.
-        if (guardNavigation(target)) return;
-        router.push(target);
+        router.push(query ? `${route}?${query}` : route);
         return;
       }
       if ((pathname === "/portfolio" || pathname === "/dashboard") && !query) {
         scrollToSection(id);
-        return;
+      } else {
+        router.push(query ? `/dashboard?${query}#${id}` : `/dashboard#${id}`);
       }
-      const anchored = query ? `/portfolio?${query}#${id}` : `/portfolio#${id}`;
-      if (guardNavigation(anchored)) return;
-      router.push(anchored);
     },
     [router, pathname]
   );

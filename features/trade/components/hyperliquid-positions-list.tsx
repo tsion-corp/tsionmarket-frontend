@@ -88,7 +88,7 @@ export function HyperliquidPositionsList({
   // realized PnL) is written by the fill event a moment later — poll for it
   // and pop the share card the instant it exists. Fire-and-forget: the close
   // modal must not wait on this, and a timeout just means no popup (the card
-  // stays available from Trading history.
+  // stays available from Trading history).
   const offerShareCard = async (positionId: string) => {
     if (!walletId) return;
     const deadline = Date.now() + SHARE_CARD_POLL_TIMEOUT_MS;

@@ -1,23 +1,18 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useSocialAuth, useSocialWallet } from "decane-connect-kit";
-import { useAuthSession } from "@/hooks/use-auth-session";
-import { useDisplayName } from "@/hooks/use-display-name";
+import { useLinkWithPasskey, useLogout, usePrivy } from "@privy-io/react-auth";
 import { Avatar } from "@/components/ui/avatar";
-import { AccountAvatar } from "@/components/ui/account-avatar";
-import Link from "next/link";
-// Deep import: the @/features/migrate barrel re-exports UpdateBalanceButton,
-// which mounts the whole Privy SDK. The row itself is light; the sheet is not,
-// so only the sheet is deferred — and this popover is mounted on every route.
-import { MoveOldMoneyButton } from "@/features/migrate/components/move-old-money-entry";
-import { readUpgradeEnv, walletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
+import { InviteFriendsModal } from "@/features/referrals";
 import { HelpIcon, SignOutIcon } from "@/components/ui/icons";
-import { openSupportChat } from "@/lib/support-chat/open";
+import { deriveProfile } from "@/lib/user";
+import { WalletAddresses } from "@/components/layout/modals/wallet-addresses";
 import { toast } from "@/lib/toast";
-import { openMigration } from "@/features/migrate/lib/migration-card-store";
+
+const SUPPORT_FORM_URL = "https://forms.gle/T5DLdFCAbRsVrzU97";
 
 interface AccountPopoverProps {
   open: boolean;
@@ -70,30 +65,27 @@ function InviteIcon({ size = 18 }: { size?: number }) {
 export function AccountPopover({ open, onClose, triggerRef }: AccountPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
   const t = useTranslations("account");
-  const { profile, evmAddress, logout: sessionLogout } = useAuthSession();
-  const displayName = useDisplayName();
-  const { canUsePasskey } = useSocialAuth();
-  const { addPasskey } = useSocialWallet();
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const { user } = usePrivy();
+  const router = useRouter();
   const reduce = useReducedMotion();
-  // With the wallet upgrade live, the door belongs to the new flow: it moves
-  // money out of the legacy Decane wallet, not the retired Privy one.
-  const upgradeEnabled = walletUpgradeConfig(readUpgradeEnv()).enabled;
 
-  // Pages are open without a session, so signing out stays on the page.
-  const logout = () => sessionLogout();
+  const { logout } = useLogout({
+    onSuccess: () => router.push("/auth"),
+  });
 
-  // Privy's useLinkWithPasskey → the kit's addPasskey (Promise, throws on error).
-  const linkWithPasskey = async () => {
-    try {
-      await addPasskey();
+  const { linkWithPasskey } = useLinkWithPasskey({
+    onSuccess: () => {
       toast.success(t("passkeyAdded"));
-    } catch (err) {
+    },
+    onError: (err) => {
       console.error("Passkey linking failed:", err);
       toast.error(t("passkeyFailed"));
-    }
-  };
+    },
+  });
 
-  const hasPasskey = canUsePasskey;
+  const profile = deriveProfile(user);
+  const hasPasskey = user?.linkedAccounts?.some((a) => a.type === "passkey") ?? false;
 
   useEffect(() => {
     if (!open) return;
@@ -145,19 +137,19 @@ export function AccountPopover({ open, onClose, triggerRef }: AccountPopoverProp
           >
             {/* User Identity Header */}
             <div className="flex items-center gap-2.5 px-1 pb-2">
-              <AccountAvatar seed={evmAddress ?? ""} name={profile.name} size={36} />
+              <Avatar seed={profile.avatarSeed} size={36} />
               <div className="min-w-0 flex-1" data-sensitive="other">
-                <div className="truncate text-[13.5px] font-medium text-white">{displayName}</div>
+                <div className="truncate text-[13.5px] font-medium text-white">{profile.name}</div>
                 <div className="truncate text-[11.5px] font-normal text-white/50">
                   {profile.email}
                 </div>
               </div>
             </div>
 
-            {/* The wallet addresses are gone (2026-09-28). An Ark ID is the
-                identity people hand out now, and a hex string nobody can read
-                was the only thing this block offered. The component and its
-                copy are still in the tree, one import from returning. */}
+            {/* Wallets */}
+            <div className="border-t border-white/8 pt-2">
+              <WalletAddresses user={user ?? null} />
+            </div>
 
             {/* Quick Actions */}
             <div className="mt-2.5 flex flex-col gap-1 border-t border-white/8 pt-2">
@@ -178,39 +170,31 @@ export function AccountPopover({ open, onClose, triggerRef }: AccountPopoverProp
                 </button>
               ) : null}
 
-              {/* A route now, not a sheet: the referral network is something
-                  people come back to, and a link to it can be shared. */}
-              <Link href="/referrals" role="menuitem" onClick={onClose} className={itemClass}>
-                <span className="text-accent">
-                  <InviteIcon />
-                </span>
-                <span>{t("inviteFriends")}</span>
-              </Link>
-
-              {/* The always-available door into the migration. Mirrors the
-                  phone Account modal, so a desktop user reaches the sweep from
-                  the same place. Only the row lives here — the sheet is a
-                  sibling below, for the reason given there. */}
-              <MoveOldMoneyButton
-                href={upgradeEnabled ? "/legacy-wallet" : undefined}
-                onClick={upgradeEnabled ? undefined : () => openMigration("account_modal")}
-                className={itemClass}
-              />
-
-              {/* The in-app chat, not a form in a new tab: support is a
-                  conversation the shell already carries. */}
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => {
-                  onClose();
-                  openSupportChat();
+                  setInviteOpen(true);
                 }}
+                className={itemClass}
+              >
+                <span className="text-accent">
+                  <InviteIcon />
+                </span>
+                <span>{t("inviteFriends")}</span>
+              </button>
+
+              <a
+                href={SUPPORT_FORM_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                role="menuitem"
+                onClick={onClose}
                 className={itemClass}
               >
                 <HelpIcon size={18} />
                 <span>{t("helpSupport")}</span>
-              </button>
+              </a>
 
               <button
                 type="button"
@@ -228,6 +212,14 @@ export function AccountPopover({ open, onClose, triggerRef }: AccountPopoverProp
           </motion.div>
         ) : null}
       </AnimatePresence>
+
+      <InviteFriendsModal
+        open={inviteOpen}
+        onClose={() => {
+          setInviteOpen(false);
+          onClose();
+        }}
+      />
     </>
   );
 }
