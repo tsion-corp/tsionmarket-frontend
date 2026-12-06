@@ -8,6 +8,7 @@ import { useBet } from "@/features/prediction/hooks/use-bet";
 import { usePredictionConsent } from "@/features/prediction/hooks/use-prediction-consent";
 import { predictionPayout } from "@/lib/format";
 import { toast } from "@/lib/toast";
+import { track } from "@/lib/analytics/mixpanel";
 import type { Prediction } from "@/lib/types";
 import { isValidPredictionStake, PREDICTION_MIN_STAKE_USD } from "@/features/prediction/lib/stake";
 
@@ -41,7 +42,15 @@ export function PredictionBetForm({
   const t = useTranslations("prediction");
   const money = useMoney();
   const { accepted, accept } = usePredictionConsent();
-  const { placeBet, phase, error, sessionStatus, usdcTotal, portfolioLoading } = useBet();
+  const {
+    placeBet,
+    phase,
+    error,
+    sessionStatus,
+    predictionBalanceUsd,
+    usdcTotal,
+    portfolioLoading,
+  } = useBet();
   const [amount, setAmount] = useState(String(PREDICTION_MIN_STAKE_USD));
 
   const amountUsd = Number(amount);
@@ -90,10 +99,18 @@ export function PredictionBetForm({
     if (!tokenId || !validAmount) return;
     const toastId = toast.loading(t("placingBet"));
     try {
-      // A fill-and-kill order that came back ok matched rather than rested, so
-      // this is the confirmation. The button is disabled while `busy`, so the
-      // handler cannot run twice for one order.
       await placeBet({ tokenId, amountUsd });
+      track("prediction_bet_placed", {
+        // This modal trades the curated Polymarket set; the user-created
+        // markets have their own flow and report scope "local".
+        market_id: prediction?.conditionId ?? tokenId,
+        category: prediction?.tag,
+        scope: "global",
+        side,
+        amount_usd: amountUsd,
+        // The label reads like "62¢"; the catalog wants the number.
+        price_cents: Number(priceCents.replace(/[^0-9.]/gu, "")),
+      });
       toast.success(
         side === "yes"
           ? t("betPlacedYes", { amount: money.formatExact(amountUsd) })
@@ -109,7 +126,7 @@ export function PredictionBetForm({
   };
 
   return (
-    <div className={compact ? "p-3" : "p-5 sm:p-6"} data-sensitive="other">
+    <div className={compact ? "p-3" : "p-5 sm:p-6"} data-sensitive="other" data-broadcast-suspend>
       {!accepted ? (
         <div className="flex flex-col gap-3">
           <div className="ws-display text-[22px]">{t("beforeYouTrade")}</div>
@@ -175,9 +192,11 @@ export function PredictionBetForm({
 
               <div className="grid grid-cols-2 gap-2 text-[10px]">
                 <div className="rounded-xl border border-white/8 bg-white/3 px-3 py-2.5">
-                  <div className="text-white/40">Available for tickets</div>
+                  <div className="text-white/40">Available to bet</div>
                   <div className="tnum mt-0.5 font-semibold text-white/80">
-                    {portfolioLoading ? "Checked on placement" : `${usdcTotal.toFixed(2)} pUSD`}
+                    {predictionBalanceUsd === null
+                      ? "Checked on placement"
+                      : `${predictionBalanceUsd.toFixed(2)} pUSD`}
                   </div>
                 </div>
                 <div className="rounded-xl border border-white/8 bg-white/3 px-3 py-2.5">

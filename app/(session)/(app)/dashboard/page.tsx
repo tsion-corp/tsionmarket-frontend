@@ -1,7 +1,7 @@
-import { redirect, RedirectType } from "next/navigation";
+import { DashboardPage } from "./dashboard-page";
 
 export const dynamic = "force-dynamic";
 
 export default function Page() {
-  redirect("/portfolio", RedirectType.replace);
+  return <DashboardPage />;
 }

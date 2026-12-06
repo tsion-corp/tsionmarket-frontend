@@ -47,12 +47,7 @@ export function useHoldingsLauncher(): {
         />
       </ModalShell>
 
-      <AppModalHost
-        active={modals.modal}
-        onClose={modals.close}
-        onConfirmed={modals.showDone}
-        onOpenFunds={modals.openFunds}
-      />
+      <AppModalHost active={modals.modal} onClose={modals.close} onConfirmed={modals.showDone} />
     </>
   ) : null;
 

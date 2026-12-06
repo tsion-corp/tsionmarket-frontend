@@ -263,7 +263,7 @@ function PredictionMarketCard({ market, onHold }: PredictionMarketCardProps) {
           follows the first pill, including its fallback, so the card and the
           pill can never lead to two different places. */}
       <Link
-        href={market ? market.href : "/prediction"}
+        href={market ? market.href : "/market?tab=prediction"}
         aria-label={question}
         className="absolute inset-0 rounded-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[#0b0a0a]"
       />
@@ -357,7 +357,7 @@ function PredictionMarketCard({ market, onHold }: PredictionMarketCardProps) {
         {/* One pill, and it leads to the market on show. The desk itself is
             where the row's heading goes. */}
         <DiscoveryCta
-          href={market ? market.href : "/prediction"}
+          href={market ? market.href : "/market?tab=prediction"}
           label={t("predictNow")}
           tone="light"
           size={15}
@@ -379,69 +379,15 @@ function PredictionMarketCard({ market, onHold }: PredictionMarketCardProps) {
   );
 }
 
-// The two fights on the first-party book, as the row knows them. Static on
-// purpose: the row is dealt by the dashboard route with no prediction feature
-// behind it (see below), and these are the card's words and pictures, not its
-// odds. The slugs are the book's own event slugs, so each card lands on its
-// event; the faces are cut from the matchday poster.
-interface MatchdayFight {
-  slug: string;
-  fighters: readonly [{ name: string; image: string }, { name: string; image: string }];
-}
-
-const MATCHDAY_FIGHTS: readonly MatchdayFight[] = [
-  {
-    slug: "carter-efe-vs-speed-darlington",
-    fighters: [
-      { name: "Carter Efe", image: "/images/prediction/fighters/carter-efe-square.jpg" },
-      {
-        name: "Speed Darlington",
-        image: "/images/prediction/fighters/speed-darlington-square.jpg",
-      },
-    ],
-  },
-  {
-    slug: "phyna-vs-nkechi-blessing",
-    fighters: [
-      { name: "Phyna", image: "/images/prediction/fighters/phyna-square.jpg" },
-      { name: "Nkechi Blessing", image: "/images/prediction/fighters/nkechi-blessing-square.jpg" },
-    ],
-  },
-];
-
-function matchdayHref(fight: MatchdayFight): string {
-  return `/prediction/local?event=${encodeURIComponent(fight.slug)}`;
-}
-
-// A matchday card: the title-fight card's red-and-white design, with the two
-// fighters on it. The boxers' cut-out hung over the panel's lower edge and
-// was measured for a 222px card; dealt at the dashboard's slide size the same
-// placement walked the faces into the headline. So everything lives inside
-// the panel on a named grid, and the grid changes with the card's own width
-// (a container query, because the slide, not the viewport, decides it):
-//
-//   under 520px, a phone's slide      from 520px, the dashboard's
-//     [face]  VS  [face]                 [face] [  headline  ] [face]
-//     [     headline     ]               [face] [     VS     ] [face]
-//     [       pill       ]               [face] [    pill    ] [face]
-//
-// The panel's 20px padding is the gutter that keeps the faces off the card's
-// border at every width.
-const MATCHDAY_PANEL =
-  "pointer-events-none absolute top-[13px] right-[33px] bottom-[-2px] left-[13px] grid items-center gap-x-[12px] gap-y-[10px] overflow-hidden rounded-[16px] bg-white px-[20px] pt-[18px] pb-[20px] " +
-  "grid-cols-[auto_minmax(0,1fr)_auto] [grid-template-areas:'left_vs_right'_'title_title_title'_'pill_pill_pill'] " +
-  "@[520px]:gap-x-[18px] @[520px]:[grid-template-areas:'left_title_right'_'left_vs_right'_'left_pill_right']";
-
-function MatchdayCard({ fight }: { fight: MatchdayFight }) {
+// The title-fight market: a red card carrying a white panel, with the cut-out
+// of the two boxers and its pill centred over the panel's lower edge.
+function TitleFightCard() {
   const t = useTranslations("discovery");
-  const [left, right] = fight.fighters;
-  const name = `${left.name} vs ${right.name}`;
-  const href = matchdayHref(fight);
 
   return (
-    <article
-      className={`${CARD_BOX} @container bg-[linear-gradient(180deg,#ed2b07_0%,#ff846e_100%)]`}
-    >
+    <article className={`${CARD_BOX} bg-[linear-gradient(180deg,#ed2b07_0%,#ff846e_100%)]`}>
+      {/* The rays run well past the card on every side in the design. Each
+          edge is a share of the card, so they still overhang it whole. */}
       <img
         src="/market/prediction-sunburst-red.svg"
         alt=""
@@ -449,34 +395,54 @@ function MatchdayCard({ fight }: { fight: MatchdayFight }) {
         className="pointer-events-none absolute top-[-33.5709%] left-[-30.8163%] block h-[205.4856%] w-[136.0680%] max-w-none"
       />
 
-      {/* The whole card leads to the fight, the way the market card leads to
-          its market; the pill takes its own clicks back. */}
-      <Link
-        href={href}
-        aria-label={t("matchdayAria", { fight: name })}
-        className="absolute inset-0 z-[1] rounded-[15px] outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-      />
-
-      <div className={MATCHDAY_PANEL}>
-        <MatchdayFace fighter={left} area="[grid-area:left]" tilt="-rotate-6" />
-        <h3 className="max-w-full justify-self-center text-center font-serif text-[15px] leading-[18px] font-semibold tracking-[-0.3px] break-words text-[#494949] [grid-area:title] @[520px]:text-[17px] @[520px]:leading-[19px]">
-          {t.rich("matchdayTitle", {
-            fight: name,
+      {/* The white panel runs off the bottom of the card in the design, so
+          its lower corners never show. The right margin really is wider
+          than the left: that is how the designer drew it. */}
+      <div
+        className={`absolute top-[13px] right-[33px] bottom-[-2px] left-[13px] overflow-hidden rounded-[16px] bg-white ${RED_TITLE_GUTTER} pt-[30px]`}
+      >
+        <h3
+          style={{ width: RED_TITLE_WIDTH }}
+          className="mx-auto max-w-full text-center font-serif text-[17px] leading-[19px] font-semibold tracking-[-0.34px] break-words text-[#494949]"
+        >
+          {t.rich("predictionTwoTitle", {
             strong: (chunks) => <strong className="font-bold text-black">{chunks}</strong>,
           })}
         </h3>
-        <span
+      </div>
+
+      {/* The cut-out and the pill move together. At the design width they
+          land where the mockup puts them, the photo at 22,56 and 385x257;
+          wider, they stay centred rather than drifting to one edge. The
+          photo keeps its size: scaling it up would crop the punch away.
+
+          It hangs off the card's foot rather than sitting 56px from its head,
+          which is the same place at the design's 222px and a different one on
+          a card that has grown. The pill was already bottom-anchored, so the
+          two came apart as soon as a longer locale made the row taller, and
+          the boxers walked up into the headline: on a 281px slide the French
+          and Spanish titles landed on their heads. Bottom-anchored, the photo,
+          the pill and the card's foot keep the one relationship the design
+          draws. 91.18 is how far the 257.18px photo overhangs a 222px card. */}
+      <div className="pointer-events-none absolute inset-y-0 left-[calc(50%_-_223.5px)] w-[385px]">
+        <img
+          src="/market/prediction-boxers.png"
+          alt=""
           aria-hidden
-          className="grid size-[30px] shrink-0 place-items-center justify-self-center rounded-full border-[2px] border-white bg-[#ed2b07] font-serif text-[12px] font-black tracking-[-0.02em] text-white shadow-[0_4px_10px_rgba(0,0,0,0.3)] [grid-area:vs] @[520px]:size-[34px]"
-        >
-          VS
-        </span>
+          width={385}
+          height={257.18}
+          className="absolute -bottom-[91.18px] left-0 block h-[257.18px] w-[385px] max-w-none"
+        />
+        {/* The design puts the pill at 147px in the 385px photo, which is
+            where the boxers themselves centre: their pixels run 26.18px to
+            368.83px across it. Centring there lets a longer label grow both
+            ways instead of off the card. */}
         <DiscoveryCta
-          href={href}
+          href="/market?tab=prediction"
           label={t("predictNow")}
           tone="dark"
           size={12}
-          className="pointer-events-auto relative z-[2] w-max justify-self-center border-[0.5px] border-[#ed2b07] tracking-[-0.12px] [grid-area:pill]"
+          className="pointer-events-auto absolute bottom-[16px] left-[51.3%] w-max -translate-x-1/2 border-[0.5px] border-[#ed2b07] tracking-[-0.12px]"
           icon={
             <img
               src="/market/prediction-coins-white.svg"
@@ -488,42 +454,8 @@ function MatchdayCard({ fight }: { fight: MatchdayFight }) {
             />
           }
         />
-        <MatchdayFace fighter={right} area="[grid-area:right]" tilt="rotate-6" />
       </div>
     </article>
-  );
-}
-
-// One fighter: a square face tilted towards the other, the name under it.
-// Under 520px the two faces and the VS share one row, so each face takes
-// half of what the row leaves: the card's width less the panel's insets and
-// padding (86px), the VS (30px) and the two gaps (24px), floored at 52px and
-// capped at 96px. A 270px phone slide gets 60px faces and nothing touches the
-// border. From 520px the faces sit in the end columns at 118px.
-function MatchdayFace({
-  fighter,
-  area,
-  tilt,
-}: {
-  fighter: { name: string; image: string };
-  area: string;
-  tilt: string;
-}) {
-  return (
-    <figure
-      className={`m-0 w-[clamp(52px,calc((100cqw_-_150px)_/_2),96px)] shrink-0 justify-self-center @[520px]:w-[118px] ${area} ${tilt}`}
-    >
-      <img
-        src={fighter.image}
-        alt={fighter.name}
-        width={118}
-        height={118}
-        className="block aspect-square w-full rounded-[14px] border-[3px] border-white object-cover shadow-[0_8px_18px_rgba(0,0,0,0.25)]"
-      />
-      <figcaption className="mt-[6px] truncate text-center font-serif text-[10px] leading-[12px] font-bold text-[#2b2b2b] @[520px]:text-[11px]">
-        {fighter.name}
-      </figcaption>
-    </figure>
   );
 }
 
@@ -551,10 +483,13 @@ function MatchdayFace({
 // `ws-pressable`. Nothing on these cards declares a hover of its own, and
 // nothing carries a shadow at rest or on hover.
 //
-// The row rides a carousel: the market card, then one matchday card per fight
-// on the book (2026-10-01: the title-fight card's design, with the fighters on
-// it, in place of the generic belt card it used to deal), then the end cap,
-// which is the only slide here that leaves for the prediction desk.
+// The pair rides a carousel, and two cards cannot cycle, so the market card is
+// dealt twice. It is the only card on the row carrying a clock, so it is the
+// one the heading's "next" actually refers to; the title fight has no deadline
+// on it. The repeat is third rather than second so the first two views are both
+// a genuine pair. Both copies show the same market, which is the one card
+// twice, as it has always been on this row. The shelf then closes on the end
+// cap, which is the only slide here that leaves for the prediction desk.
 export function PredictionStartsRow({ markets = [] }: { markets?: readonly PredictionSpot[] }) {
   const t = useTranslations("discovery");
 
@@ -580,14 +515,17 @@ export function PredictionStartsRow({ markets = [] }: { markets?: readonly Predi
       title={t.rich("predictionTitle", {
         accent: (chunks) => <span className="text-[#ffd62f]">{chunks}</span>,
       })}
-      href="/prediction"
+      href="/market?tab=prediction"
     >
       <Carousel label={t("predictionCarousel")} gapPx={28} trimPx={50}>
         <PredictionMarketCard market={featured} onHold={hold} />
-        {MATCHDAY_FIGHTS.map((fight) => (
-          <MatchdayCard key={fight.slug} fight={fight} />
-        ))}
-        <SeeMoreCard headline={t("predictionSeeMore")} href="/prediction" className={CARD_BOX} />
+        <TitleFightCard />
+        <PredictionMarketCard market={featured} onHold={hold} />
+        <SeeMoreCard
+          headline={t("predictionSeeMore")}
+          href="/market?tab=prediction"
+          className={CARD_BOX}
+        />
       </Carousel>
     </DiscoveryRow>
   );

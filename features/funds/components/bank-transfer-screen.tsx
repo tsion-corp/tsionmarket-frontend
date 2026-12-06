@@ -1,24 +1,25 @@
 "use client";
-import { useAuthSession } from "@/hooks/use-auth-session";
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { usePrivy } from "@privy-io/react-auth";
 import { SheetNav } from "@/components/ui/sheet-nav";
-import { useModalScreen } from "@/components/ui/modal-shell";
 import { BankIcon, CheckIcon, CopyIcon } from "@/components/ui/icons";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { BankDepositKycFlow } from "@/features/funds/components/bank-deposit-kyc-flow";
+import { isReusableSession, loadKycSession } from "@/features/funds/lib/session";
 import {
   markRampOrderPaid,
   useCreateOnrampOrder,
-  useRampingQuote,
   useRampingRates,
   useRampOrder,
 } from "@/hooks/use-ramping";
 import { copyText } from "@/lib/clipboard";
-import { MASK_ATTRIBUTE } from "@/lib/analytics/clarity";
+import { MASK_ATTRIBUTE, NO_AUTOCAPTURE_CLASS } from "@/lib/analytics/clarity";
+import { track } from "@/lib/analytics/mixpanel";
 import { friendlyError } from "@/lib/errors";
 import { errorCode } from "@/lib/api/envelope";
-
+import { getWalletAddress } from "@/lib/user";
 import {
   idempotencyKey,
   isValidOnrampNgn,
@@ -26,6 +27,7 @@ import {
   usdcForNgnExact,
   type OnrampOrder,
 } from "@/lib/ramping/orders";
+import { openOnrampWatch } from "@/lib/ramping/onramp-watch";
 import { clearPendingBankDeposit, savePendingBankDeposit } from "@/lib/ramping/pending";
 import {
   clearCachedOnrampAccount,
@@ -95,18 +97,14 @@ function compactNgn(amount: number): string {
 // USDC settles to the wallet automatically once the payment clears, and the
 // final figures shown come from the order itself, never from our own math.
 export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps) {
-  // The flow takes the whole phone, with Back beside the shell's close button
-  // so the rest of the screen is free to centre itself on a tall one.
-  useModalScreen({ back: onBack, fullScreen: true });
-
   const t = useTranslations("bankTransfer");
-  const { ready, authenticated, evmAddress, solanaAddress, profile } = useAuthSession();
-  const addressFor = (chain: string) => (chain === "solana" ? solanaAddress : evmAddress);
+  const { user } = usePrivy();
   const { refetch } = usePortfolio();
   const { data: rates } = useRampingRates();
   const rate = rates?.onrampRate ?? null;
 
-  const walletAddress = evmAddress;
+  const walletAddress = getWalletAddress(user, "ethereum");
+  const [kycRequired, setKycRequired] = useState(() => !isReusableSession(loadKycSession()));
 
   const [amountNgn, setAmountNgn] = useState("");
   // After the user says they have paid, we show a brief confirming state and
@@ -123,13 +121,8 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
   const activeOrderId = created?.id ?? reused?.orderId ?? null;
 
   const ngnAmount = Number(amountNgn);
+  const estimateUsdc = rate && amountNgn ? usdcForNgnExact(amountNgn, rate) : null;
   const validAmount = isValidOnrampNgn(ngnAmount);
-  // The rail's own conversion, so the figure on screen is the one it will use.
-  // The local one covers the moment before the quote lands.
-  const quote = useRampingQuote("onramp", validAmount ? amountNgn : null);
-  const estimateUsdc =
-    (quote.data?.side === "onramp" ? quote.data.outputAmount : null) ??
-    (rate && amountNgn ? usdcForNgnExact(amountNgn, rate) : null);
 
   const orderQuery = useRampOrder("onramp", activeOrderId, {
     enabled: Boolean(activeOrderId),
@@ -191,46 +184,55 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
     if (orderGone) clearCachedOnrampAccount(walletAddress);
   }, [reused, walletAddress, orderGone]);
 
-  // Move to the "on its way" screen only when the backend actually reports the
-  // payment is processing or completed — not on a fixed timer. A 3-minute
-  // fallback covers the case where the poll never surfaces "processing" (e.g.
-  // the rail settles so fast it jumps straight to "completed", which the `done`
-  // guard above catches first).
+  // No completion event is reported here. This screen is unmounted the moment
+  // the funds sheet closes, so a user who pays their bank and walks away was
+  // never seen finishing, and a deposit that fired here fired a second time as
+  // a crypto one when the money landed on chain. `deposit_completed` is now
+  // reported once, from the arrival, with the rail named by the watch opened
+  // below. See lib/ramping/onramp-watch.
+
+  // Hold the confirming state briefly, then move to the reassuring message. This
+  // is a UX beat, not a real settlement check, so a fixed pause reads honestly.
   useEffect(() => {
     if (handoff !== "confirming") return;
-    if (status === "processing") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setHandoff("enroute");
-      return;
-    }
-    // Fallback: if the backend hasn't moved to "processing" after 3 minutes,
-    // show the reassuring screen anyway — the user is staring at a spinner.
-    const id = setTimeout(() => setHandoff("enroute"), 3 * 60 * 1000);
+    const id = setTimeout(() => setHandoff("enroute"), 15000);
     return () => clearTimeout(id);
-  }, [handoff, status]);
+  }, [handoff]);
+
+  if (kycRequired && walletAddress && !created && !reused) {
+    return (
+      <BankDepositKycFlow
+        walletAddress={walletAddress}
+        defaultEmail={user?.email?.address ?? ""}
+        onBack={onBack}
+        onVerified={(amount) => {
+          setAmountNgn(amount);
+          setKycRequired(false);
+        }}
+      />
+    );
+  }
 
   // Settlement can land while the handoff screens are up; done wins over them.
   // Amount entry.
   if (!created && (!reused || reusedDead)) {
     return (
       <div>
-        <SheetNav title={t("title")} subtitle={t("subtitle")} />
+        <SheetNav title={t("title")} subtitle={t("subtitle")} onBack={onBack} />
 
-        <div className="mt-8 rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 pt-5 pb-6">
-          <div className="mb-6 text-[14px] font-medium text-white/50 capitalize">
-            {t("youSend")}
-          </div>
-          <div className="flex items-center justify-between gap-4">
+        <div className="ws-inset p-[15px]">
+          <div className="mb-[9px] text-xs font-normal text-white/55">{t("youSend")}</div>
+          <div className="flex items-center justify-between gap-3">
             <input
               inputMode="numeric"
               value={formatNgnInput(amountNgn)}
               onChange={(e) => setAmountNgn(e.target.value.replace(/\D/g, ""))}
               placeholder="0"
-              className="ws-display tnum w-full border-none bg-transparent text-[42px] text-white outline-none placeholder:text-white/40"
+              className="ws-display tnum w-full border-none bg-transparent text-[28px] text-white outline-none placeholder:text-white/30"
             />
-            <span className="font-sans text-[22px] font-medium text-white/70">NGN</span>
+            <span className="font-sans text-[15px] font-medium text-white/70">NGN</span>
           </div>
-          <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/8 pt-3 text-[14px] font-normal text-white/55">
+          <div className="mt-2 flex items-center justify-between gap-3 border-t border-white/8 pt-2 text-[13px] font-normal text-white/55">
             <span>
               {validAmount && estimateUsdc
                 ? t("usdEquivalent", { amount: `${displayUsdc(estimateUsdc)} USD` })
@@ -244,14 +246,14 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
           </div>
         </div>
 
-        <div className="mt-6 flex gap-3">
+        <div className="mt-3 flex gap-2">
           {AMOUNT_PRESETS.map((preset) => {
             const active = amountNgn === String(preset);
             return (
               <button
                 key={preset}
                 onClick={() => setAmountNgn(String(preset))}
-                className={`flex-1 cursor-pointer rounded-full border px-3 py-3 font-sans text-[14px] font-medium transition-colors ${
+                className={`flex-1 cursor-pointer rounded-full border px-2 py-2 font-sans text-[13px] font-medium transition-colors ${
                   active
                     ? "border-accent/50 bg-accent/16 text-white"
                     : "border-white/12 bg-white/5 text-white/70 hover:bg-white/10"
@@ -264,18 +266,18 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
         </div>
 
         {!walletAddress ? (
-          <div className="border-down/25 bg-down/10 mt-4 rounded-[14px] border px-4 py-3 text-[14px] font-normal text-white/70">
+          <div className="border-down/25 bg-down/10 mt-3 rounded-[14px] border px-4 py-3 text-[12.5px] font-normal text-white/70">
             {t("needWallet")}
           </div>
         ) : null}
 
         {create.isError ? (
-          <p className="text-down mt-4 text-[14px]">
+          <p className="text-down mt-3 text-[13px]">
             {friendlyError(create.error, t("createFailed"))}
           </p>
         ) : null}
 
-        <p className="mt-6 text-[15px] leading-[1.55] font-normal text-white/45">
+        <p className="mt-3 text-[12px] leading-[1.5] font-normal text-white/45">
           {t("amountNote")}
         </p>
 
@@ -287,6 +289,26 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
             const cached = loadCachedOnrampAccount(walletAddress);
             if (cached) {
               setReused(cached);
+              // Reused, so the rail cannot be polled for this deposit: its
+              // order completed on an earlier one and never moves again. The
+              // amount and rate below are what the arrival gets matched
+              // against instead.
+              openOnrampWatch(
+                {
+                  wallet: walletAddress,
+                  orderId: cached.orderId,
+                  reused: true,
+                  expectedNgn: ngnAmount,
+                  quotedRate: Number(rate) || 0,
+                  provider: cached.account.bankName,
+                },
+                Date.now()
+              );
+              track("bank_account_requested", {
+                amount_ngn: ngnAmount,
+                fx_rate: Number(rate) || 0,
+                reused: true,
+              });
               return;
             }
             // A fresh key per press: retries inside this mutation replay the
@@ -305,16 +327,37 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
                   if (result.paymentAccount) {
                     saveCachedOnrampAccount(walletAddress, result.id, result.paymentAccount);
                   }
+                  // A fresh order can be followed to settlement, so the money
+                  // that lands is named from the rail's own figures rather
+                  // than from the quote.
+                  openOnrampWatch(
+                    {
+                      wallet: walletAddress,
+                      orderId: result.id,
+                      reused: false,
+                      expectedNgn: ngnAmount,
+                      quotedRate: Number(rate) || 0,
+                      provider: result.paymentAccount?.bankName ?? "",
+                    },
+                    Date.now()
+                  );
+                  // The amount and the rate the user accepted. Never the
+                  // account number that came back with them.
+                  track("bank_account_requested", {
+                    amount_ngn: ngnAmount,
+                    fx_rate: Number(rate) || 0,
+                    reused: false,
+                  });
                 },
               }
             );
           }}
           disabled={!validAmount || !walletAddress || create.isPending}
-          className="mt-6 flex h-[64px] w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white font-sans text-[18px] font-semibold text-[#181818] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="text-ink mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-white p-3.5 font-sans text-[15px] font-semibold hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {create.isPending ? (
             <>
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#181818]/30 border-t-[#181818]" />
+              <span className="border-ink/30 border-t-ink h-4 w-4 animate-spin rounded-full border-2" />
               {t("generating")}
             </>
           ) : (
@@ -359,7 +402,7 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
         </span>
         <div className="ws-display mt-4 text-[21px]">{t("failedTitle")}</div>
         <p className="mx-auto mt-2 max-w-[34ch] text-[13.5px] leading-[1.55] font-normal text-white/60">
-          {order?.error ? friendlyError(order.error, t("failedBody")) : t("failedBody")}
+          {order?.error ?? t("failedBody")}
         </p>
         <button
           onClick={() => {
@@ -380,27 +423,10 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
   // continues in the background and updates the balance when it lands.
   if (handoff === "confirming") {
     return (
-      <div className="flex min-h-[400px] flex-col items-center justify-center px-6 text-center">
-        {/* Circular spinner — white ring with a green accent sweep, matching
-            the Figma's confirming state (node 2154:64473). The ring is a thick
-            circle border; the green accent is a conic-gradient mask that
-            rotates. */}
-        <div className="relative mb-8 size-[72px]">
-          {/* Static white ring */}
-          <div className="absolute inset-0 rounded-full border-[5px] border-white/20" />
-          {/* Rotating green accent */}
-          <div
-            className="absolute inset-0 animate-spin rounded-full border-[5px] border-transparent"
-            style={{
-              borderTopColor: "#7ce7b0",
-              borderRightColor: "#7ce7b0",
-              animationDuration: "1.2s",
-              animationTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
-            }}
-          />
-        </div>
-        <div className="ws-display text-[22px]">{t("confirmingTitle")}</div>
-        <p className="mx-auto mt-3 max-w-[280px] text-[15px] leading-[1.5] font-normal text-white/50">
+      <div className="px-1 py-10 text-center">
+        <span className="mx-auto block h-9 w-9 animate-spin rounded-full border-2 border-white/15 border-t-white/80" />
+        <div className="ws-display mt-5 text-[19px]">{t("confirmingTitle")}</div>
+        <p className="mx-auto mt-2 max-w-[30ch] text-[13px] leading-[1.55] font-normal text-white/55">
           {t("confirmingBody")}
         </p>
       </div>
@@ -431,7 +457,7 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
   const account = order?.paymentAccount ?? null;
   return (
     <div>
-      <SheetNav title={t("transferTitle")} />
+      <SheetNav title={t("transferTitle")} onBack={onBack} />
 
       {account ? (
         <>
@@ -458,7 +484,10 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
           {/* The virtual account number is account-drainage grade: a session
               replay showing it is the same breach as sending it, so the whole
               block is masked rather than the rows individually. */}
-          <div className="ws-inset mt-3 divide-y divide-white/6" {...MASK_ATTRIBUTE}>
+          <div
+            className={`ws-inset mt-3 divide-y divide-white/6 ${NO_AUTOCAPTURE_CLASS}`}
+            {...MASK_ATTRIBUTE}
+          >
             <DetailRow label={t("bank")} value={account.bankName} />
             <CopyRow
               label={t("accountNumber")}

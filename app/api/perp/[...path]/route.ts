@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getRequestIdentity, verifyRequest } from "@/lib/server/auth";
+import { getRequestUser, verifyRequest } from "@/lib/server/auth";
+import { walletOfUser } from "@/lib/server/chess-identity";
 import { isAllowedPerpPath, perpRevalidate, wsapiPerpRequest } from "@/lib/server/wsapi";
-import { linkedLegacyEvmAddress } from "@/lib/server/migration";
 
 // Server-side proxy for the perp gateway (Hyperliquid perpetuals, the Ark
 // service). Reads are public market data; the prepare/submit pairs are POSTs
@@ -36,10 +36,7 @@ async function proxy(req: NextRequest, path: string[], method: "GET" | "POST", b
     // them on a valid session above.
     if (body != null && typeof body === "object" && "trader" in body) {
       const claimed = (body as { trader?: unknown }).trader;
-      // Provider-agnostic: resolves through Decane for a Decane session and
-      // through Privy for a Privy one. The old Privy-only lookup returned null
-      // for a Decane caller and rejected their own wallet as somebody else's.
-      const wallet = (await getRequestIdentity(req, claims))?.evmAddress ?? null;
+      const wallet = walletOfUser(await getRequestUser(req, claims));
       if (
         typeof claimed !== "string" ||
         !wallet ||
@@ -56,29 +53,22 @@ async function proxy(req: NextRequest, path: string[], method: "GET" | "POST", b
     }
   }
 
-  // The Ark wallet-identity, margin-state and Arbitrum-balance reads carry the
-  // target address in the path rather than a body, so the ownership check has
-  // to happen here instead of the body-shaped one above. They fall back to NOT_FOUND (not FORBIDDEN) for an unauthenticated
+  // The Ark wallet-identity/margin-state reads and the Base deposit
+  // address carry the target address in the path rather than a body, so the
+  // ownership check has to happen here instead of the body-shaped one above.
+  // Both fall back to NOT_FOUND (not FORBIDDEN) for an unauthenticated
   // request so an unauthenticated probe cannot distinguish "wrong path" from
   // "not yours".
   const addressMatch =
     method === "GET"
-      ? /^ark\/(?:wallet|account-state|arbitrum-balance)\/([^/]+)$/.exec(joined)
+      ? /^(?:ark\/(?:wallet|account-state|arbitrum-balance)|funding\/deposit-address)\/([^/]+)$/.exec(
+          joined
+        )
       : null;
   if (addressMatch) {
     const claims = await verifyRequest(req);
-    const wallet = claims ? ((await getRequestIdentity(req, claims))?.evmAddress ?? null) : null;
-    const asked = addressMatch[1]!.toLowerCase();
-    const own = wallet !== null && asked === wallet.toLowerCase();
-    // The old wallet this session is linked to is the same person's: the
-    // upgrade reads its positions and margin before flattening it. Asked of
-    // the migration service only when the address is not the session's own,
-    // and only for a signed-in session.
-    const linked =
-      !own && wallet !== null
-        ? (await linkedLegacyEvmAddress(req))?.toLowerCase() === asked
-        : false;
-    if (!own && !linked) {
+    const wallet = claims ? walletOfUser(await getRequestUser(req, claims)) : null;
+    if (!wallet || addressMatch[1]!.toLowerCase() !== wallet.toLowerCase()) {
       return NextResponse.json(
         { success: false, error: { code: "NOT_FOUND", message: "Not found" } },
         { status: 404 }
@@ -107,11 +97,11 @@ async function proxy(req: NextRequest, path: string[], method: "GET" | "POST", b
     const data = await res.json().catch(() => ({}));
     return NextResponse.json(data, { status: res.status });
   } catch (error) {
-    console.error("Leverage Trading proxy failed:", error);
+    console.error("Perp proxy failed:", error);
     return NextResponse.json(
       {
         success: false,
-        error: { code: "SERVICE_UNAVAILABLE", message: "Leverage Trading service unreachable" },
+        error: { code: "SERVICE_UNAVAILABLE", message: "Perp service unreachable" },
       },
       { status: 502 }
     );

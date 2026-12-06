@@ -9,35 +9,13 @@ import type { User } from "@privy-io/react-auth";
 const mockUsePrivy = vi.fn();
 const mockUseQuery = vi.fn();
 
-// useUser reads the session through the Decane-backed seam and takes signing
-// readiness from the kit's wallet (Decane has no Privy-style delegation). The
-// cases below still describe the account as a Privy-shaped user, so the seam
-// is derived from it with the same helpers the app used to, and "delegated"
-// maps onto "the session is unlocked" — true exactly when a user is signed in.
-vi.mock("@/hooks/use-auth-session", async () => {
-  const { deriveProfile, getWalletAddress } = await import("@/lib/user");
+vi.mock("@privy-io/react-auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@privy-io/react-auth")>();
   return {
-    useAuthSession: () => {
-      const { ready, authenticated, user } = mockUsePrivy() as {
-        ready: boolean;
-        authenticated: boolean;
-        user: User | null;
-      };
-      return {
-        ready,
-        authenticated,
-        evmAddress: user ? getWalletAddress(user, "ethereum") : null,
-        solanaAddress: user ? getWalletAddress(user, "solana") : null,
-        profile: deriveProfile(user),
-        logout: vi.fn(),
-      };
-    },
+    ...actual,
+    usePrivy: () => mockUsePrivy(),
   };
 });
-
-vi.mock("decane-connect-kit", () => ({
-  useSocialWallet: () => ({ isUnlocked: Boolean((mockUsePrivy() as { user: unknown }).user) }),
-}));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-query")>();
@@ -46,13 +24,6 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
     useQuery: (options: unknown) => mockUseQuery(options),
   };
 });
-
-// Imported once here rather than inside each test: the mocks above are lazy
-// (they read mockUsePrivy/mockUseQuery at call time, not import time), so the
-// module is safe to load before a test configures them. Loading it inside the
-// test body charged the module's first transform to the 5s per-test timeout,
-// which it could exceed under a loaded, parallel run.
-const { useUser } = await import("./use-user");
 
 describe("useUser", () => {
   beforeEach(() => {
@@ -71,6 +42,7 @@ describe("useUser", () => {
       error: null,
     });
 
+    const { useUser } = await import("./use-user");
     const { result } = renderHook(() => useUser());
 
     expect(result.current.isAuthenticated).toBe(false);
@@ -117,6 +89,7 @@ describe("useUser", () => {
       error: null,
     });
 
+    const { useUser } = await import("./use-user");
     const { result } = renderHook(() => useUser());
 
     expect(result.current.isAuthenticated).toBe(true);

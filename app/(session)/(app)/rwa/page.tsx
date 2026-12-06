@@ -2,12 +2,13 @@
 
 import { AppModalHost, useAppModals } from "@/components/layout/modals/app-modals";
 import { useMarketHandoff } from "@/hooks/use-market-handoff";
-import { RwaDeskView, RwaSettlementTracker } from "@/features/rwa";
+import { RwaSection } from "@/features/rwa";
+import { RwaSettlementTracker } from "@/features/rwa/components/rwa-settlement-tracker";
 
-// Real-world assets as their own page, now on the 2.0 desk: the asset list on
-// the left, the order ticket on the right, the same shape the spot desk has.
-// The modal host is here for "Add funds", which the ticket hands upward. The
-// auth guard and the app shell come from the (app) layout.
+// Real-world assets as their own page again, now with the full section rather
+// than the redirect to the dashboard anchor it used to be. The section owns its
+// detail and trade sheets; the modal host is here for "Add funds", which it
+// hands upward. The auth guard and the app shell come from the (app) layout.
 export default function RwaPage() {
   const modals = useAppModals();
   const handingOff = useMarketHandoff("rwa");
@@ -18,17 +19,15 @@ export default function RwaPage() {
 
   return (
     <>
-      {/* Follows a settling trade to completion. It sits at page scope rather
-          than inside the ticket on purpose: a closed ticket must not be able to
-          strand funds mid-settlement. */}
+      {/* Follows a settling trade to completion, so leaving the dashboard
+          does not lose the report. */}
       <RwaSettlementTracker />
-      <RwaDeskView onAddFunds={modals.openFunds} />
-      <AppModalHost
-        active={modals.modal}
-        onClose={modals.close}
-        onConfirmed={modals.showDone}
-        onOpenFunds={modals.openFunds}
+      <RwaSection
+        onOpenDetail={modals.openDetail}
+        onOpenConfirm={modals.openConfirm}
+        onAddFunds={modals.openFunds}
       />
+      <AppModalHost active={modals.modal} onClose={modals.close} onConfirmed={modals.showDone} />
     </>
   );
 }

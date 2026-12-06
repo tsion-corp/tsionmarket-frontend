@@ -9,13 +9,14 @@ import { usePortfolio } from "@/hooks/use-portfolio";
 import { useDepositStatus } from "@/hooks/use-deposit";
 import { useBuyDestinations } from "@/features/trade/hooks/use-buy-catalog";
 import { useBuy } from "@/features/trade/hooks/use-buy";
-import { tradeRef, useMemeTrade } from "@/features/trade/hooks/use-meme-trade";
+import { useMemeTrade } from "@/features/trade/hooks/use-meme-trade";
 import { belowMinimumBuy, isSolanaChainId, minimumBuyUsd } from "@/lib/trade/minimums";
 import { routesForSymbol } from "@/lib/buy";
 import { swapRouteForSymbol } from "@/lib/spot-swap";
 import { TERMINAL_STAGES, depositProgress, usdcBaseUnits } from "@/lib/deposit";
 import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
+import { track } from "@/lib/analytics/mixpanel";
 
 // 1% price tolerance, kept out of the UI — the same value the buy sheet uses.
 const SLIPPAGE_BPS = 100;
@@ -34,8 +35,6 @@ interface SpotBuyState {
   balanceLoading: boolean;
   /** Whether a buy can be submitted right now. */
   canBuy: boolean;
-  /** True when the entered amount exceeds the spendable USDC balance. */
-  notEnough: boolean;
   /** Why the button is disabled, as a ready-to-show label (empty when enabled). */
   disabledLabel: string;
   /** True while an order is being placed or a swap is in flight. */
@@ -51,7 +50,6 @@ interface SpotBuyState {
 // the sheet uses, so the execution path is unchanged.
 export function useSpotBuy({ symbol, name, amount }: SpotBuyArgs): SpotBuyState {
   const t = useTranslations("buySell");
-  const tErr = useTranslations("tradeErrors");
   const portfolio = usePortfolio();
   const destinations = useBuyDestinations();
 
@@ -110,16 +108,13 @@ export function useSpotBuy({ symbol, name, amount }: SpotBuyArgs): SpotBuyState 
 
   // The loading toast opened on submit, resolved when the order settles.
   const toastRef = useRef<string | number | undefined>(undefined);
-  // The request this mount has already settled, not a bare "has settled".
-  // Keyed, because the effect below fires from a cached terminal status row
-  // rather than from an event: a boolean says nothing about WHICH order it
-  // was, so a second order in the same mount could read as already handled.
-  const settledRef = useRef<string | null>(null);
+  const settledRef = useRef(false);
+
   // Settlement tracking for the Dextopus order path: place resolves early, and
   // the order settles (or fails) later, detected here — the same effect the
   // sheet runs, minus its progress UI.
   useEffect(() => {
-    if (requestId == null || settledRef.current === requestId || !status.data) return;
+    if (requestId == null || settledRef.current || !status.data) return;
 
     /**
      * Normalised through depositProgress, exactly as the buy sheet and the spot
@@ -135,20 +130,19 @@ export function useSpotBuy({ symbol, name, amount }: SpotBuyArgs): SpotBuyState 
     const { stage } = depositProgress(status.data.status, status.data.executionStatus);
     if (!TERMINAL_STAGES.has(stage)) return;
 
-    settledRef.current = requestId;
+    settledRef.current = true;
     if (stage === "settled") {
-      // The Dextopus order filled. This is the only confirmation the path
-      // has: place() resolves as soon as the order is accepted, and the
-      // deposit-status poll flipping to a terminal settled stage is what says
-      // it landed.
+      track("trade_completed", { vertical: "spot", asset: symbol, side: "buy", amount_usd: value });
       toast.success(t("boughtToast", { name }), { id: toastRef.current });
       toastRef.current = undefined;
       void portfolio.refetchUntilChanged(settledNetworks);
       return;
     }
+    // Refunded or failed. The stage carries which, so the report says so.
+    track("trade_failed", { vertical: "spot", asset: symbol, reason: stage });
     toast.error(t("purchaseRefundedToast"), { id: toastRef.current });
     toastRef.current = undefined;
-  }, [requestId, status.data, name, portfolio, settledNetworks, t]);
+  }, [requestId, status.data, symbol, name, value, portfolio, settledNetworks, t]);
 
   // A loading toast never times out, so dismiss any orphan on unmount.
   useEffect(
@@ -160,41 +154,32 @@ export function useSpotBuy({ symbol, name, amount }: SpotBuyArgs): SpotBuyState 
 
   const submit = async () => {
     if (!canBuy) return;
-    settledRef.current = null;
+    track("trade_previewed", { vertical: "spot", asset: symbol, side: "buy", amount_usd: value });
+    settledRef.current = false;
     toastRef.current = toast.loading(t("buyingToast", { name }));
 
     // A swap-market token settles through the meme swap engine, which resolves
     // its promise only once the whole flow (including confirmation) is done.
     if (swapRoute) {
       try {
-        const result = await memeTrade.trade({
+        await memeTrade.trade({
           chainId: BASE_CHAIN_ID,
           side: "BUY",
           tokenAddress: swapRoute.tokenAddress,
           amount,
           slippageBps: SLIPPAGE_BPS,
         });
-        // Only the service's CONFIRMED is "bought". Delivered-but-unrecorded
-        // and pending say so, with the reference support will ask for.
-        if (result.outcome === "delivered" || result.outcome === "pending") {
-          const ref = tradeRef(result.swapId, result.requestId);
-          toast.success(
-            result.outcome === "delivered"
-              ? t("deliveredToast", { name, ref })
-              : t("pendingToast", { name, ref }),
-            { id: toastRef.current }
-          );
-          toastRef.current = undefined;
-          void portfolio.refetchUntilChanged(settledNetworks);
-          return;
-        }
+        track("trade_completed", {
+          vertical: "spot",
+          asset: symbol,
+          side: "buy",
+          amount_usd: value,
+        });
         toast.success(t("boughtToast", { name }), { id: toastRef.current });
         toastRef.current = undefined;
         void portfolio.refetchUntilChanged(settledNetworks);
       } catch (e) {
-        toast.error(friendlyError(e, t("buyFailedToast", { name }), tErr), {
-          id: toastRef.current,
-        });
+        toast.error(friendlyError(e, t("buyFailedToast", { name })), { id: toastRef.current });
         toastRef.current = undefined;
       }
       return;
@@ -214,6 +199,8 @@ export function useSpotBuy({ symbol, name, amount }: SpotBuyArgs): SpotBuyState 
         amount: usdcBaseUnits(amount),
         slippageBps: SLIPPAGE_BPS,
       });
+      // The order is placed; settlement (success or refund) is reported by the
+      // effect above once the deposit status lands.
       setRequestId(result.requestId);
     } catch (e) {
       toast.error(friendlyError(e, t("buyFailedToast", { name })), { id: toastRef.current });
@@ -225,7 +212,6 @@ export function useSpotBuy({ symbol, name, amount }: SpotBuyArgs): SpotBuyState 
     balance,
     balanceLoading: portfolio.loading,
     canBuy,
-    notEnough,
     disabledLabel,
     pending: buy.isPending || swapBusy,
     submit,

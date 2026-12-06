@@ -5,10 +5,11 @@ import { PerpsMenuDrawer } from "./perps-menu-drawer";
 
 // The drawer is the real Sidebar mounted on the perps screen, so the rail's
 // own neighbours are stubbed the way components/layout/sidebar.test.tsx stubs
-// them: labels from a provider, the profile from Privy, next/link from a
-// router no test mounts.
+// them: labels from a provider, the profile from Privy, Go Live from a
+// broadcast session, next/link from a router no test mounts.
 const MESSAGES: Record<string, Record<string, string>> = {
   topbar: { menu: "Menu", closeMenu: "Close menu" },
+  square: { title: "Market Square" },
   sections: {
     portfolio: "Portfolio",
     spot: "Spot",
@@ -26,40 +27,29 @@ vi.mock("next-intl", () => ({
     MESSAGES[namespace]?.[key] ?? `${namespace}.${key}`,
 }));
 vi.mock("@privy-io/react-auth", () => ({
+  usePrivy: () => ({ user: null }),
+  useLogout: () => ({ logout: vi.fn() }),
+  useLinkWithPasskey: () => ({ linkWithPasskey: vi.fn() }),
   getAccessToken: vi.fn(),
   getIdentityToken: vi.fn(),
 }));
-// The rail reads the session through the Decane-backed seam; no account is
-// signed in here, matching the `user: null` the Privy stub used to hand back.
-vi.mock("@/hooks/use-auth-session", () => ({
-  useAuthSession: () => ({
-    ready: true,
-    authenticated: false,
-    evmAddress: null,
-    solanaAddress: null,
-    profile: { name: "Account", email: "", avatarSeed: "worldstreet" },
-    logout: vi.fn(),
-  }),
+vi.mock("@/components/broadcast/go-live-control", () => ({
+  GoLiveControl: () => <button type="button">Go Live</button>,
 }));
 // The rail always mounts its account popover, which pulls in a react-query
 // hook. The drawer is what is under test, so the popover is stubbed the way
 // the rail's own suite stubs it.
-// The account footer names the person by their Ark ID when the wallet holds
-// one; the lookup behind it needs a query client, and this test is about the
-// drawer, so it answers with none.
-vi.mock("@/hooks/use-ark-name", () => ({ useArkName: () => null }));
 vi.mock("@/components/layout/account-popover", () => ({
   AccountPopover: () => null,
 }));
-// The rail mounts the Ark ID card and its modal, which read the reverse-name
-// record through a react-query hook. The drawer is what is under test, so they
-// are stubbed the way the rail's own suite stubs them.
-vi.mock("@/features/bns/components/ark-id-card", () => ({ ArkIdCard: () => null }));
-vi.mock("@/features/bns/components/ark-id-modal", () => ({ ArkIdModal: () => null }));
 vi.mock("next/link", () => ({
   default: ({ children, href }: { children: React.ReactNode; href: string }) => (
     <a href={href}>{children}</a>
   ),
+}));
+vi.mock("@/lib/market-square", () => ({
+  MARKET_SQUARE_HIDDEN: true,
+  marketSquareHref: () => "https://square.test",
 }));
 
 const push = vi.fn();
@@ -111,29 +101,20 @@ describe("PerpsMenuDrawer", () => {
     expect(rail?.contains(document.activeElement)).toBe(true);
   });
 
-  // The perps screen's own section is Perpetuals, and the build offers it
-  // again, so the rail lights that entry and only that one.
-  // sectionForPathname derives the section from /perps; buildNav now has an
-  // entry to mark.
-  it("lights the page's own section, and only that one", () => {
+  it("lights the entry for the page the user is on", () => {
     render(<PerpsScreen />);
     fireEvent.click(hamburger());
-    const rail = document.getElementById("app-sidebar") as HTMLElement;
-    const lit = Array.from(rail.querySelectorAll("button")).filter((b) =>
-      b.className.includes("bg-accent/14")
-    );
-    expect(lit).toHaveLength(1);
-    expect(lit[0]).toHaveAccessibleName("Perpetuals");
+    // sectionForPathname derives this from /perps; nothing is hardcoded.
+    expect(screen.getByRole("button", { name: "Perpetuals" }).className).toContain("bg-accent/14");
   });
 
   // buildNav is the single reader of the nav switches, so the drawer offers
-  // exactly what the rail offers. HIDDEN_NAV_SECTIONS is empty as of
-  // 2026-09-25, so that is every section, Perpetuals included.
+  // exactly what the rail offers: Real assets since they returned on
+  // 2026-09-09, and Perpetuals, which staging keeps in the nav.
   it("offers the same sections as the rail", () => {
     render(<PerpsScreen />);
     fireEvent.click(hamburger());
     expect(screen.getByRole("button", { name: "Real assets" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Prediction" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Perpetuals" })).toBeInTheDocument();
   });
 
