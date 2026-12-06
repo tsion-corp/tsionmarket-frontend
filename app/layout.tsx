@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Geist, Noto_Sans, Roboto } from "next/font/google";
 import localFont from "next/font/local";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
@@ -8,9 +7,10 @@ import "./globals.css";
 
 // Body and normal text. Geist is a variable font, so every weight (we default
 // to medium in globals.css) ships in one file, no per-weight requests.
-const geist = Geist({
+const geist = localFont({
+  src: "./fonts/geist-latin.woff2",
+  weight: "100 900",
   variable: "--font-body",
-  subsets: ["latin"],
 });
 
 // Headers. Mona Sans, used at bold by the ws-display utility.
@@ -23,15 +23,15 @@ const monaSans = localFont({
 // Chess round uses the same type families Lichess does: Noto Sans for the
 // surrounding table text and Roboto light for clocks. Kept as local variables
 // so only chess opts into them.
-const chessSans = Noto_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "700"],
+const chessSans = localFont({
+  src: "./fonts/noto-sans-latin.woff2",
+  weight: "100 900",
   variable: "--font-chess-body",
 });
 
-const chessClock = Roboto({
-  subsets: ["latin"],
-  weight: ["300", "400"],
+const chessClock = localFont({
+  src: "./fonts/roboto-latin.woff2",
+  weight: "100 900",
   variable: "--font-chess-clock",
 });
 
