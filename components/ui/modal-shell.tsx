@@ -20,6 +20,7 @@ interface ModalShellProps {
   panelClassName?: string;
   contentClassName?: string;
   closeButtonClassName?: string;
+  dialogRole?: boolean;
 }
 
 const SIZE_WIDTH: Record<"md" | "lg", string> = {
@@ -36,6 +37,7 @@ export function ModalShell({
   panelClassName,
   contentClassName,
   closeButtonClassName,
+  dialogRole = true,
 }: ModalShellProps) {
   const reduce = useReducedMotion();
 
@@ -73,8 +75,8 @@ export function ModalShell({
                   : { type: "spring", stiffness: 380, damping: 38, mass: 0.9 }
               }
               onClick={(e) => e.stopPropagation()}
-              role="dialog"
-              aria-modal="true"
+              role={dialogRole ? "dialog" : undefined}
+              aria-modal={dialogRole ? "true" : undefined}
               className={cn(
                 "bg-sheet ws-no-scrollbar relative max-h-[92vh] w-full overflow-y-auto rounded-t-[24px] border border-white/14 px-[26px] pt-4 pb-[26px] shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_-20px_90px_-30px_rgba(0,0,0,0.9)] md:rounded-[24px] md:pt-[26px]",
                 SIZE_WIDTH[size],

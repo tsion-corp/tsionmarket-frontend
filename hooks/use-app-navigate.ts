@@ -34,6 +34,14 @@ export function useAppNavigate(): (id: string, prefill?: TradePrefill) => void {
     (id: string, prefill?: TradePrefill) => {
       if (!isNavTarget(id)) return;
       const query = prefill ? prefillToQuery(prefill) : "";
+      if (
+        id === "portfolio" &&
+        (pathname === "/portfolio" || pathname === "/dashboard") &&
+        !query
+      ) {
+        scrollToSection(id);
+        return;
+      }
       const route = SECTION_ROUTES[id];
       if (route) {
         router.push(query ? `${route}?${query}` : route);
