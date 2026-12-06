@@ -98,8 +98,10 @@ export function updateSportsbookSlip(update: (current: SportsbookSlip) => Sports
 export function toggleSportsbookSelection(selection: SlipSelection) {
   updateSportsbookSlip((current) => {
     if (current.selections.some(({ id }) => id === selection.id)) {
-      return { ...current, selections: current.selections.filter(({ id }) => id !== selection.id) };
+      const selections = current.selections.filter(({ id }) => id !== selection.id);
+      return { ...current, selections };
     }
+    // A selection that cannot combine replaces the slip rather than joining it.
     if (selection.expressForbidden) return { ...current, selections: [selection] };
     const compatible = current.selections.filter(
       (item) => item.conditionId !== selection.conditionId && !item.expressForbidden

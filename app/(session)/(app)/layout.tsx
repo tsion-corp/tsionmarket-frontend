@@ -12,10 +12,10 @@ import { getServerSession } from "@/lib/server/session";
 // The layout verifies the session cookie on the server and hands the result
 // down, so the shell and the page can paint at the first byte instead of
 // after Privy's browser SDK has started. A request with no valid cookie gets
-// null. The client guard waits for Privy to settle before painting, then
-// redirects signed-out users to /auth. The server does not redirect here
-// because an expired access token with a live refresh token is a session
-// Privy may restore in the browser.
+// null, and the guard then waits for Privy exactly as it did before; the
+// server never redirects here, because an expired access token with a live
+// refresh token is a session Privy will restore in the browser, and a
+// redirect would bounce it through /auth for nothing.
 //
 // Casino and earn are not in the group yet. Casino switches its chrome by
 // route (the chess site shell, the bare board, or this shell) from inside the

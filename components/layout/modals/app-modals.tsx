@@ -1,7 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { ModalLoading } from "@/components/layout/modals/modal-loading";
 import { useCallback, useState } from "react";
+import { useRequireSession } from "@/hooks/use-require-session";
 import { ConfirmModal } from "@/components/layout/modals/confirm-modal";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { SuccessPanel } from "@/components/ui/success-panel";
@@ -22,36 +24,36 @@ import type { DepositPrefill } from "@/lib/voice/intent";
 // host, none of which draws a chart on load.
 const DetailModal = dynamic(
   () => import("@/components/layout/modals/detail-modal").then((m) => m.DetailModal),
-  { ssr: false }
+  { ssr: false, loading: () => <ModalLoading /> }
 );
 
 const AccountModal = dynamic(
   () => import("@/components/layout/modals/account-modal").then((m) => m.AccountModal),
-  { ssr: false }
+  { ssr: false, loading: () => <ModalLoading /> }
 );
 const FundsModal = dynamic(
   () => import("@/features/funds/components/funds-modal").then((m) => m.FundsModal),
-  { ssr: false }
+  { ssr: false, loading: () => <ModalLoading /> }
 );
 const WithdrawModal = dynamic(
   () => import("@/features/funds/components/withdraw-modal").then((m) => m.WithdrawModal),
-  { ssr: false }
+  { ssr: false, loading: () => <ModalLoading /> }
 );
 const BuySheet = dynamic(
   () => import("@/features/trade/components/buy-sheet").then((m) => m.BuySheet),
-  { ssr: false }
+  { ssr: false, loading: () => <ModalLoading /> }
 );
 const SellSheet = dynamic(
   () => import("@/features/trade/components/sell-sheet").then((m) => m.SellSheet),
-  { ssr: false }
+  { ssr: false, loading: () => <ModalLoading /> }
 );
 const MemeTradeSheet = dynamic(
   () => import("@/features/trade/components/meme-trade-sheet").then((m) => m.MemeTradeSheet),
-  { ssr: false }
+  { ssr: false, loading: () => <ModalLoading /> }
 );
 const RwaTradeModal = dynamic(
   () => import("@/features/rwa/components/rwa-trade-modal").then((m) => m.RwaTradeModal),
-  { ssr: false }
+  { ssr: false, loading: () => <ModalLoading /> }
 );
 
 export interface AppModals {
@@ -73,6 +75,8 @@ export interface AppModals {
    * uses openDeposit instead.
    */
   openFunds: () => void;
+  /** The Add funds sheet opened on the ways to add Kash. */
+  openKashFunds: () => void;
   /** Funding with the chain and token already chosen, for a spoken deposit. */
   openDeposit: (deposit: DepositPrefill) => void;
   openWithdraw: () => void;
@@ -88,6 +92,8 @@ export interface AppModals {
 // section components without re-rendering them on each modal change.
 export function useAppModals(): AppModals {
   const [modal, setModal] = useState<DashboardModal>(null);
+  // Money sheets need a session. Detail and confirm don't.
+  const requireSession = useRequireSession();
 
   return {
     modal,
@@ -97,20 +103,51 @@ export function useAppModals(): AppModals {
       (confirm: ConfirmPayload) => setModal({ type: "confirm", confirm }),
       []
     ),
-    openBuy: useCallback((buy: BuyPayload) => setModal({ type: "buy", buy }), []),
-    openSell: useCallback((sell: SellPayload) => setModal({ type: "sell", sell }), []),
+    openBuy: useCallback(
+      (buy: BuyPayload) => {
+        if (requireSession("buy")) setModal({ type: "buy", buy });
+      },
+      [requireSession]
+    ),
+    openSell: useCallback(
+      (sell: SellPayload) => {
+        if (requireSession("sell")) setModal({ type: "sell", sell });
+      },
+      [requireSession]
+    ),
     openMemeSell: useCallback(
-      (memeSell: MemeToken) => setModal({ type: "memeSell", memeSell }),
-      []
+      (memeSell: MemeToken) => {
+        if (requireSession("sell")) setModal({ type: "memeSell", memeSell });
+      },
+      [requireSession]
     ),
-    openMemeBuy: useCallback((memeBuy: MemeToken) => setModal({ type: "memeBuy", memeBuy }), []),
+    openMemeBuy: useCallback(
+      (memeBuy: MemeToken) => {
+        if (requireSession("buy")) setModal({ type: "memeBuy", memeBuy });
+      },
+      [requireSession]
+    ),
     openRwaTrade: useCallback(
-      (rwaTrade: RwaTradePayload) => setModal({ type: "rwaTrade", rwaTrade }),
-      []
+      (rwaTrade: RwaTradePayload) => {
+        if (requireSession("trade")) setModal({ type: "rwaTrade", rwaTrade });
+      },
+      [requireSession]
     ),
-    openFunds: useCallback(() => setModal({ type: "funds" }), []),
-    openDeposit: useCallback((deposit: DepositPrefill) => setModal({ type: "funds", deposit }), []),
-    openWithdraw: useCallback(() => setModal({ type: "withdraw" }), []),
+    openFunds: useCallback(() => {
+      if (requireSession("fund")) setModal({ type: "funds" });
+    }, [requireSession]),
+    openKashFunds: useCallback(() => {
+      if (requireSession("fund")) setModal({ type: "funds", startAt: "kash" });
+    }, [requireSession]),
+    openDeposit: useCallback(
+      (deposit: DepositPrefill) => {
+        if (requireSession("fund")) setModal({ type: "funds", deposit });
+      },
+      [requireSession]
+    ),
+    openWithdraw: useCallback(() => {
+      if (requireSession("withdraw")) setModal({ type: "withdraw" });
+    }, [requireSession]),
     showDone: useCallback(
       (title: string, msg: string) => setModal({ type: "done", title, msg }),
       []
@@ -125,17 +162,21 @@ interface AppModalHostProps {
   onClose: () => void;
   /** Where a confirm lands once accepted. */
   onConfirmed: (title: string, msg: string) => void;
+  /** Opens the Add Funds sheet — threaded through so the buy sheet's "Top Up"
+   *  button can reach the parent's modal state. */
+  onOpenFunds?: () => void;
 }
 
 // Renders whichever sheet is active. Openness is derived from `active`, not
 // from the hook's own state, so a URL-staged sheet actually appears.
-export function AppModalHost({ active, onClose, onConfirmed }: AppModalHostProps) {
+export function AppModalHost({ active, onClose, onConfirmed, onOpenFunds }: AppModalHostProps) {
   return (
     <ModalShell
       open={active !== null}
       onClose={onClose}
       contentKey={active?.type ?? "none"}
       size={active?.type === "funds" || active?.type === "withdraw" ? "lg" : "md"}
+      panelClassName={undefined}
     >
       {active?.type === "detail" ? <DetailModal detail={active.detail} /> : null}
       {active?.type === "confirm" ? (
@@ -144,7 +185,9 @@ export function AppModalHost({ active, onClose, onConfirmed }: AppModalHostProps
           onConfirm={() => onConfirmed(active.confirm.successTitle, active.confirm.successMsg)}
         />
       ) : null}
-      {active?.type === "buy" ? <BuySheet payload={active.buy} onClose={onClose} /> : null}
+      {active?.type === "buy" ? (
+        <BuySheet payload={active.buy} onClose={onClose} onTopUp={onOpenFunds} />
+      ) : null}
       {active?.type === "sell" ? (
         <SellSheet payload={active.sell} initialAmount={active.sell.amount} onClose={onClose} />
       ) : null}
@@ -153,6 +196,7 @@ export function AppModalHost({ active, onClose, onConfirmed }: AppModalHostProps
           token={active.memeSell}
           defaultSide="SELL"
           onClose={onClose}
+          onTopUp={onOpenFunds}
           showRisk={false}
         />
       ) : null}
@@ -161,13 +205,23 @@ export function AppModalHost({ active, onClose, onConfirmed }: AppModalHostProps
           token={active.memeBuy}
           defaultSide="BUY"
           onClose={onClose}
+          onTopUp={onOpenFunds}
           showRisk={true}
         />
       ) : null}
       {active?.type === "rwaTrade" ? (
-        <RwaTradeModal payload={active.rwaTrade} onContinueInBackground={onClose} />
+        <RwaTradeModal
+          payload={active.rwaTrade}
+          onContinueInBackground={onClose}
+          onTopUp={() => {
+            onClose();
+            onOpenFunds?.();
+          }}
+        />
       ) : null}
-      {active?.type === "funds" ? <FundsModal onClose={onClose} deposit={active.deposit} /> : null}
+      {active?.type === "funds" ? (
+        <FundsModal onClose={onClose} deposit={active.deposit} startAt={active.startAt} />
+      ) : null}
       {active?.type === "withdraw" ? <WithdrawModal onClose={onClose} /> : null}
       {active?.type === "account" ? <AccountModal onClose={onClose} /> : null}
       {active?.type === "done" ? (

@@ -1,24 +1,32 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
 import { Sidebar } from "@/components/layout/sidebar";
 import { markKnownUser } from "@/lib/known-user";
 import { Topbar } from "@/components/layout/topbar";
 import { AccountModal } from "@/components/layout/modals/account-modal";
-import { CurvedTabBar } from "@/components/layout/curved-tab-bar";
+import { TabBar } from "@/components/layout/tab-bar";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { SupportButton } from "@/components/layout/support-button";
-import { BroadcastDock } from "@/components/broadcast/broadcast-dock";
 import { ModalShell } from "@/components/ui/modal-shell";
-import { FundsModal } from "@/features/funds";
-import { InviteFriendsModal, useClaimReferralFromLink } from "@/features/referrals";
+import { ModalLoading } from "@/components/layout/modals/modal-loading";
+import { PortfolioFab } from "@/features/portfolio/components/portfolio-fab";
+import { useClaimReferralFromLink } from "@/features/referrals";
 import { usePrefetchDepositCatalog } from "@/hooks/use-catalog-prefetch";
 import { useAppNavigate } from "@/hooks/use-app-navigate";
-import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
+import { useRequireSession } from "@/hooks/use-require-session";
+import { useAddFunds } from "@/hooks/use-funds-modal";
+import { useSignedIn } from "@/hooks/use-signed-in";
 import type { NavItem } from "@/components/layout/nav-items";
 import type { SectionId } from "@/lib/sections";
 
+// Dynamic, as AppModalHost loads it: statically it would put the whole
+// withdraw surface into every route's first load.
+const WithdrawModal = dynamic(
+  () => import("@/features/funds/components/withdraw-modal").then((m) => m.WithdrawModal),
+  { ssr: false, loading: () => <ModalLoading /> }
+);
 interface DashboardShellProps {
   nav: NavItem[];
   activeSection: SectionId;
@@ -35,23 +43,18 @@ interface DashboardShellProps {
 // anchor that only exists on /dashboard, so it scrolls in-page when already
 // there and otherwise navigates to /dashboard#id first.
 export function DashboardShell({ nav, activeSection, children }: DashboardShellProps) {
-  const tMobile = useTranslations("mobileNav");
   const [accountOpen, setAccountOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  // Funding from the phone tab bar's round button. The shell owns this one so
-  // the action works on every page, not just the dashboard, which keeps its own
-  // copy for the balance card and the empty states.
-  const [fundsOpen, setFundsOpen] = useState(false);
-  // The marquee's invite item opens the same Invite Friends modal the account
-  // menu reaches; the shell owns an instance so the item works on every page.
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapsed();
+  const addFunds = useAddFunds();
+  const requireSession = useRequireSession();
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
 
-  // Anyone rendering the shell has an account, including sessions that
-  // predate the flag — so the landing page can greet them with "Log in".
+  // Visitors see the shell too now, so only a real session marks a known user
+  // (the landing page greets those with "Log in").
+  const signedIn = useSignedIn() === "yes";
   useEffect(() => {
-    markKnownUser();
-  }, []);
+    if (signedIn) markKnownUser();
+  }, [signedIn]);
 
   // Warm the deposit network/token catalog into the store as soon as the user
   // is on the platform, on any page — so "Add funds" always opens with
@@ -73,64 +76,38 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
         onNavigate={(id) => navigate(id)}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
-        collapsed={sidebarCollapsed}
-        onToggleCollapsed={toggleSidebar}
       />
 
       {/* The tab bar sits at the bottom on a phone, so the last section needs
-          room to clear it. While a broadcast is running the dock adds its own
-          bar above the tab bar, which the root's --ws-live-bar variable
-          reserves, so the live indicator compresses the page instead of
-          covering the last row of it. */}
-      <main
-        className={`min-h-screen pb-[calc(92px+var(--ws-live-bar,0px))] md:pb-[var(--ws-live-bar,0px)] ${sidebarCollapsed ? "md:ml-[76px]" : "md:ml-[248px]"}`}
-      >
+          room to clear it. */}
+      <main className="min-h-screen pb-[92px] md:ml-[248px] md:pb-0">
         <div className="sticky top-0 z-[60]">
           <Topbar onOpenAccount={() => setAccountOpen(true)} />
         </div>
 
         {children}
       </main>
-
       {/* One sentence for the whole app when the server is unreachable — see
           the note in the component for why it is not one per panel. */}
       <ConnectionBanner />
 
-      <CurvedTabBar
-        items={nav}
-        activeSection={activeSection}
-        onNavigate={navigate}
-        onOpenMenu={() => setMenuOpen(true)}
-        labels={{
-          overview: tMobile("overview"),
-          portfolio: tMobile("portfolio"),
-          trade: tMobile("trade"),
-          arkade: tMobile("arkade"),
-          menu: tMobile("menu"),
-          tradeTitle: tMobile("tradeTitle"),
-          tradeBody: tMobile("tradeBody"),
-          spot: tMobile("spot"),
-          leverage: tMobile("leverage"),
-          realAssets: tMobile("realAssets"),
-          memecoins: tMobile("memecoins"),
-        }}
-      />
-
-      {/* The live indicator and the minimised self-view. Docked, never
-          floating over content: the dock reserves its own height so the page
-          is compressed rather than covered. */}
-      <BroadcastDock />
+      <TabBar items={nav} activeSection={activeSection} onNavigate={navigate} />
 
       <SupportButton />
 
-      <InviteFriendsModal open={inviteOpen} onClose={() => setInviteOpen(false)} />
+      <PortfolioFab
+        onOpenFunds={addFunds}
+        onOpenWithdraw={() => {
+          if (requireSession("withdraw")) setWithdrawOpen(true);
+        }}
+      />
 
       <ModalShell open={accountOpen} onClose={() => setAccountOpen(false)}>
         <AccountModal onClose={() => setAccountOpen(false)} />
       </ModalShell>
 
-      <ModalShell open={fundsOpen} onClose={() => setFundsOpen(false)} size="lg">
-        <FundsModal onClose={() => setFundsOpen(false)} />
+      <ModalShell open={withdrawOpen} onClose={() => setWithdrawOpen(false)} size="lg">
+        <WithdrawModal onClose={() => setWithdrawOpen(false)} />
       </ModalShell>
     </div>
   );

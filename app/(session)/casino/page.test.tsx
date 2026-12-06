@@ -5,6 +5,16 @@ import { NextIntlClientProvider } from "next-intl";
 import enMessages from "@/messages/en.json";
 
 const push = vi.fn();
+// The campaign banner reads the session and the campaign query; this test is
+// about which catalogue the route mounts, so it is a marker.
+vi.mock("@/hooks/use-require-session", () => ({
+  useRequireSession: () => () => true,
+  useSignInPrompt: () => () => {},
+}));
+vi.mock("@/features/casino/components/campaign/arkade-campaign-banner", () => ({
+  ArkadeCampaignBanner: () => null,
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
   usePathname: () => "/casino",
@@ -12,6 +22,24 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/features/casino/components/casino-page", () => ({
   CasinoPage: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+
+// The desktop head reads the wallet balance; the balance is not under test, so
+// the hook is stubbed to a settled, empty portfolio rather than standing up a
+// QueryClient for the route.
+vi.mock("@/hooks/use-portfolio", () => ({
+  usePortfolio: () => ({ tokens: [], loading: false, totalUsd: 0 }),
+}));
+
+vi.mock("@/features/casino/hooks/use-casino-presence", () => ({
+  useCasinoPresence: () => ({
+    data: {
+      chess: { game: "chess", playersOnline: 1086, estimated: true },
+      arkball: { game: "arkball", playersOnline: 1024, estimated: true },
+      arkjet: { game: "arkjet", playersOnline: 893, estimated: true },
+      chicken: { game: "chicken", playersOnline: 1362, estimated: true },
+    },
+  }),
 }));
 
 vi.mock("@/features/casino/components/arkade-mobile", () => ({

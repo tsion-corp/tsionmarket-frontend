@@ -8,11 +8,36 @@
 // service's own health and docs, is not ours to expose.
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
 export function isProxiedVaultRead(joined: string): boolean {
   if (joined === "games" || joined === "config") return true;
   if (/^games\/\d+$/.test(joined)) return true;
+  // One game's own feed. v5 splits this out of the global `game/activities`.
+  if (/^games\/\d+\/activities$/.test(joined)) return true;
   if (joined.startsWith("game/")) return true;
+  // What a transaction we sent turned out to be. This is what replaces polling
+  // a receipt and decoding GameStarted to learn our own gameId.
+  const tx = /^transactions\/(.+)$/.exec(joined);
+  if (tx !== null) return TX_HASH.test(tx[1]);
   const player = /^players\/(.+)$/.exec(joined);
   return player !== null && ADDRESS.test(player[1]);
+}
+
+/**
+ * The paths the proxy forwards a POST to.
+ *
+ * `transactions` hands the service a hash the wallet just sent, so it can
+ * report back what the transaction did. `games/metadata` names a game: it is
+ * authorised by the player's signature rather than a session, and the service
+ * confirms the signer really started that game before showing anything.
+ *
+ * Nothing else is writable through this proxy. The game's real writes are
+ * transactions from the player's own wallet, which never pass through here,
+ * and the admin surface is not ours to expose.
+ */
+const WRITES = new Set(["transactions", "games/metadata"]);
+
+export function isProxiedVaultWrite(joined: string): boolean {
+  return WRITES.has(joined);
 }

@@ -1,5 +1,3 @@
-import type { Game } from "@/lib/analytics/events";
-
 // The casino's game catalogue: which games exist, where they live, and how
 // their tile is laid out. This is static product structure, not game data.
 // Everything that changes (jackpots, who is playing, queue depth) comes from
@@ -33,6 +31,10 @@ export interface CasinoGame {
   // Cover artwork (remote URL) and its accent as an rgb triplet ("52 211 153"),
   // composed into tint gradients at varying alphas by the tile.
   image?: string;
+  // Wide backdrop for the featured banner, distinct from the card cover (the
+  // comp gives Last Man a golden hero here, not its hourglass tile). Falls back
+  // to `image` when unset.
+  featuredImage?: string;
   tintRgb?: string;
   // Keeps branded artwork vivid even when the game is still coming soon.
   preserveImageColor?: boolean;
@@ -45,65 +47,23 @@ export interface CasinoGame {
 }
 
 export const CASINO_GAMES: CasinoGame[] = [
-  // The order the team set on 2026-09-11: Last Man, Chess, ArkBall, Checkers.
-  // Last Man takes the hero slot, four of the six columns.
+  // The order the team set on 2026-09-28 was Last Man, Arkjet, Pilot Chicken,
+  // Spin Da Bottle, Chess, ArkBall, Checkers, with Last Man in the hero slot
+  // taking four of the six columns. Checkers is hidden on production; see below.
   {
     id: "last-standing",
     name: "The Last Man",
     category: "New",
     size: "hero",
     glyph: "⌛",
-    image:
-      "https://images.unsplash.com/photo-1518281420975-50db6e5d0a97?w=900&q=80&auto=format&fit=crop",
+    image: "/casino/arkade/last-standing.png",
+    featuredImage: "/casino/arkade/featured-bg.png",
     tintRgb: "251 191 36",
     href: "/casino/last-standing",
     note: "Outlast everyone, winner takes the pot",
     comingSoon: false,
   },
-  // Beside Last Man in the first row: "tall" is the two-column slot that
-  // pairs with the hero.
-  {
-    id: "chess",
-    name: "Chess",
-    category: "Skill",
-    size: "tall",
-    glyph: "♞",
-    image:
-      "https://images.unsplash.com/photo-1529699211952-734e80c4d42b?w=1600&q=80&auto=format&fit=crop",
-    tintRgb: "52 211 153",
-    isNew: true,
-    href: "/casino/chess",
-    note: "Staked head-to-head, invite or quick match",
-    comingSoon: false,
-  },
-  {
-    id: "arkball",
-    name: "ArkBall",
-    category: "Draws",
-    size: "tall",
-    glyph: "●",
-    image: "/casino/arkball/hero.png",
-    tintRgb: "225 29 53",
-    isNew: true,
-    href: "/casino/arkball",
-    note: "Pick 5 white balls and 1 ArkBall",
-    comingSoon: false,
-  },
-  {
-    id: "checkers",
-    name: "Checkers",
-    category: "Skill",
-    size: "tall",
-    glyph: "⛃",
-    image: "https://upload.wikimedia.org/wikipedia/commons/3/30/International_draughts.jpg",
-    tintRgb: "148 163 184",
-    href: "/casino/checkers",
-    isNew: true,
-    note: "Fast staked matches",
-    comingSoon: false,
-  },
-  // Arkjet and Pilot Chicken, back on staging on 2026-09-11 after the 2.0
-  // port dropped them; they follow Checkers. Their artwork is branded, so
+  // Arkjet and Pilot Chicken follow the hero. Their artwork is branded, so
   // the tile keeps its colour.
   {
     id: "arkjet",
@@ -131,6 +91,65 @@ export const CASINO_GAMES: CasinoGame[] = [
     note: "Cross each lane and cash out before the crash",
     comingSoon: false,
   },
+  {
+    id: "spin-da-bottle",
+    name: "Spin Da Bottle",
+    category: "New",
+    size: "tall",
+    glyph: "\u2195",
+    image: "/casino/arkade/spindabottle.png",
+    preserveImageColor: true,
+    isNew: true,
+    href: "/casino/spin-da-bottle",
+    note: "Pick up or down and spin the bottle",
+    comingSoon: false,
+  },
+  // "tall" is the two-column slot, so the first row is the hero plus one.
+  {
+    id: "chess",
+    name: "Chess",
+    category: "Skill",
+    size: "tall",
+    glyph: "♞",
+    image: "/casino/arkade/chess.png",
+    tintRgb: "52 211 153",
+    isNew: true,
+    href: "/casino/chess",
+    note: "Staked head-to-head, invite or quick match",
+    comingSoon: false,
+  },
+  {
+    id: "arkball",
+    name: "ArkBall",
+    category: "Draws",
+    size: "tall",
+    glyph: "●",
+    image: "/casino/arkade/arkball.png",
+    tintRgb: "225 29 53",
+    isNew: true,
+    href: "/casino/arkball",
+    note: "Pick 5 white balls and 1 ArkBall",
+    comingSoon: false,
+  },
+  // Checkers is HIDDEN on production (2026-09-27), by the team's call: it is
+  // not ready to be offered. Nothing is deleted. Restoring it is uncommenting
+  // this entry, the discovery card in features/discovery/components/
+  // arkade-cards.tsx, the live marquee arm in lib/dashboard-feed.ts, and the
+  // route redirects under app/(session)/casino/checkers.
+  //
+  // {
+  //   id: "checkers",
+  //   name: "Checkers",
+  //   category: "Skill",
+  //   size: "tall",
+  //   glyph: "⛃",
+  //   image: "https://upload.wikimedia.org/wikipedia/commons/3/30/International_draughts.jpg",
+  //   tintRgb: "148 163 184",
+  //   href: "/casino/checkers",
+  //   isNew: true,
+  //   note: "Fast staked matches",
+  //   comingSoon: false,
+  // },
   {
     id: "ayo",
     name: "Ayo",
@@ -188,17 +207,3 @@ export function filterGames(
     return inCategory && (!q || nameOf(g).toLowerCase().includes(q));
   });
 }
-
-// The three games the catalogue names to the analytics layer. Anything else has
-// no agreed id, so opening it reports nothing rather than inventing one.
-//
-// This lives here, beside the ids it maps, because three call sites need it:
-// the phone tiles, the desktop hub's tiles, and the casino route, which fires
-// the event itself now that ArkadeDesktop is presentational. It was duplicated
-// in two of those before, and the desktop copy silently stopped firing when the
-// hub it lived in was replaced.
-export const TRACKED_GAMES: Record<string, Game | undefined> = {
-  chess: "chess",
-  checkers: "checkers",
-  "last-standing": "last_man",
-};

@@ -1,10 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Buffer } from "node:buffer";
-import { getRequestUser, verifyRequest } from "@/lib/server/auth";
+import {
+  accessTokenFromCookie,
+  getRequestIdentity,
+  getRequestUser,
+  verifyRequest,
+} from "@/lib/server/auth";
 import {
   chessDisplayNameOfUser,
   chessReadNeedsSession,
-  walletOfUser,
+  chessReadOpenToVisitors,
   withChessCountry,
   withChessReadIdentity,
   withChessIdentity,
@@ -12,12 +17,8 @@ import {
 import { detectRequestCountry } from "@/lib/server/ipinfo";
 import { lotterySchemaFor } from "@/lib/api/schemas/lottery";
 import { checkUpstream } from "@/lib/server/validate-upstream";
-import { wsapiService } from "@/lib/wsapi-base";
-import {
-  fetchUpstreamRead,
-  fetchUpstreamWrite,
-  upstreamCandidates,
-} from "@/lib/server/upstream-failover";
+import { chessUpstreamCandidates } from "@/lib/server/chess-upstream";
+import { fetchUpstreamRead, fetchUpstreamWrite } from "@/lib/server/upstream-failover";
 
 // Server-side proxy for the chess service on the platform gateway. Same
 // arrangement as the other service proxies in this app: routing through our
@@ -28,18 +29,11 @@ import {
 // spectator-visible, except per-caller reads such as cashier balance and the
 // caller's own bets. Writes act on a game or a cashier balance, so they need a
 // verified session and the wallet that session owns.
-// Each configured override can contain a comma-separated priority list. The
-// legacy public env remains in the pool so existing deployments keep working.
-const LOCAL_DEV_CHESS_API = "http://127.0.0.1:8082";
-const UPSTREAMS = upstreamCandidates(
-  process.env.CHESS_API_URL,
-  process.env.NODE_ENV === "development" ? LOCAL_DEV_CHESS_API : undefined,
-  process.env.NEXT_PUBLIC_CHESS_API_URL,
-  wsapiService("chess")
-);
+const UPSTREAMS = chessUpstreamCandidates();
 const NO_STORE = "no-store, max-age=0, must-revalidate";
-const COUNTRY_WRITE = /^(?:matches|matches\/[^/]+\/join|arenas\/[^/]+\/join)$/u;
-const PLAYER_PROFILE_WRITE = /^(?:matches|matches\/[^/]+\/join|computer\/matches)$/u;
+const COUNTRY_WRITE = /^(?:matches|matches\/[^/]+\/join|arenas\/[^/]+\/join|play\/computer)$/u;
+const PLAYER_PROFILE_WRITE = /^(?:matches|matches\/[^/]+\/join|computer\/matches|play\/computer)$/u;
+const SERVER_RENDERED_PAGE = /^(?:play|challenge|competition)(?:\/|$)/u;
 
 // Just long enough to collapse the concurrent polls of two players watching the
 // same board, and short enough that neither sees a stale position. The match
@@ -51,7 +45,18 @@ const cache = new Map<
   { expires: number; body: string; status: number; contentType: string }
 >();
 
+function forwardedLocation(joined: string, location: string): string {
+  if (!location.startsWith("/") || location.startsWith("//")) return location;
+  // Server-rendered forms submit inside the chess iframe. Keep redirects in
+  // that document so its load bridge can promote one canonical parent route;
+  // redirecting directly to /casino/chess here would mount Next inside Next.
+  return SERVER_RENDERED_PAGE.test(joined) ? `/api/chess${location}` : location;
+}
+
 function cacheTtlMs(joined: string): number {
+  // Server-rendered lobby and challenge pages contain viewer-specific state.
+  if (SERVER_RENDERED_PAGE.test(joined)) return 0;
+  if (/^challenges(?:\/|$)/u.test(joined)) return 0;
   // The exact match snapshot carries lifecycle transitions. It is the repair
   // path when a creator misses the opponent-joined socket frame, so even a tiny
   // cache can replay `waiting` after the game is active. Move history and PGN
@@ -111,7 +116,7 @@ function noWallet() {
 
 function forwardAuthHeaders(req: NextRequest, headers: Record<string, string>): void {
   const authorization = req.headers.get("authorization");
-  const accessToken = req.cookies.get("privy-token")?.value;
+  const accessToken = accessTokenFromCookie((name) => req.cookies.get(name)?.value);
   const identityToken =
     req.headers.get("privy-id-token") ?? req.cookies.get("privy-id-token")?.value;
 
@@ -128,13 +133,19 @@ async function forward(
   wallet?: string,
   searchParams?: URLSearchParams,
   countryCode?: string | null,
-  displayName?: string | null
+  displayName?: string | null,
+  requestContentType?: string | null
 ) {
   const search = searchParams ? searchParams.toString() : req.nextUrl.searchParams.toString();
   const query = search ? `?${search}` : "";
   const cacheKey = `${joined}${query}`;
-  const headers: Record<string, string> = { accept: "application/json" };
-  if (method !== "GET") headers["content-type"] = "application/json";
+  const headers: Record<string, string> = {
+    accept: req.headers.get("accept") ?? "application/json",
+  };
+  if (method !== "GET") {
+    headers["content-type"] = requestContentType ?? "application/json";
+  }
+  if (SERVER_RENDERED_PAGE.test(joined)) headers["x-forwarded-prefix"] = "/api/chess";
   if (wallet) {
     headers["x-wallet-address"] = wallet;
     forwardAuthHeaders(req, headers);
@@ -151,6 +162,7 @@ async function forward(
       headers,
       body,
       cache: "no-store",
+      redirect: SERVER_RENDERED_PAGE.test(joined) ? "manual" : "follow",
     };
     const res =
       method === "GET"
@@ -196,9 +208,17 @@ async function forward(
         contentType,
       });
     }
+    const responseHeaders: Record<string, string> = {
+      "content-type": contentType,
+      "cache-control": NO_STORE,
+    };
+    const location = res.headers.get("location");
+    if (location) {
+      responseHeaders.location = forwardedLocation(joined, location);
+    }
     return new NextResponse(text, {
       status: res.status,
-      headers: { "content-type": contentType, "cache-control": NO_STORE },
+      headers: responseHeaders,
     });
   } catch (error) {
     console.error("Chess proxy failed:", joined, error);
@@ -214,12 +234,23 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
   if (UPSTREAMS.length === 0) return notConfigured();
   const joined = path.join("/");
   const ttl = cacheTtlMs(joined);
-  const needsSession = chessReadNeedsSession(joined, req.nextUrl.searchParams);
-  const claims = needsSession ? await verifyRequest(req) : null;
-  if (needsSession && !claims) return unauthorized();
-  const user = needsSession ? await getRequestUser(req, claims) : null;
-  const wallet = needsSession ? walletOfUser(user) : null;
-  if (needsSession && !user) return walletUnavailable();
+  const wantsSession = chessReadNeedsSession(joined, req.nextUrl.searchParams);
+  const claims = wantsSession ? await verifyRequest(req) : null;
+  if (wantsSession && !claims && !chessReadOpenToVisitors(joined)) return unauthorized();
+  const needsSession = wantsSession && claims !== null;
+  const user =
+    needsSession && claims?.provider === "privy" ? await getRequestUser(req, claims) : null;
+  // Provider-agnostic wallet: Decane resolves through its address endpoint,
+  // Privy through the user object. The old Privy-only path returned null for a
+  // Decane session and failed the wallet check against the caller's own wallet.
+  const wallet = needsSession
+    ? ((await getRequestIdentity(req, claims))?.evmAddress ?? null)
+    : null;
+  const displayName = needsSession ? chessDisplayNameOfUser(user) : null;
+  // Only a Privy session has a user object to miss: for Decane, `user` is
+  // null by design and supplies nothing but the display name. Requiring it
+  // here 401'd every migrated player after their token had verified.
+  if (needsSession && claims?.provider === "privy" && !user) return walletUnavailable();
   if (needsSession && !wallet) return noWallet();
   const forwardedSearch = wallet
     ? withChessReadIdentity(joined, req.nextUrl.searchParams, wallet)
@@ -237,7 +268,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
     }
   }
 
-  return forward(req, joined, "GET", undefined, wallet ?? undefined, forwardedSearch);
+  return forward(
+    req,
+    joined,
+    "GET",
+    undefined,
+    wallet ?? undefined,
+    forwardedSearch,
+    undefined,
+    displayName
+  );
 }
 
 async function authedWrite(
@@ -251,14 +291,19 @@ async function authedWrite(
   const claims = await verifyRequest(req);
   if (!claims) return unauthorized();
 
-  const user = await getRequestUser(req, claims);
-  if (!user) return walletUnavailable();
-  const wallet = walletOfUser(user);
+  const user = claims?.provider === "privy" ? await getRequestUser(req, claims) : null;
+  // Only a Privy session has a user object to miss: for Decane, `user` is
+  // null by design and supplies nothing but the display name. Requiring it
+  // here 401'd every migrated player after their token had verified.
+  if (claims?.provider === "privy" && !user) return walletUnavailable();
+  const wallet = (await getRequestIdentity(req, claims))?.evmAddress ?? null;
   if (!wallet) return noWallet();
 
   const raw = await req.text();
   const joined = path.join("/");
-  const identified = withChessIdentity(joined, raw, wallet);
+  const requestContentType = req.headers.get("content-type");
+  const isForm = requestContentType?.startsWith("application/x-www-form-urlencoded") ?? false;
+  const identified = isForm ? raw : withChessIdentity(joined, raw, wallet);
   const country = COUNTRY_WRITE.test(joined) ? await detectRequestCountry(req.headers) : null;
   const displayName = PLAYER_PROFILE_WRITE.test(joined) ? chessDisplayNameOfUser(user) : null;
   return forward(
@@ -269,7 +314,8 @@ async function authedWrite(
     wallet,
     undefined,
     country,
-    displayName
+    displayName,
+    requestContentType
   );
 }
 

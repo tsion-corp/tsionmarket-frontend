@@ -1,29 +1,51 @@
 import { describe, expect, it } from "vitest";
+import type { ArkjetFundingConfig } from "./api/arkjet";
 import {
-  fixedNgnPerUsdc,
-  ngnToDepositUsdc,
   normalizeArkjetAmount,
-  usdcUnitsToNgn,
+  validateArkjetFundingConfig,
   withdrawalUsdcEstimate,
 } from "./arkjet-funding";
 
-describe("Arkjet funding math", () => {
-  it("converts NGN deposits to exact micro-USDC without under-crediting", () => {
-    expect(ngnToDepositUsdc("10", 2, 6, "160000")).toBe("0.00625");
-    expect(ngnToDepositUsdc("10.01", 2, 6, "160000")).toBe("0.006257");
-  });
+const fundingConfig: ArkjetFundingConfig = {
+  custodyScope: "spin",
+  chainId: 8453,
+  tokenSymbol: "USDC",
+  tokenAddress: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  tokenDecimals: 6,
+  depositAddress: "0x1111111111111111111111111111111111111111",
+  requiredConfirmations: 1,
+  currency: "USDC",
+  currencyDecimalPlaces: 6,
+  ledgerMinorPerUsdc: "1000000",
+  withdrawalFeeBps: 0,
+  withdrawalsEnabled: true,
+  simulatedWithdrawals: false,
+};
 
-  it("estimates withdrawals after the same integer fee and floor rules as the service", () => {
-    expect(withdrawalUsdcEstimate("1000", 2, 6, "160000", 100)).toEqual({
-      feeNgn: "10",
-      receiveUsdc: "0.61875",
+describe("Arkjet funding math", () => {
+  it("estimates native USDC withdrawals after integer fee rounding", () => {
+    expect(withdrawalUsdcEstimate("1", 6, 100)).toEqual({
+      feeUsdc: "0.01",
+      receiveUsdc: "0.99",
     });
   });
 
-  it("normalizes plain positive NGN input and displays the configured rate", () => {
-    expect(normalizeArkjetAmount("0010.00", 2)).toBe("10");
-    expect(normalizeArkjetAmount("0", 2)).toBeNull();
-    expect(fixedNgnPerUsdc("160000", 2)).toBe("1600");
-    expect(usdcUnitsToNgn(6250n, 6, 2, "160000")).toBe("10");
+  it("normalizes positive USDC input to six decimal places", () => {
+    expect(normalizeArkjetAmount("000.100000", 6)).toBe("0.1");
+    expect(normalizeArkjetAmount("0.000001", 6)).toBe("0.000001");
+    expect(normalizeArkjetAmount("0", 6)).toBeNull();
+  });
+
+  it("rejects excess precision instead of silently changing the transfer amount", () => {
+    expect(normalizeArkjetAmount("0.1000001", 6)).toBeNull();
+    expect(normalizeArkjetAmount("1e6", 6)).toBeNull();
+    expect(normalizeArkjetAmount("-1", 6)).toBeNull();
+  });
+
+  it("rejects a wallet configuration from another custody scope", () => {
+    expect(validateArkjetFundingConfig(fundingConfig, "spin")).toBe(fundingConfig);
+    expect(() => validateArkjetFundingConfig(fundingConfig, "shared")).toThrow(
+      "Expected shared custody configuration."
+    );
   });
 });

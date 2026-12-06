@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback } from "react";
-import { useSignTransaction } from "@privy-io/react-auth/solana";
-import type { ConnectedStandardSolanaWallet } from "@privy-io/react-auth/solana";
+import { useWalletSigner } from "@/hooks/use-wallet-signer";
+import { ensureUnlocked } from "@/lib/decane";
+import type { WalletSigner } from "@/lib/signer/types";
 import {
   prepareSponsoredSolanaTransaction,
   sponsorAndSubmitSolanaTransaction,
@@ -12,7 +13,6 @@ export interface SponsoredSolanaSendInput {
   // The transaction to send, base64 or wire bytes, built with any fee payer:
   // prepare reseats the sponsor before the user signs.
   transaction: string | Uint8Array;
-  wallet: ConnectedStandardSolanaWallet;
   prefundRent?: boolean;
 }
 
@@ -21,13 +21,15 @@ export interface SponsoredSolanaSendInput {
 // signs the prepared transaction with the embedded wallet, and the sponsor
 // adds its signature and submits. Resolves to the on-chain signature; callers
 // confirm it with confirmSolanaSignature as before.
-export function useSponsoredSolanaSend() {
-  const { signTransaction } = useSignTransaction();
+export function useSponsoredSolanaSend(options?: { wallet?: WalletSigner }) {
+  const active = useWalletSigner();
+  const wallet = options?.wallet ?? active;
 
   return useCallback(
-    async ({ transaction, wallet, prefundRent }: SponsoredSolanaSendInput): Promise<string> => {
+    async ({ transaction, prefundRent }: SponsoredSolanaSendInput): Promise<string> => {
       const prepared = await prepareSponsoredSolanaTransaction(transaction, { prefundRent });
-      const { signedTransaction } = await signTransaction({ transaction: prepared, wallet });
+      await ensureUnlocked(wallet);
+      const signedTransaction = await wallet.signSolanaTransaction(prepared);
       // Prepare already put the sponsor in both the fee-payer and any token
       // account rent-payer seats. Asking submit to prefund again transfers a
       // duplicate rent reserve into the user's wallet.
@@ -37,6 +39,6 @@ export function useSponsoredSolanaSend() {
       }
       return result.submittedSignature;
     },
-    [signTransaction]
+    [wallet]
   );
 }

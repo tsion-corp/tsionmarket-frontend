@@ -17,6 +17,15 @@ const portfolioState = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 
+const session = vi.hoisted(() => ({ signedIn: true, asked: [] as string[] }));
+vi.mock("@/hooks/use-signed-in", () => ({ useSignedIn: () => (session.signedIn ? "yes" : "no") }));
+vi.mock("@/hooks/use-require-session", () => ({
+  useRequireSession: () => (action: string) => {
+    if (session.signedIn) return true;
+    session.asked.push(action);
+    return false;
+  },
+}));
 vi.mock("@/hooks/use-portfolio", () => ({
   usePortfolio: () => portfolioState,
 }));
@@ -304,13 +313,13 @@ describe("SpotTicket", () => {
     expect(buyState.submit).toHaveBeenCalled();
   });
 
-  it("folds the chart away until it is asked for", () => {
+  it("opens on the chart, and folds it away when asked", () => {
     renderTicket();
     const disclosure = screen.getByRole("button", { name: new RegExp(en.spot.viewChart) });
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
 
     fireEvent.click(disclosure);
-    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
   });
 
   it("shows what is held in this market, from base units", () => {

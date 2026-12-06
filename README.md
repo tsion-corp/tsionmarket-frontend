@@ -24,13 +24,6 @@ pnpm dev                  # http://localhost:3000
 `.env` is never committed. Ask a maintainer for values, or pull them from
 Vercel, where deployed secrets live.
 
-For local gateway/Decane testing, add `WSAPI_BASE_URL` and
-`NEXT_PUBLIC_WSAPI_BASE_URL` to `.env.local` and point both at the local gateway
-origin. If they are unset, the frontend intentionally falls back to
-`https://api.tsionark.com`, which is why local requests can appear to reach
-production. This setting controls gateway routing; this branch still uses
-Privy for browser authentication.
-
 ## Scripts
 
 | Command             | What it does                        |

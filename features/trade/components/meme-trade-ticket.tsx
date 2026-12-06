@@ -4,15 +4,18 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { AssetIcon } from "@/components/ui/asset-icon";
 import { groupBaseUnits, parseBaseUnits } from "@/features/trade/components/meme-base-units";
-import { MemeCoin } from "@/features/trade/components/meme-bits";
+import { MemeCoin, MemeRiskSummary, QuoteExpiredNote } from "@/features/trade/components/meme-bits";
 import type { MemeTradeInput, TradePhase } from "@/features/trade/hooks/use-meme-trade";
 import { displaySymbol } from "@/lib/buy";
 import { friendlyError } from "@/lib/errors";
 import { isValidTradeAmount, type MemeToken, type SwapPreview } from "@/lib/meme/api";
 import { SOLANA_CHAIN_ID } from "@/lib/meme/chain";
+import { platformFeeText } from "@/lib/meme/format";
 import { estimateReceive, type BuyFunding } from "@/lib/meme/funding";
 import { exceedsHeld, maxSellAmount } from "@/lib/meme/sell-amount";
 import { belowMinimumBuy, minimumBuyUsd } from "@/lib/trade/minimums";
+import { useRequireSession } from "@/hooks/use-require-session";
+import { useSignedIn } from "@/hooks/use-signed-in";
 
 // USDC is the quote currency on both chains, so a buy is entered in USD at six
 // decimals whatever the coin's own precision.
@@ -34,12 +37,20 @@ export interface TradeTicketProps {
   /** The wallet's holding of the coin, in exact base units. */
   heldRaw: string;
   heldDecimals: number;
+  /** The live quote, or null: useMemePreview already blanks a lapsed one. */
   preview: SwapPreview | null;
   previewLoading: boolean;
   previewError: unknown;
+  /** The quote lapsed at its expiresAt; the ticket says so and offers a fresh one. */
+  quoteExpired?: boolean;
+  onRefreshQuote?: () => void;
   onSubmit: (input: MemeTradeInput) => Promise<void>;
   phase: TradePhase;
-  error: string | null;
+  // The trade hook's failure as thrown; the ticket chooses the copy.
+  error: unknown;
+  // Opens the deposit flow. A buy the balance cannot cover grows a Top Up
+  // button beside a disabled Buy; omit it and the button never appears.
+  onAddFunds?: () => void;
 }
 
 // The quantity card, the quote breakdown and the action, for whichever side is
@@ -61,11 +72,17 @@ export function TradeTicket({
   preview,
   previewLoading,
   previewError,
+  quoteExpired = false,
+  onRefreshQuote,
   onSubmit,
   phase,
   error,
+  onAddFunds,
 }: TradeTicketProps) {
+  const signedOut = useSignedIn() === "no";
+  const requireSession = useRequireSession();
   const t = useTranslations("meme");
+  const tErr = useTranslations("tradeErrors");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
 
@@ -91,6 +108,11 @@ export function TradeTicket({
   const busy = submitting || phaseBusy;
   const blocked = !sideEnabled || overBalance || belowMin || fundingBlocked;
   const disabled = busy || blocked || !amountValid;
+
+  // The one block a deposit clears: on the buy leg, the balance falls short or
+  // a Solana buy can't move enough USDC across. Only then, and only when the
+  // desk handed us a deposit route, does the Top Up button stand beside Buy.
+  const showTopUp = buying && (overBalance || fundingBlocked) && onAddFunds != null;
 
   // A Solana buy that still needs its USDC moved cannot be quoted: the trade
   // service prices it against the Solana wallet, which does not hold the money
@@ -158,6 +180,7 @@ export function TradeTicket({
   }
 
   async function submit() {
+    if (!requireSession(buying ? "buy" : "sell")) return;
     if (disabled) return;
     setSubmitError(null);
     setSubmitting(true);
@@ -275,32 +298,60 @@ export function TradeTicket({
             {preview ? `${(preview.slippageBps / 100).toFixed(2)}%` : "—"}
           </span>
         </div>
+        {/* The fee the preview returned, never a rate the client assumes. */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-grey-400">{t("platformFee")}</span>
+          <span className="tnum text-white">
+            {preview
+              ? platformFeeText(preview.platformFeeAmountFormatted)
+              : previewLoading
+                ? "…"
+                : "—"}
+          </span>
+        </div>
       </div>
+
+      {quoteExpired ? <QuoteExpiredNote onRetry={onRefreshQuote} /> : null}
+      <MemeRiskSummary token={token} />
 
       {buying && funding.needsFunding && !fundingBlocked ? (
         <p className="text-[11.5px] font-normal text-white/45">{t("estimateNote")}</p>
       ) : null}
       {quoteFailed ? (
         <p className="text-down text-[12.5px] font-normal">
-          {friendlyError(previewError, t("previewFailed"))}
+          {friendlyError(previewError, t("previewFailed"), tErr)}
         </p>
       ) : null}
       {shownError ? (
         <p role="alert" className="text-down text-[12.5px] font-normal">
-          {friendlyError(shownError, t("orderFailed"))}
+          {friendlyError(shownError, t("orderFailed"), tErr)}
         </p>
       ) : null}
 
-      <button
-        type="button"
-        onClick={() => void submit()}
-        disabled={disabled}
-        className={`${buying ? "bg-buy" : "bg-sell"} h-12 w-full rounded-3xl font-[family-name:var(--font-sportsbook)] text-base font-semibold text-white ${
-          disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
-        }`}
-      >
-        {ctaLabel}
-      </button>
+      {/* A buy the balance can't cover grows a Top Up button beside a disabled
+          Buy, so the way forward lands where the dead button was rather than
+          only in the "Not enough" line above. */}
+      <div className={`flex gap-3 ${showTopUp ? "" : "flex-col"}`}>
+        <button
+          type="button"
+          onClick={() => void submit()}
+          disabled={!signedOut && disabled}
+          className={`${buying ? "bg-buy" : "bg-sell"} h-12 rounded-3xl font-[family-name:var(--font-sportsbook)] text-base font-semibold text-white ${
+            showTopUp ? "flex-1" : "w-full"
+          } ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+        >
+          {ctaLabel}
+        </button>
+        {showTopUp ? (
+          <button
+            type="button"
+            onClick={onAddFunds}
+            className="h-12 flex-1 rounded-3xl border border-white/15 bg-white/5 font-[family-name:var(--font-sportsbook)] text-base font-semibold text-white transition-colors hover:bg-white/10"
+          >
+            {t("topUp")}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

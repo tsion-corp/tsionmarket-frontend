@@ -1,5 +1,6 @@
 .page {
   min-height: 100vh;
+  min-height: 100dvh;
   background: #0d0e10;
   color: #f4f4f5;
   font-family: var(--font-body), sans-serif;
@@ -20,8 +21,13 @@
 .brandWrap,
 .topActions {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 10px;
+}
+
+.topActions {
+  flex: 0 1 auto;
 }
 
 .backButton,
@@ -47,13 +53,48 @@
   display: grid;
   height: 34px;
   width: 34px;
+  flex: 0 0 34px;
   place-items: center;
   border-radius: 11px;
-  background: linear-gradient(145deg, #f51f32, #8d0713);
-  box-shadow: 0 0 18px rgb(232 24 39 / 24%);
-  font-family: var(--font-display), sans-serif;
-  font-size: 17px;
-  font-weight: 900;
+  border: 1px solid rgb(255 255 255 / 9%);
+  background:
+    radial-gradient(circle at 28% 22%, rgb(255 255 255 / 20%), transparent 28%),
+    linear-gradient(145deg, #fb2c42, #a40918 72%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 16%),
+    0 0 18px rgb(232 24 39 / 24%);
+}
+
+.brandLogo {
+  width: 27px;
+  height: 27px;
+  overflow: visible;
+  color: #fff;
+  filter: drop-shadow(0 2px 3px rgb(72 0 8 / 45%));
+}
+
+.brandJet,
+.brandSpark {
+  fill: currentColor;
+}
+
+.brandOrbit {
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  opacity: 0.68;
+}
+
+.menuBrandMark {
+  height: 28px;
+  width: 28px;
+  flex-basis: 28px;
+  border-radius: 9px;
+}
+
+.menuBrandMark .brandLogo {
+  height: 22px;
+  width: 22px;
 }
 
 .brandName {
@@ -63,6 +104,34 @@
   font-style: italic;
   font-weight: 900;
   letter-spacing: -0.8px;
+}
+
+.howToPlayTag {
+  height: 28px;
+  margin-left: 4px;
+  border: 1px solid #34353a;
+  border-radius: 999px;
+  background: #191a1c;
+  padding: 0 10px;
+  color: #a7a8ad;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: 140ms ease;
+}
+
+.howToPlayTag:hover {
+  border-color: #ef263b;
+  color: #fff;
+}
+
+.howToPlayTag:focus-visible {
+  outline: 2px solid #ef263b;
+  outline-offset: 2px;
+}
+
+.campaignSlot {
+  margin-right: 2px;
 }
 
 .balance {
@@ -75,6 +144,7 @@
 .balanceButton {
   display: flex;
   min-width: 116px;
+  max-width: min(190px, 42vw);
   flex-direction: column;
   align-items: flex-end;
   border: 1px solid transparent;
@@ -90,35 +160,20 @@
 }
 
 .balanceButton small {
+  max-width: 100%;
+  overflow: hidden;
   margin-top: 1px;
   color: #6f7178;
   font-size: 9px;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.cashierOverlay {
-  position: fixed;
-  z-index: 110;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgb(0 0 0 / 76%);
-  padding: 18px;
-  backdrop-filter: blur(8px);
+.cashierShell {
+  background: radial-gradient(circle at 50% -20%, rgb(255 255 255 / 7%), transparent 42%), #151619;
 }
 
-.cashierDialog {
-  width: min(440px, 100%);
-  max-height: min(760px, calc(100vh - 36px));
-  overflow-y: auto;
-  border: 1px solid #33343a;
-  border-radius: 22px;
-  background: radial-gradient(circle at 85% 0%, rgb(239 31 49 / 14%), transparent 34%), #17181a;
-  box-shadow: 0 28px 90px rgb(0 0 0 / 72%);
-  padding: 20px;
-}
-
-.cashierHeader,
 .cashierAmountLabel,
 .cashierInputRow {
   display: flex;
@@ -126,48 +181,56 @@
   justify-content: space-between;
 }
 
-.cashierHeader h2 {
-  margin: 3px 0 0;
-  font-family: var(--font-display), sans-serif;
-  font-size: 24px;
-  letter-spacing: -0.6px;
+.cashierHeader {
+  padding-right: 42px;
 }
 
-.cashierEyebrow {
-  color: #ef3242;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 1.3px;
+.cashierHeader h2 {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  font-size: 22px;
+  letter-spacing: -0.45px;
+}
+
+.cashierHeader p {
+  max-width: 34ch;
+  margin: 5px 0 0;
+  color: rgb(255 255 255 / 52%);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .cashierBalances {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 18px;
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 3%);
 }
 
 .cashierBalances > div {
   min-width: 0;
-  border: 1px solid #292a2f;
-  border-radius: 14px;
-  background: #111214;
-  padding: 13px;
+  padding: 12px 13px;
 }
 
-.cashierBalances span,
-.cashierBalances small {
+.cashierBalances > div + div {
+  border-left: 1px solid rgb(255 255 255 / 9%);
+}
+
+.cashierBalances span {
   display: block;
-  color: #73757c;
-  font-size: 9px;
+  color: rgb(255 255 255 / 48%);
+  font-size: 10px;
 }
 
 .cashierBalances strong {
   display: block;
   overflow: hidden;
-  margin: 5px 0 3px;
-  color: #f1f1f2;
-  font-size: 15px;
+  margin-top: 5px;
+  color: #fff;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -177,9 +240,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
-  margin: 10px 1px 0;
-  color: #777981;
-  font-size: 9px;
+  margin: 9px 2px 0;
+  color: rgb(255 255 255 / 46%);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -188,42 +251,52 @@
   grid-template-columns: repeat(2, 1fr);
   gap: 3px;
   margin-top: 18px;
-  border-radius: 13px;
-  background: #0f1012;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 5%);
   padding: 3px;
 }
 
 .cashierTabs button {
-  border-radius: 10px;
-  padding: 10px;
-  color: #777980;
-  font-size: 11px;
+  border-radius: 9px;
+  padding: 9px;
+  color: rgb(255 255 255 / 50%);
+  font-size: 12px;
   font-weight: 700;
+  transition: 140ms ease;
 }
 
 .cashierTabs .cashierTabActive {
-  background: #2c2d32;
-  color: #f5f5f6;
-  box-shadow: inset 0 0 0 1px #3a3b41;
+  background: rgb(255 255 255 / 11%);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%);
 }
 
 .cashierAmount {
-  margin-top: 9px;
-  border: 1px solid #2b2c31;
+  margin-top: 10px;
+  border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 16px;
-  background: #101113;
-  padding: 14px;
+  background: rgb(0 0 0 / 24%);
+  padding: 15px;
 }
 
 .cashierAmountLabel {
-  color: #777980;
-  font-size: 10px;
+  gap: 16px;
+  color: rgb(255 255 255 / 52%);
+  font-size: 11px;
 }
 
 .cashierAmountLabel button {
-  color: #ef3b4b;
-  font-size: 10px;
-  font-weight: 800;
+  overflow: hidden;
+  color: rgb(255 255 255 / 58%);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+.cashierAmountLabel button:hover {
+  color: #fff;
 }
 
 .cashierInputRow {
@@ -236,27 +309,55 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: #f5f5f6;
+  color: #fff;
   font-family: var(--font-display), sans-serif;
-  font-size: 31px;
+  font-size: 28px;
   font-variant-numeric: tabular-nums;
   font-weight: 800;
 }
 
 .cashierInputRow input::placeholder {
-  color: #3f4045;
+  color: rgb(255 255 255 / 24%);
 }
 
 .cashierInputRow > span {
-  color: #8a8c93;
-  font-size: 11px;
+  color: rgb(255 255 255 / 56%);
+  font-size: 12px;
   font-weight: 800;
 }
 
 .cashierConversion {
-  margin-top: 4px;
-  color: #6f7178;
-  font-size: 10px;
+  margin-top: 5px;
+  color: rgb(255 255 255 / 40%);
+  font-size: 11px;
+}
+
+.cashierPresets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cashierPresets button {
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 4%);
+  padding: 8px;
+  color: rgb(255 255 255 / 72%);
+  font-size: 12px;
+  font-weight: 650;
+  transition: 140ms ease;
+}
+
+.cashierPresets button:hover {
+  background: rgb(255 255 255 / 8%);
+  color: #fff;
+}
+
+.cashierPresets button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
 }
 
 .cashierError,
@@ -287,22 +388,127 @@
   color: #8a8c93;
 }
 
+.cashierUnavailable button {
+  margin-left: 8px;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: #f06b76;
+  font: inherit;
+  font-weight: 800;
+}
+
 .cashierSubmit {
   width: 100%;
   margin-top: 16px;
-  border-radius: 13px;
-  background: linear-gradient(180deg, #f12b3c, #be1221);
-  box-shadow: 0 10px 28px rgb(214 18 34 / 24%);
+  border-radius: 14px;
+  background: #fff;
   padding: 13px;
-  color: white;
-  font-size: 12px;
-  font-weight: 850;
+  color: #16171a;
+  font-size: 14px;
+  font-weight: 750;
+  transition: opacity 140ms ease;
 }
 
 .cashierSubmit:disabled {
   cursor: not-allowed;
   opacity: 0.35;
   box-shadow: none;
+}
+
+.cashierExternalFunding {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.cashierExternalFunding > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #66686f;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.cashierExternalFunding > span::before,
+.cashierExternalFunding > span::after {
+  height: 1px;
+  flex: 1;
+  background: #2b2c31;
+  content: "";
+}
+
+.cashierExternalFunding > button {
+  width: 100%;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 13px;
+  background: rgb(255 255 255 / 5%);
+  padding: 12px;
+  color: rgb(255 255 255 / 82%);
+  font-size: 13px;
+  font-weight: 650;
+  transition: 140ms ease;
+}
+
+.cashierExternalFunding > button:hover {
+  border-color: rgb(255 255 255 / 18%);
+  background: rgb(255 255 255 / 9%);
+  color: #fff;
+}
+
+.cashierRecovery {
+  margin-top: 12px;
+  border: 1px solid #292a2f;
+  border-radius: 12px;
+  background: #111214;
+  padding: 10px 12px;
+  color: #8a8c93;
+  font-size: 10px;
+}
+
+.cashierRecovery summary {
+  cursor: pointer;
+  color: #b9bbc1;
+  font-weight: 750;
+}
+
+.cashierRecovery p {
+  margin: 8px 0;
+  line-height: 1.45;
+}
+
+.cashierRecoveryRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+}
+
+.cashierRecoveryRow input {
+  min-width: 0;
+  border: 1px solid #303138;
+  border-radius: 9px;
+  outline: 0;
+  background: #0c0d0f;
+  padding: 9px 10px;
+  color: #e8e8ea;
+  font-family: monospace;
+  font-size: 10px;
+}
+
+.cashierRecoveryRow button {
+  border-radius: 9px;
+  background: #303138;
+  padding: 9px 11px;
+  color: #f1f1f2;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.cashierRecoveryRow button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
 }
 
 .cashierFootnote {
@@ -316,13 +522,13 @@
 .layout {
   display: grid;
   min-height: calc(100vh - 52px);
-  grid-template-columns: 292px minmax(480px, 1fr) 306px;
+  grid-template-columns: 330px minmax(480px, 1fr) 306px;
   gap: 7px;
   padding: 7px;
 }
 
 .layoutChatClosed {
-  grid-template-columns: 292px minmax(480px, 1fr);
+  grid-template-columns: 330px minmax(480px, 1fr);
 }
 
 .panel {
@@ -340,73 +546,145 @@
   flex-direction: column;
 }
 
+.leftRail {
+  min-width: 316px;
+  border: 0;
+  border-radius: 20px;
+  background: #1b1c1d;
+  padding: 8px 8px 0;
+}
+
 .tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
-  margin: 10px;
-  border-radius: 24px;
-  background: #121315;
-  padding: 3px;
+  display: flex;
+  width: 100%;
+  max-width: 400px;
+  height: 32px;
+  flex: 0 0 32px;
+  margin: 0 auto;
+  border: 4px solid #141516;
+  border-radius: 64px;
+  background: #141516;
 }
 
 .tab {
-  height: 30px;
-  border-radius: 18px;
-  color: #8a8b91;
-  font-size: 11px;
-  transition: 140ms ease;
+  width: 100%;
+  height: 100%;
+  flex-grow: 1;
+  border: 0;
+  border-radius: 32px;
+  background: none;
+  padding: 0;
+  color: #a3a3a3;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: -0.18px;
+  text-align: center;
+  transition:
+    background-color 250ms ease-in,
+    color 250ms ease-in;
+}
+
+.tab:not(.tabActive):hover {
+  color: #d0021b;
 }
 
 .tabActive {
-  background: #37383d;
-  color: #e8e8ea;
+  cursor: default;
+  background: #2c2d30;
+  color: #ebebeb;
 }
 
 .railSummary {
-  margin: 0 10px 8px;
-  border-radius: 13px;
-  background: #121315;
-  padding: 10px;
+  display: flex;
+  width: 100%;
+  min-width: 300px;
+  height: 68px;
+  flex: 0 0 68px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 4px 0;
+  border-radius: 14px;
+  background: #141516;
+  padding: 8px;
 }
 
 .summaryTop {
   display: flex;
+  width: 100%;
+  height: 20px;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 4px;
 }
 
 .avatarStack {
+  position: relative;
   display: flex;
+  align-items: center;
 }
 
 .avatar {
   display: grid;
   height: 24px;
   width: 24px;
+  flex: 0 0 24px;
   place-items: center;
-  margin-right: -6px;
-  border: 2px solid #121315;
+  border: 1px solid #28a90a;
   border-radius: 50%;
-  background: linear-gradient(145deg, #34363d, #1d1e23);
-  color: #b5b6bc;
+  background: #2d2f35;
+  color: #d2d2d5;
   font-size: 8px;
-  font-weight: 800;
+  font-weight: 900;
+  object-fit: cover;
+}
+
+.avatar:not(:first-child) {
+  margin-left: -8px;
 }
 
 .summaryValue {
-  color: #d9d9dc;
-  font-size: 18px;
-  font-weight: 800;
+  color: #ccc;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 
 .summaryMeta {
   display: flex;
+  width: 100%;
+  height: 16px;
+  align-items: center;
   justify-content: space-between;
-  margin-top: 6px;
-  color: #696a70;
-  font-size: 10px;
+  margin-bottom: 4px;
+  color: #7b7b7b;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.summaryMeta strong {
+  color: #ccc;
+  font-weight: 500;
+  font-feature-settings: "lnum", "tnum";
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.activityProgress {
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 32px;
+  background: rgb(43 43 43 / 50%);
+  padding: 2px;
+}
+
+.activityProgress span {
+  display: block;
+  height: 100%;
+  border-radius: 32px;
+  background: #427f00;
+  transition: width 300ms ease;
 }
 
 .railColumns,
@@ -417,17 +695,22 @@
 }
 
 .railColumns {
-  padding: 7px 13px;
-  color: #686970;
-  font-size: 8px;
-  text-transform: uppercase;
+  min-height: 24px;
+  justify-content: center;
+  margin-bottom: 4px;
+  padding: 4px;
+  color: #7b7b7b;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: -0.15px;
 }
 
 .railRows {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
-  padding: 0 7px;
+  border-radius: 16px;
+  padding: 0;
 }
 
 .railRow {
@@ -441,8 +724,102 @@
   font-variant-numeric: tabular-nums;
 }
 
+.activityColumns,
+.activityRow {
+  grid-template-columns: minmax(92px, 1.15fr) minmax(64px, 0.9fr) 60px minmax(74px, 1fr);
+}
+
+.activityColumns span:not(:first-child),
+.activityStake,
+.activityMultiplier,
+.activityWin {
+  text-align: right;
+}
+
+.activityStake,
+.activityMultiplier,
+.activityWin {
+  overflow: hidden;
+  margin-left: 4px;
+  padding: 0 4px;
+  color: #bbbfc5;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activityStake {
+  display: flex;
+  min-width: 72px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.activityMultiplier,
+.activityWin {
+  color: #bbbfc5;
+}
+
+.activityMultiplier {
+  overflow: visible;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: clip;
+}
+
+.activityRow {
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  margin-top: 4px;
+  margin-bottom: 0;
+  border-radius: 32px;
+  background: #101112;
+  padding: 4px;
+  color: #bbbfc5;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.activityRow .roundIdentity {
+  min-width: 92px;
+  gap: 0;
+}
+
+.activityRow .roundDot {
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  border: 1px solid #28a90a;
+  object-fit: cover;
+}
+
+.activityRow .roundLabel {
+  width: 100%;
+  padding: 0 4px;
+  letter-spacing: -0.18px;
+  text-align: left;
+}
+
+.railEmpty {
+  display: grid;
+  min-height: 110px;
+  place-items: center;
+  padding: 18px;
+  color: #686970;
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: center;
+}
+
 .railRowWon {
-  background: #1c3613;
+  background: linear-gradient(0deg, rgb(66 127 0 / 30%) 0%, rgb(66 127 0 / 30%) 100%), #101112;
+}
+
+.railRowWon .activityMultiplier,
+.railRowWon .activityWin {
+  color: #bbbfc5;
 }
 
 .roundIdentity {
@@ -493,10 +870,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-top: 1px solid #25262a;
-  padding: 10px 12px;
-  color: #76777d;
-  font-size: 9px;
+  width: 100%;
+  padding: 10px 4px;
+  color: #525252;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 12px;
 }
 
 .fairBadge {
@@ -528,7 +907,13 @@
   min-width: 0;
   flex: 1;
   gap: 13px;
-  overflow: hidden;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.multiplierList::-webkit-scrollbar {
+  display: none;
 }
 
 .historyMultiplier {
@@ -1530,7 +1915,7 @@
 
 @media (max-width: 1279px) {
   .layout {
-    grid-template-columns: 270px minmax(480px, 1fr);
+    grid-template-columns: 310px minmax(480px, 1fr);
   }
 
   .activityRail {
@@ -1547,14 +1932,22 @@
   }
 
   .layoutChatClosed {
-    grid-template-columns: 270px minmax(480px, 1fr);
+    grid-template-columns: 310px minmax(480px, 1fr);
   }
 }
 
 @media (max-width: 880px) {
+  .topbar {
+    position: sticky;
+    top: 0;
+    min-height: 52px;
+  }
+
   .layout {
     display: flex;
     flex-direction: column;
+    gap: 6px;
+    min-height: calc(100dvh - 52px);
     padding: 5px;
   }
 
@@ -1564,31 +1957,145 @@
 
   .leftRail {
     order: 2;
-    min-height: 420px;
+    height: 80dvh;
+    min-height: 480px;
+  }
+
+  .activityRail {
+    position: relative;
+    inset: auto;
+    order: 3;
+    width: 100%;
+    height: min(430px, 64dvh);
+    min-height: 340px;
+    box-shadow: none;
+  }
+
+  .railColumns {
+    display: none;
+  }
+
+  .railRows {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 5px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0 8px 9px;
+    scroll-padding-inline: 8px;
+    scroll-snap-type: x proximity;
+    scrollbar-color: #34363b transparent;
+    scrollbar-width: thin;
+  }
+
+  .railRow {
+    width: min(260px, 78vw);
+    flex: 0 0 min(260px, 78vw);
+    margin-bottom: 0;
+    scroll-snap-align: start;
+  }
+
+  .activityColumns {
+    display: grid;
+  }
+
+  .activityRailRows {
+    display: block;
+    flex: 1 1 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 0 7px 9px;
+    scroll-snap-type: none;
+  }
+
+  .activityRailRows .activityRow {
+    width: auto;
+    flex: none;
+    margin-bottom: 4px;
+    scroll-snap-align: none;
   }
 
   .board {
-    height: 52vw;
+    height: clamp(330px, 58vw, 470px);
     min-height: 330px;
   }
 
   .controlsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .betBody {
     grid-template-columns: 1fr;
+  }
+
+  .betTabs {
+    width: 100%;
+  }
+}
+
+@media (max-width: 700px) {
+  .controlsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .betBody {
+    grid-template-columns: minmax(128px, 0.85fr) minmax(148px, 1.15fr);
+  }
+
+  .betTabs {
+    width: min(260px, 74%);
   }
 }
 
 @media (max-width: 520px) {
   .topbar {
-    padding: 0 8px;
+    gap: 6px;
+    padding: 0 7px;
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .campaignSlot {
+    margin-right: 0;
   }
 
   .brandName {
     display: none;
   }
 
+  .howToPlayTag {
+    margin-left: 0;
+    padding-inline: 8px;
+    font-size: 9px;
+  }
+
   .balanceButton {
-    min-width: 90px;
+    min-width: 0;
+    max-width: 112px;
     padding-inline: 3px;
+  }
+
+  .brandWrap,
+  .topActions {
+    gap: 6px;
+  }
+
+  .backButton,
+  .iconButton {
+    height: 32px;
+    width: 32px;
+    flex: 0 0 32px;
+  }
+
+  .brandMark {
+    height: 32px;
+    width: 32px;
+    flex-basis: 32px;
+    border-radius: 10px;
+  }
+
+  .brandLogo {
+    height: 25px;
+    width: 25px;
   }
 
   .balance {
@@ -1599,28 +2106,75 @@
     font-size: 8px;
   }
 
-  .cashierOverlay {
-    align-items: end;
-    padding: 0;
-  }
-
-  .cashierDialog {
-    width: 100%;
-    max-height: 88vh;
-    border-right: 0;
-    border-bottom: 0;
-    border-left: 0;
-    border-radius: 22px 22px 0 0;
-    padding: 17px;
-  }
-
   .board {
-    height: 390px;
+    height: clamp(300px, 92vw, 390px);
+    min-height: 300px;
+    border-radius: 16px;
   }
 
   .multiplierDisplay {
-    font-size: 68px;
+    font-size: clamp(54px, 18vw, 68px);
     letter-spacing: -3px;
+  }
+
+  .betBody {
+    grid-template-columns: minmax(120px, 0.85fr) minmax(140px, 1.15fr);
+  }
+
+  .betTabs {
+    width: min(240px, 76%);
+  }
+
+  .betCard {
+    padding: 8px 9px 10px;
+  }
+
+  .betAction {
+    min-height: 76px;
+    font-size: 17px;
+  }
+
+  .multiplierBar {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+
+  .railSummary {
+    margin-bottom: 7px;
+  }
+
+  .activityRail {
+    height: min(390px, 62dvh);
+    min-height: 320px;
+  }
+
+  .waitingText,
+  .cancelledState,
+  .flewAway {
+    font-size: clamp(18px, 6vw, 25px);
+  }
+
+  .waitingProp {
+    height: 68px;
+    width: 68px;
+  }
+
+  .fairDialog {
+    max-height: 88dvh;
+  }
+
+  .fairStats {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 360px) {
+  .balanceButton small {
+    display: none;
+  }
+
+  .balanceButton {
+    max-width: 82px;
   }
 
   .betBody {
@@ -1629,10 +2183,6 @@
 
   .betTabs {
     width: 100%;
-  }
-
-  .fairStats {
-    grid-template-columns: 1fr;
   }
 }
 

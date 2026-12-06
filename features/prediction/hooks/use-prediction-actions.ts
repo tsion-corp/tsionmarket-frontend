@@ -3,13 +3,11 @@
 import { useCallback, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
-import { usePrivy } from "@privy-io/react-auth";
 import { encodeFunctionData } from "viem";
+import { useAuthSession } from "@/hooks/use-auth-session";
 import { useEvmSend, useEvmSendBatch, type EvmBatchCall } from "@/hooks/use-evm-send";
 import { awaitReceipt, publicClientForChain } from "@/lib/trade/receipt";
-import { track } from "@/lib/analytics/mixpanel";
 import { encodeApprove } from "@/lib/trade/erc20";
-import { getWalletAddress } from "@/lib/user";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { PREDICTION_ABI } from "@/features/prediction/lib/abi";
@@ -31,6 +29,7 @@ import {
   sideToUint,
 } from "@/features/prediction/lib/logic";
 import { USDC_DECIMALS, type Outcome, type Side } from "@/features/prediction/lib/types";
+import { useAddFundsAction } from "@/hooks/use-funds-modal";
 
 // Thrown when a spend would exceed the wallet's on-chain USDC balance. Carries
 // the human-readable required/available amounts for a specific error message.
@@ -103,13 +102,12 @@ export interface CreateMarketInput {
 
 export function usePredictionActions() {
   const t = useTranslations("prediction");
-  const { user } = usePrivy();
+  const fundsAction = useAddFundsAction();
+  const { evmAddress: wallet } = useAuthSession();
   const sendBatch = useEvmSendBatch();
   const send = useEvmSend();
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<PredictionPhase>("idle");
-
-  const wallet = getWalletAddress(user, "ethereum");
 
   // Refetch everything the action could have changed. Broad by design: a trade
   // moves reserves, positions, trades, and the chart at once.
@@ -202,6 +200,7 @@ export function usePredictionActions() {
           toast.error(t("insufficientUsdc", { required: error.required, balance: error.balance }), {
             id: toastId,
             sensitive: true,
+            action: fundsAction,
           });
           return false;
         }
@@ -214,7 +213,7 @@ export function usePredictionActions() {
         setPhase("idle");
       }
     },
-    [wallet, ensureUsdcBalance, approveIfNeeded, runBatch, t]
+    [wallet, ensureUsdcBalance, approveIfNeeded, runBatch, t, fundsAction]
   );
 
   const sellShares = useCallback(
@@ -282,10 +281,6 @@ export function usePredictionActions() {
         });
         toast.loading(t("confirmingOnChain"), { id: toastId });
         await runBatch(calls);
-        track("prediction_liquidity_provided", {
-          market_id: marketId.toString(),
-          amount_usd: Number(usdcIn) / 1e6,
-        });
         toast.success(t("liquidityAdded"), { id: toastId });
         return true;
       } catch (error) {
@@ -293,6 +288,7 @@ export function usePredictionActions() {
           toast.error(t("insufficientUsdc", { required: error.required, balance: error.balance }), {
             id: toastId,
             sensitive: true,
+            action: fundsAction,
           });
           return false;
         }
@@ -302,7 +298,7 @@ export function usePredictionActions() {
         setPhase("idle");
       }
     },
-    [wallet, ensureUsdcBalance, approveIfNeeded, runBatch, t]
+    [wallet, ensureUsdcBalance, approveIfNeeded, runBatch, t, fundsAction]
   );
 
   const removeLiquidity = useCallback(
@@ -368,6 +364,7 @@ export function usePredictionActions() {
           toast.error(t("insufficientUsdc", { required: error.required, balance: error.balance }), {
             id: toastId,
             sensitive: true,
+            action: fundsAction,
           });
           return false;
         }
@@ -380,7 +377,7 @@ export function usePredictionActions() {
         setPhase("idle");
       }
     },
-    [wallet, ensureUsdcBalance, approveIfNeeded, runBatch, t]
+    [wallet, ensureUsdcBalance, approveIfNeeded, runBatch, t, fundsAction]
   );
 
   // One-call actions that spend nothing: run through the single send path.
@@ -420,7 +417,7 @@ export function usePredictionActions() {
 
   const resolveMarket = useCallback(
     async (marketId: bigint, outcome: Exclude<Outcome, "Unresolved">) => {
-      const ok = await runSingle(
+      return runSingle(
         encodeFunctionData({
           abi: PREDICTION_ABI,
           functionName: "resolve",
@@ -430,16 +427,6 @@ export function usePredictionActions() {
         "marketResolved",
         "resolveFailed"
       );
-      if (ok) {
-        // Creator-resolved markets are the local ones; this is the record of
-        // who called which outcome.
-        track("prediction_market_resolved", {
-          market_id: marketId.toString(),
-          outcome: outcome === "Yes" ? "yes" : "no",
-          num_outcomes: 2,
-        });
-      }
-      return ok;
     },
     [runSingle]
   );
@@ -561,16 +548,12 @@ export function usePredictionActions() {
   );
 
   const claim = useCallback(async () => {
-    const ok = await runSingle(
+    return runSingle(
       encodeFunctionData({ abi: PREDICTION_ABI, functionName: "claim", args: [] }),
       "toastClaiming",
       "toastClaimSuccess",
       "toastClaimFailed"
     );
-    // The contract pays every settled position at once, so there is no single
-    // market or amount to attribute this to.
-    if (ok) track("prediction_payout_claimed", { scope: "local" });
-    return ok;
   }, [runSingle]);
 
   // Reads the wallet's share balance for a side, so a "sell all" can pass the
