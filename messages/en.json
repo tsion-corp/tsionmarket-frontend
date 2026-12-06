@@ -1,5 +1,6 @@
 {
   "sections": {
+    "overview": "Overview",
     "portfolio": "Portfolio",
     "spot": "Spot",
     "perps": "Perpetuals",
@@ -10,6 +11,19 @@
     "casino": "Arkade",
     "activity": "Arkivity",
     "tokenMoves": "Stay Ahead of Token Moves"
+  },
+  "mobileNav": {
+    "overview": "Overview",
+    "portfolio": "Portfolio",
+    "trade": "Trade",
+    "arkade": "Arkade",
+    "menu": "Menu",
+    "tradeTitle": "Choose a market",
+    "tradeBody": "Select where you want to trade.",
+    "spot": "Spot",
+    "leverage": "Leverage trading",
+    "realAssets": "Real assets",
+    "memecoins": "Memecoins"
   },
   "explore": {
     "predictionTitle": "Prediction markets",
@@ -181,6 +195,8 @@
     "noMarkets": "No markets available",
     "noMatch": "No markets match.",
     "noSelection": "No market selected.",
+    "orderBook": "Order book",
+    "orderBookUnavailable": "Order-book depth is not available for Spot yet.",
     "noSellBalance": "You don't own any {symbol} to sell yet.",
     "notBuyableNote": "{symbol} isn't available to buy yet. You can still chart it, and sell it if you hold any.",
     "orderComplete": "Order complete",
@@ -244,7 +260,9 @@
     "sections": "Sections",
     "addFunds": "Add funds",
     "search": "Search",
-    "closeSearch": "Close search"
+    "closeSearch": "Close search",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar"
   },
   "language": {
     "label": "Language"
@@ -325,6 +343,33 @@
     "enterMin": "Enter at least {amount}",
     "rateLockIn": "Rate locked for {time}",
     "rateLockEnded": "Rate lock ended. Transfers now convert at the live rate."
+  },
+  "bankDepositKyc": {
+    "back": "Back",
+    "title": "A few details before you add money",
+    "subtitle": "This one-time check keeps your bank transfer safe.",
+    "progressLabel": "Verification progress",
+    "step": "{current} of 4",
+    "amountTitle": "How much do you want to add?",
+    "amountBody": "Choose the amount you want to send from your bank account.",
+    "amountLabel": "Amount",
+    "minimum": "Minimum {amount}",
+    "continue": "Continue",
+    "bankTitle": "Your bank account",
+    "bankBody": "Use an account that belongs to you so your payment can be matched safely.",
+    "bankCardTitle": "Use your own account",
+    "bankAccountNote": "Pay from this account. It must be in your own name, and refunds come back here.",
+    "dobTitle": "Your date of birth",
+    "dobBody": "Enter your date of birth exactly as it appears on your official records.",
+    "identityTitle": "Your BVN or NIN",
+    "identityBody": "Choose one and enter the number linked to your identity.",
+    "emailLabel": "Email",
+    "otpHint": "Enter the six-digit code we sent to your email.",
+    "identityError": "Enter a valid 11-digit number.",
+    "submit": "Finish verification",
+    "submitting": "Verifying…",
+    "checking": "Your details are being checked…",
+    "submitFailed": "We couldn't complete verification. Please try again."
   },
   "bankWithdraw": {
     "title": "Withdraw to bank",
@@ -462,7 +507,10 @@
     "emailLabel": "Email Address",
     "createAccountTitle": "Create your account",
     "orContinueWith": "or continue with",
-    "checkEmailTitle": "Check your email"
+    "checkEmailTitle": "Check your email",
+    "portfolioSignInTitle": "Sign in to view your portfolio",
+    "portfolioSignInBody": "Your balance, holdings and transactions are available after you sign in.",
+    "portfolioSignInCta": "Sign in"
   },
   "landingNav": {
     "markets": "Markets",
@@ -698,6 +746,8 @@
     "noSearchMatches": "No holdings match your search.",
     "noZeroHiddenAssets": "No assets with a balance yet. Turn off “Hide zero value” to see every supported asset.",
     "noHoldingsYet": "No holdings yet.",
+    "recentTransactions": "Recent transactions",
+    "viewAllTransactions": "View all",
     "pageOfPages": "Page {page} of {pages}",
     "prev": "Prev",
     "next": "Next",
@@ -1253,6 +1303,8 @@
     "skew": "Skew",
     "spread": "Spread",
     "depth": "Depth ±1%",
+    "orderBook": "Order book",
+    "orderBookUnavailable": "Order-book depth is not available for this market yet.",
     "marketClosedHint": "Market likely closed · orders wait for reopen",
     "yourPositions": "Your positions",
     "openCount": "{n} open",

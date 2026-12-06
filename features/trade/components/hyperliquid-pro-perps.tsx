@@ -11,6 +11,7 @@ import { HyperliquidFundModal } from "@/features/trade/components/hyperliquid-fu
 import { HyperliquidWithdrawModal } from "@/features/trade/components/hyperliquid-withdraw-modal";
 import { HyperliquidPositionsList } from "@/features/trade/components/hyperliquid-positions-list";
 import { HyperliquidOrdersList } from "@/features/trade/components/hyperliquid-orders-list";
+import { OrderBook } from "@/features/trade/components/order-book";
 import {
   PerpOrderTicket,
   type PerpOrderSide,
@@ -19,6 +20,7 @@ import {
 import type { SpotOrderMode } from "@/features/trade/components/spot-order-mode-toggle";
 import { useHyperliquidTrading } from "@/features/trade/hooks/use-hyperliquid-trading";
 import { useHyperliquidMarketContexts } from "@/features/trade/hooks/use-hyperliquid-market-contexts";
+import { useHyperliquidOrderBook } from "@/features/trade/hooks/use-hyperliquid-order-book";
 import {
   estimateLiquidationPrice,
   tierZeroMaintenanceMarginRate,
@@ -215,6 +217,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
     trading.assets[0] ??
     null;
   const markPrice = asset ? Number(trading.prices[asset.symbol] ?? 0) : 0;
+  const orderBook = useHyperliquidOrderBook(asset?.symbol ?? null, trading.authenticated);
   const currentPosition = asset
     ? (trading.positions.find((p) => p.assetId === asset.id && p.status === "open") ?? null)
     : null;
@@ -696,6 +699,30 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
               />
             ) : null}
           </ChartPanelShell>
+        }
+        orderBook={
+          <OrderBook
+            book={orderBook.book}
+            state={
+              orderBook.loading
+                ? "loading"
+                : orderBook.error
+                  ? "error"
+                  : orderBook.book
+                    ? "ready"
+                    : "unavailable"
+            }
+            labels={{
+              title: t("orderBook"),
+              price: t("price"),
+              size: t("quantity"),
+              depth: t("depth"),
+              spread: t("spread"),
+              unavailable: t("orderBookUnavailable"),
+              loading: t("chartLoading"),
+              error: t("chartError"),
+            }}
+          />
         }
         // The 2.0 desktop ticket, in place of HyperliquidOrderForm. It covers
         // the orderSummary and directionActions slots itself, which is why both

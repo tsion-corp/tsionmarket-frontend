@@ -317,7 +317,7 @@ export function PortfolioView({
   // "Your Holdings" is hidden at request. The list/table, its error and empty
   // states, and all the machinery feeding them stay in place behind this flag,
   // so flipping it to false brings the section straight back.
-  const HOLDINGS_HIDDEN = true;
+  const HOLDINGS_HIDDEN = false;
 
   return (
     <div className="mx-auto w-full max-w-[1520px] p-4 sm:p-6 lg:p-8">
@@ -408,6 +408,14 @@ export function PortfolioView({
           {squareBanner ?? stakeBanner}
         </PromoRail>
       </div>
+
+      <Link
+        href="/activity"
+        className="mt-4 flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/70 transition-colors hover:bg-white/[0.06] hover:text-white sm:px-5"
+      >
+        <span>{t("recentTransactions")}</span>
+        <span className="text-xs text-white/45">{t("viewAllTransactions")}</span>
+      </Link>
 
       {/* Commented out for now, at explicit request — cross-border is still
           just a "coming soon" announcement banner, not a live flow. */}

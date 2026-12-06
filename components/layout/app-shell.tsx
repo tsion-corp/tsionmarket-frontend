@@ -27,10 +27,10 @@ function Shell({ children }: { children: React.ReactNode }) {
  * mounted per page it could not. Under a layout it survives navigation, and
  * only the route's own content changes.
  *
- * `session` is what the layout verified from the cookie on the server. With
- * it the guard lets the page show before Privy's browser SDK is ready, and
- * hooks that need a wallet address have one to build their query keys from
- * in the meantime. Without it the guard waits for Privy as it always did.
+ * `session` is what the layout verified from the cookie on the server. It is
+ * still provided to the data layer for server hydration, but the guard waits
+ * for Privy's browser SDK before painting protected UI. That prevents an
+ * expired or signed-out browser from seeing a product route during startup.
  */
 export function AppShell({
   session,
@@ -41,7 +41,7 @@ export function AppShell({
 }) {
   return (
     <ServerSessionProvider session={session}>
-      <AuthGuard serverVerified={session !== null}>
+      <AuthGuard>
         <AppChromeProvider>
           <Shell>{children}</Shell>
         </AppChromeProvider>

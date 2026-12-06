@@ -13,6 +13,7 @@ import type {
   HlL1Action,
   HlMarketContext,
   HlOrderRow,
+  HlOrderBook,
   HlPositionView,
   HlSendAssetAction,
   HlSetAbstractionAction,
@@ -54,6 +55,10 @@ export async function getPrices(): Promise<HlAllMids> {
 
 export async function getMarketContexts(): Promise<HlMarketContext[]> {
   return perp.get<HlMarketContext[]>("/ark/market-contexts");
+}
+
+export async function getOrderBook(symbol: string): Promise<HlOrderBook> {
+  return perp.get<HlOrderBook>(`/ark/order-book/${symbol}`);
 }
 
 export async function getFundingHistory(

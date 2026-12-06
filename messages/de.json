@@ -1,5 +1,6 @@
 {
   "sections": {
+    "overview": "Übersicht",
     "portfolio": "Portfolio",
     "spot": "Spot",
     "perps": "Perpetuals",
@@ -10,6 +11,19 @@
     "casino": "Arkade",
     "activity": "Arkivity",
     "tokenMoves": "Stay Ahead of Token Moves"
+  },
+  "mobileNav": {
+    "overview": "Übersicht",
+    "portfolio": "Portfolio",
+    "trade": "Handeln",
+    "arkade": "Arkade",
+    "menu": "Menü",
+    "tradeTitle": "Markt auswählen",
+    "tradeBody": "Wähle, wo du handeln möchtest.",
+    "spot": "Spot",
+    "leverage": "Hebelhandel",
+    "realAssets": "Sachwerte",
+    "memecoins": "Memecoins"
   },
   "explore": {
     "predictionTitle": "Prognosemärkte",
@@ -181,6 +195,8 @@
     "noMarkets": "Keine Märkte verfügbar",
     "noMatch": "Keine passenden Märkte.",
     "noSelection": "Kein Markt ausgewählt.",
+    "orderBook": "Orderbuch",
+    "orderBookUnavailable": "Die Orderbuch-Tiefe ist für Spot noch nicht verfügbar.",
     "noSellBalance": "Sie besitzen noch kein {symbol} zum Verkaufen.",
     "notBuyableNote": "{symbol} ist noch nicht zum Kauf verfügbar. Sie können den Chart verfolgen und verkaufen, falls Sie welche halten.",
     "orderComplete": "Order ausgeführt",
@@ -244,7 +260,9 @@
     "sections": "Bereiche",
     "addFunds": "Geld hinzufügen",
     "search": "Suchen",
-    "closeSearch": "Suche schließen"
+    "closeSearch": "Suche schließen",
+    "collapseSidebar": "Seitenleiste einklappen",
+    "expandSidebar": "Seitenleiste ausklappen"
   },
   "language": {
     "label": "Sprache"
@@ -325,6 +343,33 @@
     "enterMin": "Mindestens {amount} eingeben",
     "rateLockIn": "Kurs gesichert für {time}",
     "rateLockEnded": "Kursbindung abgelaufen. Überweisungen werden jetzt zum aktuellen Kurs umgerechnet."
+  },
+  "bankDepositKyc": {
+    "back": "Zurück",
+    "title": "Noch ein paar Angaben",
+    "subtitle": "Diese einmalige Prüfung schützt deine Banküberweisung.",
+    "progressLabel": "Prüfungsfortschritt",
+    "step": "{current} von 4",
+    "amountTitle": "Wie viel möchtest du hinzufügen?",
+    "amountBody": "Wähle den Betrag, den du von deinem Bankkonto senden möchtest.",
+    "amountLabel": "Betrag",
+    "minimum": "Mindestens {amount}",
+    "continue": "Weiter",
+    "bankTitle": "Dein Bankkonto",
+    "bankBody": "Nutze ein Konto, das dir gehört, damit die Zahlung sicher zugeordnet werden kann.",
+    "bankCardTitle": "Dein eigenes Konto verwenden",
+    "bankAccountNote": "Zahle von diesem Konto. Es muss auf deinen Namen laufen, und Rückerstattungen gehen dorthin zurück.",
+    "dobTitle": "Dein Geburtsdatum",
+    "dobBody": "Gib dein Geburtsdatum genau wie in deinen offiziellen Unterlagen ein.",
+    "identityTitle": "Deine BVN oder NIN",
+    "identityBody": "Wähle eine Nummer und gib sie ein.",
+    "emailLabel": "E-Mail",
+    "otpHint": "Gib den sechsstelligen Code ein, den wir dir per E-Mail gesendet haben.",
+    "identityError": "Gib eine gültige 11-stellige Nummer ein.",
+    "submit": "Prüfung abschließen",
+    "submitting": "Wird geprüft…",
+    "checking": "Deine Angaben werden geprüft…",
+    "submitFailed": "Die Prüfung konnte nicht abgeschlossen werden. Bitte versuche es erneut."
   },
   "bankWithdraw": {
     "title": "Auf Bankkonto auszahlen",
@@ -462,7 +507,10 @@
     "emailLabel": "E-Mail-Adresse",
     "createAccountTitle": "Konto erstellen",
     "orContinueWith": "oder weiter mit",
-    "checkEmailTitle": "Prüfen Sie Ihre E-Mail"
+    "checkEmailTitle": "Prüfen Sie Ihre E-Mail",
+    "portfolioSignInTitle": "Melden Sie sich an, um Ihr Portfolio zu sehen",
+    "portfolioSignInBody": "Ihr Guthaben, Ihre Bestände und Transaktionen sind nach der Anmeldung verfügbar.",
+    "portfolioSignInCta": "Anmelden"
   },
   "landingNav": {
     "markets": "Märkte",
@@ -698,6 +746,8 @@
     "noSearchMatches": "Keine Bestände passen zu Ihrer Suche.",
     "noZeroHiddenAssets": "Noch keine Assets mit Guthaben. Deaktivieren Sie „Nullwerte ausblenden“, um alle zu sehen.",
     "noHoldingsYet": "Noch keine Bestände.",
+    "recentTransactions": "Letzte Transaktionen",
+    "viewAllTransactions": "Alle anzeigen",
     "pageOfPages": "Seite {page} von {pages}",
     "prev": "Zurück",
     "next": "Weiter",
@@ -1253,6 +1303,8 @@
     "skew": "Skew",
     "spread": "Spread",
     "depth": "Tiefe ±1 %",
+    "orderBook": "Orderbuch",
+    "orderBookUnavailable": "Die Orderbuch-Tiefe ist für diesen Markt noch nicht verfügbar.",
     "marketClosedHint": "Markt wohl geschlossen · Orders warten auf die Wiedereröffnung",
     "yourPositions": "Ihre Positionen",
     "openCount": "{n} offen",

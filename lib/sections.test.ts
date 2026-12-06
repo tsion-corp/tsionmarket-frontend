@@ -16,21 +16,21 @@ describe("sectionForPathname", () => {
 
   it("does not match a route by a shared prefix of its name", () => {
     // /spotlight is not the spot section.
-    expect(sectionForPathname("/spotlight")).toBe("portfolio");
+    expect(sectionForPathname("/spotlight")).toBe("overview");
   });
 
   it("falls back to the account home", () => {
     expect(sectionForPathname("/portfolio")).toBe("portfolio");
-    expect(sectionForPathname("/dashboard")).toBe("portfolio");
-    expect(sectionForPathname("/")).toBe("portfolio");
-    expect(sectionForPathname(null)).toBe("portfolio");
+    expect(sectionForPathname("/dashboard")).toBe("overview");
+    expect(sectionForPathname("/")).toBe("overview");
+    expect(sectionForPathname(null)).toBe("overview");
   });
 });
 
 describe("orderedSections", () => {
   it("pins portfolio first and leads with the chosen interest", () => {
     const order = orderedSections("meme");
-    expect(order[0]).toBe("portfolio");
+    expect(order[0]).toBe("overview");
     expect(order[1]).toBe("meme");
     expect(new Set(order).size).toBe(order.length);
   });

@@ -7,8 +7,9 @@ import "server-only";
 // out per address rate-limited instantly.
 //
 // Solana goes to Jupiter, which prices the xStocks and Ondo mints that generic
-// token-price APIs do not carry, and carries every stat we show. EVM prices and
-// the 24h move come from Alchemy, the same premium key the portfolio uses.
+// token-price APIs do not carry, and carries every stat we show. EVM prices
+// come from dRPC's Data API or DefiLlama (see evmPrices); the 24h move comes
+// from the same history the chart reads.
 //
 // GeckoTerminal supplies only what neither of those has — EVM pool liquidity
 // and market cap — because it is keyless and capped at 30 requests a minute
@@ -17,6 +18,8 @@ import "server-only";
 
 import { change24hFrom, fetchTokenHistory } from "@/lib/server/token-history";
 import { alchemyFetch, hasAlchemyKey } from "@/lib/server/alchemy-keys";
+import { walletPriceFeed } from "@/lib/server/drpc-data";
+import { fetchContractPrices } from "@/lib/server/llama-prices";
 
 const JUPITER_PRICE_URL = "https://lite-api.jup.ag/price/v3";
 const GECKOTERMINAL_URL = "https://api.geckoterminal.com/api/v2";
@@ -116,12 +119,39 @@ async function jupiterStats(mints: string[]): Promise<Map<string, RwaMarketStats
   return out;
 }
 
+// EVM prices for the RWA table: dRPC's Data API first (one wallet read per
+// network, when DRPC_LAMBDA_PRICE_WALLET names a treasury wallet that holds
+// them), then DefiLlama's free by-contract feed, then Alchemy's metered one.
+// A token none of them prices is simply absent from the map.
+async function evmPrices(
+  items: { network: string; address: string }[]
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const unresolved: { network: string; address: string }[] = [];
+  const byNetwork = new Map<string, string[]>();
+  for (const item of items) {
+    const list = byNetwork.get(item.network) ?? [];
+    list.push(item.address.toLowerCase());
+    byNetwork.set(item.network, list);
+  }
+  for (const [network, addresses] of byNetwork) {
+    const feed = await walletPriceFeed(network).catch(() => null);
+    const llama = await fetchContractPrices(network, addresses).catch(() => new Map());
+    for (const address of addresses) {
+      const price = feed?.get(address) ?? llama.get(address);
+      if (price === undefined) unresolved.push({ network, address });
+      else out.set(`${network}:${address}`, price);
+    }
+  }
+  if (unresolved.length === 0 || !hasAlchemyKey()) return out;
+  return alchemyPrices(unresolved);
+}
+
 async function alchemyPrices(
   items: { network: string; address: string }[]
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (!hasAlchemyKey()) return out;
-
   await Promise.all(
     chunk(items, ALCHEMY_BATCH).map(async (batch) => {
       try {
@@ -227,6 +257,7 @@ const CHAIN_TO_ALCHEMY: Record<string, string> = {
   ethereum: "eth-mainnet",
   arbitrum: "arb-mainnet",
   polygon: "polygon-mainnet",
+  bsc: "bnb-mainnet",
 };
 
 const CHAIN_TO_GECKOTERMINAL: Record<string, string> = {
@@ -234,6 +265,7 @@ const CHAIN_TO_GECKOTERMINAL: Record<string, string> = {
   ethereum: "eth",
   arbitrum: "arbitrum",
   polygon: "polygon_pos",
+  bsc: "bsc",
 };
 
 // Market stats per requested asset id. Assets nothing could be resolved for are
@@ -270,7 +302,7 @@ export async function fetchRwaMarket(
   const [jup, alchemy, evmChange, geckoByChain] = await Promise.all([
     solana.length ? jupiterStats(solana.map((i) => i.address)) : new Map<string, RwaMarketStats>(),
     evm.length
-      ? alchemyPrices(
+      ? evmPrices(
           evm.map((i) => ({ network: CHAIN_TO_ALCHEMY[i.chain], address: i.address }))
         ).catch(() => new Map<string, number>())
       : new Map<string, number>(),

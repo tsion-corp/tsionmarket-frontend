@@ -1,5 +1,6 @@
 {
   "sections": {
+    "overview": "Visão geral",
     "portfolio": "Portfólio",
     "spot": "Spot",
     "perps": "Perpétuos",
@@ -10,6 +11,19 @@
     "casino": "Arkade",
     "activity": "Arkivity",
     "tokenMoves": "Stay Ahead of Token Moves"
+  },
+  "mobileNav": {
+    "overview": "Visão geral",
+    "portfolio": "Portfólio",
+    "trade": "Negociar",
+    "arkade": "Arkade",
+    "menu": "Menu",
+    "tradeTitle": "Escolha um mercado",
+    "tradeBody": "Selecione onde deseja negociar.",
+    "spot": "Spot",
+    "leverage": "Negociação com alavancagem",
+    "realAssets": "Ativos reais",
+    "memecoins": "Memecoins"
   },
   "explore": {
     "predictionTitle": "Mercados de previsão",
@@ -181,6 +195,8 @@
     "noMarkets": "Nenhum mercado disponível",
     "noMatch": "Nenhum mercado corresponde.",
     "noSelection": "Nenhum mercado selecionado.",
+    "orderBook": "Livro de ordens",
+    "orderBookUnavailable": "A profundidade do livro de ordens ainda não está disponível para Spot.",
     "noSellBalance": "Você ainda não possui {symbol} para vender.",
     "notBuyableNote": "{symbol} ainda não está disponível para compra. Você pode acompanhar o gráfico e vender se tiver.",
     "orderComplete": "Ordem concluída",
@@ -244,7 +260,9 @@
     "sections": "Secções",
     "addFunds": "Adicionar fundos",
     "search": "Pesquisar",
-    "closeSearch": "Fechar pesquisa"
+    "closeSearch": "Fechar pesquisa",
+    "collapseSidebar": "Recolher barra lateral",
+    "expandSidebar": "Expandir barra lateral"
   },
   "language": {
     "label": "Idioma"
@@ -325,6 +343,33 @@
     "enterMin": "Insira pelo menos {amount}",
     "rateLockIn": "Taxa travada por {time}",
     "rateLockEnded": "A trava de taxa terminou. As transferências agora convertem pela taxa atual."
+  },
+  "bankDepositKyc": {
+    "back": "Voltar",
+    "title": "Mais alguns dados antes de adicionar dinheiro",
+    "subtitle": "Esta verificação única mantém a sua transferência bancária segura.",
+    "progressLabel": "Progresso da verificação",
+    "step": "{current} de 4",
+    "amountTitle": "Quanto quer adicionar?",
+    "amountBody": "Escolha o valor que quer enviar da sua conta bancária.",
+    "amountLabel": "Valor",
+    "minimum": "Mínimo {amount}",
+    "continue": "Continuar",
+    "bankTitle": "A sua conta bancária",
+    "bankBody": "Use uma conta que seja sua para que o pagamento possa ser identificado com segurança.",
+    "bankCardTitle": "Use a sua própria conta",
+    "bankAccountNote": "Pague a partir desta conta. Ela deve estar em seu nome e os reembolsos voltam para aqui.",
+    "dobTitle": "A sua data de nascimento",
+    "dobBody": "Introduza a sua data de nascimento exatamente como aparece nos seus documentos oficiais.",
+    "identityTitle": "O seu BVN ou NIN",
+    "identityBody": "Escolha um e introduza o número ligado à sua identidade.",
+    "emailLabel": "E-mail",
+    "otpHint": "Introduza o código de seis dígitos enviado para o seu e-mail.",
+    "identityError": "Introduza um número válido de 11 dígitos.",
+    "submit": "Concluir verificação",
+    "submitting": "A verificar…",
+    "checking": "Os seus dados estão a ser verificados…",
+    "submitFailed": "Não foi possível concluir a verificação. Tente novamente."
   },
   "bankWithdraw": {
     "title": "Sacar para o banco",
@@ -462,7 +507,10 @@
     "emailLabel": "Endereço de e-mail",
     "createAccountTitle": "Crie a sua conta",
     "orContinueWith": "ou continuar com",
-    "checkEmailTitle": "Verifique o seu e-mail"
+    "checkEmailTitle": "Verifique o seu e-mail",
+    "portfolioSignInTitle": "Inicie sessão para ver o seu portfólio",
+    "portfolioSignInBody": "O seu saldo, ativos e transações ficam disponíveis depois de iniciar sessão.",
+    "portfolioSignInCta": "Iniciar sessão"
   },
   "landingNav": {
     "markets": "Mercados",
@@ -698,6 +746,8 @@
     "noSearchMatches": "Nenhum ativo corresponde à sua pesquisa.",
     "noZeroHiddenAssets": "Ainda não há ativos com saldo. Desative «Ocultar valores a zero» para ver todos.",
     "noHoldingsYet": "Ainda sem ativos.",
+    "recentTransactions": "Transações recentes",
+    "viewAllTransactions": "Ver tudo",
     "pageOfPages": "Página {page} de {pages}",
     "prev": "Ant.",
     "next": "Seg.",
@@ -1253,6 +1303,8 @@
     "skew": "Skew",
     "spread": "Spread",
     "depth": "Profundidade ±1%",
+    "orderBook": "Livro de ordens",
+    "orderBookUnavailable": "A profundidade do livro de ordens ainda não está disponível para este mercado.",
     "marketClosedHint": "Mercado provavelmente fechado · as ordens aguardam a reabertura",
     "yourPositions": "As suas posições",
     "openCount": "{n} abertas",

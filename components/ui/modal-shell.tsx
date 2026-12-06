@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CloseIcon } from "@/components/ui/icons";
 import { Portal } from "@/components/ui/portal";
@@ -38,6 +39,15 @@ export function ModalShell({
 }: ModalShellProps) {
   const reduce = useReducedMotion();
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose, open]);
+
   return (
     // Portalled so a sheet is always measured against the viewport. Opened
     // from inside a transformed ancestor (the sidebar slides with translate-x)
@@ -63,6 +73,8 @@ export function ModalShell({
                   : { type: "spring", stiffness: 380, damping: 38, mass: 0.9 }
               }
               onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
               className={cn(
                 "bg-sheet ws-no-scrollbar relative max-h-[92vh] w-full overflow-y-auto rounded-t-[24px] border border-white/14 px-[26px] pt-4 pb-[26px] shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_-20px_90px_-30px_rgba(0,0,0,0.9)] md:rounded-[24px] md:pt-[26px]",
                 SIZE_WIDTH[size],

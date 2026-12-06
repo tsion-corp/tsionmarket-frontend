@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Sidebar } from "@/components/layout/sidebar";
 import { markKnownUser } from "@/lib/known-user";
 import { Topbar } from "@/components/layout/topbar";
@@ -14,6 +15,7 @@ import { FundsModal } from "@/features/funds";
 import { InviteFriendsModal, useClaimReferralFromLink } from "@/features/referrals";
 import { usePrefetchDepositCatalog } from "@/hooks/use-catalog-prefetch";
 import { useAppNavigate } from "@/hooks/use-app-navigate";
+import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import type { NavItem } from "@/components/layout/nav-items";
 import type { SectionId } from "@/lib/sections";
 
@@ -33,6 +35,7 @@ interface DashboardShellProps {
 // anchor that only exists on /dashboard, so it scrolls in-page when already
 // there and otherwise navigates to /dashboard#id first.
 export function DashboardShell({ nav, activeSection, children }: DashboardShellProps) {
+  const tMobile = useTranslations("mobileNav");
   const [accountOpen, setAccountOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // Funding from the phone tab bar's round button. The shell owns this one so
@@ -42,6 +45,7 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
   // The marquee's invite item opens the same Invite Friends modal the account
   // menu reaches; the shell owns an instance so the item works on every page.
   const [inviteOpen, setInviteOpen] = useState(false);
+  const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapsed();
 
   // Anyone rendering the shell has an account, including sessions that
   // predate the flag — so the landing page can greet them with "Log in".
@@ -69,6 +73,8 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
         onNavigate={(id) => navigate(id)}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={toggleSidebar}
       />
 
       {/* The tab bar sits at the bottom on a phone, so the last section needs
@@ -76,7 +82,9 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
           bar above the tab bar, which the root's --ws-live-bar variable
           reserves, so the live indicator compresses the page instead of
           covering the last row of it. */}
-      <main className="min-h-screen pb-[calc(92px+var(--ws-live-bar,0px))] md:ml-[248px] md:pb-[var(--ws-live-bar,0px)]">
+      <main
+        className={`min-h-screen pb-[calc(92px+var(--ws-live-bar,0px))] md:pb-[var(--ws-live-bar,0px)] ${sidebarCollapsed ? "md:ml-[76px]" : "md:ml-[248px]"}`}
+      >
         <div className="sticky top-0 z-[60]">
           <Topbar onOpenAccount={() => setAccountOpen(true)} />
         </div>
@@ -88,7 +96,25 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
           the note in the component for why it is not one per panel. */}
       <ConnectionBanner />
 
-      <CurvedTabBar items={nav} activeSection={activeSection} onNavigate={navigate} />
+      <CurvedTabBar
+        items={nav}
+        activeSection={activeSection}
+        onNavigate={navigate}
+        onOpenMenu={() => setMenuOpen(true)}
+        labels={{
+          overview: tMobile("overview"),
+          portfolio: tMobile("portfolio"),
+          trade: tMobile("trade"),
+          arkade: tMobile("arkade"),
+          menu: tMobile("menu"),
+          tradeTitle: tMobile("tradeTitle"),
+          tradeBody: tMobile("tradeBody"),
+          spot: tMobile("spot"),
+          leverage: tMobile("leverage"),
+          realAssets: tMobile("realAssets"),
+          memecoins: tMobile("memecoins"),
+        }}
+      />
 
       {/* The live indicator and the minimised self-view. Docked, never
           floating over content: the dock reserves its own height so the page

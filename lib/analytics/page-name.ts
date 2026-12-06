@@ -6,6 +6,7 @@ import type { SectionId } from "@/lib/sections";
 // reading the reports, and renaming either side to match would break one of
 // them. This is the one place the two vocabularies meet.
 const PAGE_BY_SECTION: Record<SectionId, PageName> = {
+  overview: "overview",
   portfolio: "portfolio",
   spot: "spot",
   perps: "perpetuals",
@@ -31,7 +32,7 @@ const PAGE_BY_PATH_PREFIX: [string, PageName][] = [
   ["/activity", "arktivity"],
   ["/rwa", "real_assets"],
   ["/portfolio", "portfolio"],
-  ["/dashboard", "portfolio"],
+  ["/dashboard", "overview"],
 ];
 
 /**

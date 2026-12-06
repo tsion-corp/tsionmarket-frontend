@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuthSession } from "@/hooks/use-auth-session";
+
 import { BASE_CHAIN_ID } from "@/lib/meme/chain";
 import { scopeOf } from "@/lib/portfolio/fresh-scope";
 import { networkForChainId } from "@/lib/trade-share";
@@ -13,13 +15,12 @@ import { useSell } from "@/features/trade/hooks/use-sell";
 import { savePendingRwaSettlement } from "@/lib/trade/pending-settlement";
 import { formatAmount, formatUsd, fromBaseUnits, toBaseUnits } from "@/lib/trade/math";
 import { maxSellable } from "@/lib/trade/gas-buffer";
-import { nativeSendCost } from "@/lib/trade/native-gas";
+import { canPayNativeFee, nativeSendCost } from "@/lib/trade/native-gas";
 import { SolanaBalanceChangedError } from "@/lib/trade/solana-balance";
 import { hasGasPolicyForNetwork } from "@/lib/trade/sponsored-evm";
 import { nativeSymbol, networkLabel } from "@/lib/trade/networks";
 import { toast } from "@/lib/toast";
-import { track } from "@/lib/analytics/mixpanel";
-import { friendlyError, supportDetail, isStaleBalanceRevert } from "@/lib/errors";
+import { friendlyError, isGasFeeError, supportDetail, isStaleBalanceRevert } from "@/lib/errors";
 import type { SellPayload } from "@/lib/modal-types";
 
 // 1% price tolerance, hidden from the UI.
@@ -49,6 +50,8 @@ export function SellSheet({ payload, onClose, initialAmount = "" }: SellSheetPro
   const [maxRequested, setMaxRequested] = useState(false);
   const sell = useSell();
 
+  const session = useAuthSession();
+  const feePayer = session.evmAddress ?? undefined;
   const nativeSym = nativeSymbol(payload.network);
   const chainLabel = networkLabel(payload.network);
 
@@ -59,14 +62,12 @@ export function SellSheet({ payload, onClose, initialAmount = "" }: SellSheetPro
   // A chain whose native token we cannot name is treated as having gas: we
   // cannot prove the wallet is short of a token we cannot identify, and refusing
   // the sale on that guess blocks someone who is holding plenty.
-  const hasGas = useMemo(
+  const nativeBalance = useMemo(
     () =>
-      sponsored ||
-      nativeSym === null ||
-      portfolio.tokens.some(
-        (t) => t.network === payload.network && t.symbol === nativeSym && t.balance > 0
-      ),
-    [sponsored, portfolio.tokens, payload.network, nativeSym]
+      portfolio.tokens.find(
+        (t) => t.network === payload.network && t.symbol === nativeSym && t.address === null
+      )?.balance ?? 0,
+    [portfolio.tokens, payload.network, nativeSym]
   );
 
   // Selling a chain's own gas token pays the fee out of the same balance, so the
@@ -76,13 +77,26 @@ export function SellSheet({ payload, onClose, initialAmount = "" }: SellSheetPro
   // and holding back several dollars of an eighty-dollar token. A chain with no
   // read node, or a node that will not answer, falls back to the sized reserve.
   const sellsNativeToken = payload.address === null && !sponsored;
+  // Measured wherever the sender pays, not only when selling the gas token
+  // itself: the same figure answers "what must this wallet hold to send at
+  // all", which is what the hint below is for.
   const measuredGas = useQuery({
-    queryKey: ["nativeSendCost", payload.network],
-    queryFn: () => nativeSendCost(payload.network),
-    enabled: sellsNativeToken,
-    staleTime: 30_000,
+    queryKey: ["nativeSendCost", payload.network, payload.address],
+    queryFn: () =>
+      nativeSendCost(payload.network, { tokenAddress: payload.address, from: feePayer }),
+    enabled: !sponsored && nativeSym !== null,
+    // Gas moves with traffic, so the figure is re-read while the sheet is open
+    // rather than frozen at the price when it was first opened.
+    staleTime: 15_000,
+    refetchInterval: 15_000,
     retry: 1,
   });
+
+  // A chain whose native token we cannot name is treated as having gas: we
+  // cannot prove the wallet is short of a token we cannot identify, and
+  // refusing the sale on that guess blocks someone who is holding plenty.
+  const hasGas =
+    sponsored || nativeSym === null || canPayNativeFee(nativeBalance, measuredGas.data);
 
   const maxSell =
     sellsNativeToken && measuredGas.data !== undefined
@@ -117,17 +131,7 @@ export function SellSheet({ payload, onClose, initialAmount = "" }: SellSheetPro
     []
   );
 
-  useEffect(() => {
-    track("market_viewed", { vertical: "spot", asset: payload.symbol });
-  }, [payload.symbol]);
-
   const confirm = async () => {
-    track("trade_previewed", {
-      vertical: "spot",
-      asset: payload.symbol,
-      side: "sell",
-      amount_usd: value,
-    });
     toastRef.current = toast.loading(t("sellingToast", { symbol: payload.symbol }));
     try {
       // Clamp to the exact on-chain balance so a "max" never sends more than the
@@ -246,7 +250,15 @@ export function SellSheet({ payload, onClose, initialAmount = "" }: SellSheetPro
       ) : null}
       {sell.error ? (
         <p className="text-down mt-3 text-[13px] font-normal">
-          {friendlyError(sell.error, t("saleFailedFallback"))}
+          {/* A fee failure names the coin and the chain to top up. The generic
+              message is shared by every chain and can only say "the network's
+              coin", which leaves the reader to work out which one. The sheet
+              knows, so it says it: reported from staging on 2026-09-12, where
+              a USD₮0 sale on HyperEVM, a chain with no sponsorship, failed for
+              gas. */}
+          {isGasFeeError(sell.error) && nativeSym
+            ? t("needGasFee", { symbol: nativeSym, network: chainLabel })
+            : friendlyError(sell.error, t("saleFailedFallback"))}
           {/* The raw reason as sized fine print: support can act on it, and a
               masked failure is undebuggable from a screenshot — but a Solana
               simulation dump is pages long, so it is collapsed and capped. */}

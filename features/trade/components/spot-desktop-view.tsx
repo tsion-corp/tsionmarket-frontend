@@ -30,6 +30,7 @@ import { SpotSellShortcuts } from "@/features/trade/components/spot-sell-shortcu
 import { useSpotSell } from "@/features/trade/hooks/use-spot-sell";
 import { SpotSideSwitch, type SpotSide } from "@/features/trade/components/spot-side-switch";
 import { SpotTradeActions } from "@/features/trade/components/spot-trade-actions";
+import { OrderBook } from "@/features/trade/components/order-book";
 import { useSpotBuy } from "@/features/trade/hooks/use-spot-buy";
 import { useSpotMarkets, type SpotMarket } from "@/features/trade/hooks/use-spot-markets";
 import { useFittedRowCount } from "@/hooks/use-fitted-row-count";
@@ -458,6 +459,20 @@ export function SpotDesktopView() {
                       ) : null
                     }
                   </Disclosure>
+
+                  <OrderBook
+                    state="unavailable"
+                    labels={{
+                      title: t("orderBook"),
+                      price: t("price"),
+                      size: t("quantity"),
+                      depth: t("depth"),
+                      spread: t("spread"),
+                      unavailable: t("orderBookUnavailable"),
+                      loading: t("loadingMarkets"),
+                      error: t("unavailable"),
+                    }}
+                  />
 
                   <div className="flex flex-col gap-[13.5px]">
                     <SpotSideSwitch side={side} onChange={setSide} disabled={buy.pending} />

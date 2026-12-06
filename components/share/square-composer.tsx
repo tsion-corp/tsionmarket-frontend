@@ -42,7 +42,7 @@ export function SquareComposer({
   return (
     <ModalShell open={open} onClose={onClose}>
       {/* Keyed on `open`, so each opening MOUNTS a fresh body.
-          
+
           This is the reset: a sheet that reopens still holding the last post's
           text — or its success message — reads as though nothing was sent. The
           obvious way to do that is to clear the fields in an effect when

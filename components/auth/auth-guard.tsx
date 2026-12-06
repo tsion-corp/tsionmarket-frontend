@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { useTranslations } from "next-intl";
 import { useIdleLogout } from "@/hooks/use-idle-logout";
 import { MarketLogo } from "@/components/ui/market-logo";
 import { toast } from "@/lib/toast";
+import { SignInRequiredModal } from "@/components/auth/sign-in-required-modal";
 
 // Sign the user out after this long with no interaction, so a funded session
 // left open on an unattended device doesn't stay open. Twelve hours: two
@@ -16,26 +17,20 @@ const IDLE_TIMEOUT_MS = IDLE_TIMEOUT_HOURS * 60 * 60 * 1000;
 
 interface AuthGuardProps {
   children: React.ReactNode;
-  /**
-   * True when the server verified the session cookie for this render. The
-   * page then shows at once instead of waiting for Privy's browser SDK to
-   * start, which is the moment the server-rendered balance is already in the
-   * cache but nothing could show it. Privy remains the authority: if it
-   * settles on signed out, the redirect below still fires.
-   */
-  serverVerified?: boolean;
 }
 
-export function AuthGuard({ children, serverVerified = false }: AuthGuardProps) {
+export function AuthGuard({ children }: AuthGuardProps) {
   const { ready, authenticated } = usePrivy();
   const router = useRouter();
+  const pathname = usePathname();
   const t = useTranslations("auth");
+  const showPortfolioSignIn = ready && !authenticated && pathname === "/portfolio";
 
   useEffect(() => {
-    if (ready && !authenticated) {
+    if (ready && !authenticated && !showPortfolioSignIn) {
       router.replace("/auth");
     }
-  }, [ready, authenticated, router]);
+  }, [ready, authenticated, router, showPortfolioSignIn]);
 
   // The message derives its figure from the same constant as the timer. The
   // two had drifted: the timer said two hours while the toast said fifteen
@@ -44,9 +39,10 @@ export function AuthGuard({ children, serverVerified = false }: AuthGuardProps) 
     toast.info(t("idleSignedOut", { hours: IDLE_TIMEOUT_HOURS }))
   );
 
-  // Not yet known in the browser, and the server did not vouch either: hold
-  // the page back. Once Privy has answered, only a signed-in session renders.
-  const holdBack = ready ? !authenticated : !serverVerified;
+  // Privy is the browser authority. Even when the server found a session
+  // cookie, do not paint a protected route until the browser confirms it.
+  // Otherwise a signed-out browser can briefly see Spot and other product UI.
+  const holdBack = !ready || (!authenticated && !showPortfolioSignIn);
   if (holdBack) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-5 bg-black">
@@ -57,5 +53,10 @@ export function AuthGuard({ children, serverVerified = false }: AuthGuardProps) 
     );
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      {showPortfolioSignIn ? <SignInRequiredModal /> : null}
+    </>
+  );
 }

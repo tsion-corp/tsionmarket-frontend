@@ -5,8 +5,7 @@ import { useTranslations } from "next-intl";
 import { KycField } from "@/features/funds/components/kyc/kyc-field";
 import { useKycSubmit } from "@/features/funds/hooks/use-pouch-kyc";
 import { friendlyError } from "@/lib/errors";
-import { MASK_ATTRIBUTE, NO_AUTOCAPTURE_CLASS, tagClaritySession } from "@/lib/analytics/clarity";
-import { setSuper, track } from "@/lib/analytics/mixpanel";
+import { MASK_ATTRIBUTE, tagClaritySession } from "@/lib/analytics/clarity";
 import {
   buildKycDocuments,
   isFormSubmittable,
@@ -27,16 +26,6 @@ interface KycFormProps {
   // Starts a fresh pass (email OTP, then this form again). Offered when the
   // provider reports the name not matching the identity records.
   onRevalidate?: () => void;
-}
-
-// Which identity document a submission used, read from the field keys alone.
-// Returns null when it is neither, so an unrecognised form reports no type
-// rather than guessing one.
-function documentKind(keys: string[]): "nin" | "bvn" | null {
-  const upper = keys.map((key) => key.toUpperCase());
-  if (upper.some((key) => key.includes("NIN"))) return "nin";
-  if (upper.some((key) => key.includes("BVN"))) return "bvn";
-  return null;
 }
 
 // The dynamic KYC form. It renders whatever fields Pouch asked for and submits
@@ -89,39 +78,21 @@ export function KycForm({
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
     setAttempted(true);
     if (!ready) return;
-    try {
-      const documents = buildKycDocuments(fields, effective);
-      // Which kind of document was used, derived from the field keys. The
-      // value behind it never leaves this function: a NIN or BVN is NDPR
-      // crown-jewel data and must never reach an analytics property.
-      const kycType = documentKind(Object.keys(documents));
-      if (kycType) track("kyc_started", { kyc_type: kycType });
-
-      const result = await submit.mutateAsync({ token, countryCode, documents });
-
-      // "approved" is the only outcome that is a pass. Pending is still in
-      // review, so it is neither completed nor failed yet.
-      if (result.state === "approved") {
-        track("kyc_completed");
-        // Later events carry the new status, so a funnel can be split by it.
-        setSuper({ kyc_status: "verified" });
-        void tagClaritySession({ kyc_status: "verified" });
-      } else if (result.state === "pending") {
-        setSuper({ kyc_status: "pending" });
-        void tagClaritySession({ kyc_status: "pending" });
-      } else if (result.state === "rejected") {
-        track("kyc_failed", { reason: "rejected" });
+    const documents = buildKycDocuments(fields, effective);
+    // Errors surface below via submit.error.
+    submit.mutate(
+      { token, countryCode, documents },
+      {
+        onSuccess: (result) => {
+          if (result.state === "approved") void tagClaritySession({ kyc_status: "verified" });
+          else if (result.state === "pending") void tagClaritySession({ kyc_status: "pending" });
+          onSubmitted(result.state, result.message);
+        },
       }
-      onSubmitted(result.state, result.message);
-    } catch {
-      // A coded reason, never the provider's raw text: that can quote back the
-      // value the user typed.
-      track("kyc_failed", { reason: "submit_error" });
-      // Surfaced below via submit.error.
-    }
+    );
   };
 
   return (
@@ -135,7 +106,7 @@ export function KycForm({
           identity-document data (NIN, BVN, date of birth), a session replay of
           it would be the same breach as sending it, and masking the container
           covers any field added here later. */}
-      <div className={`mt-4 space-y-3.5 ${NO_AUTOCAPTURE_CLASS}`} {...MASK_ATTRIBUTE}>
+      <div className="mt-4 space-y-3.5" {...MASK_ATTRIBUTE}>
         {fields.map((field) => {
           const raw = effective[field.key] ?? "";
           const show = attempted || touched[field.key];

@@ -1,5 +1,6 @@
 {
   "sections": {
+    "overview": "Vue d’ensemble",
     "portfolio": "Portefeuille",
     "spot": "Spot",
     "perps": "Perpétuels",
@@ -10,6 +11,19 @@
     "casino": "Arkade",
     "activity": "Arkivity",
     "tokenMoves": "Stay Ahead of Token Moves"
+  },
+  "mobileNav": {
+    "overview": "Vue d’ensemble",
+    "portfolio": "Portefeuille",
+    "trade": "Trader",
+    "arkade": "Arkade",
+    "menu": "Menu",
+    "tradeTitle": "Choisir un marché",
+    "tradeBody": "Sélectionnez où vous souhaitez trader.",
+    "spot": "Spot",
+    "leverage": "Trading avec effet de levier",
+    "realAssets": "Actifs réels",
+    "memecoins": "Memecoins"
   },
   "explore": {
     "predictionTitle": "Marchés prédictifs",
@@ -181,6 +195,8 @@
     "noMarkets": "Aucun marché disponible",
     "noMatch": "Aucun marché trouvé.",
     "noSelection": "Aucun marché sélectionné.",
+    "orderBook": "Carnet d’ordres",
+    "orderBookUnavailable": "La profondeur du carnet d’ordres n’est pas encore disponible pour Spot.",
     "noSellBalance": "Vous ne possédez pas encore de {symbol} à vendre.",
     "notBuyableNote": "{symbol} n'est pas encore disponible à l'achat. Vous pouvez suivre son graphique, et le vendre si vous en détenez.",
     "orderComplete": "Ordre exécuté",
@@ -244,7 +260,9 @@
     "sections": "Sections",
     "addFunds": "Ajouter des fonds",
     "search": "Rechercher",
-    "closeSearch": "Fermer la recherche"
+    "closeSearch": "Fermer la recherche",
+    "collapseSidebar": "Réduire la barre latérale",
+    "expandSidebar": "Développer la barre latérale"
   },
   "language": {
     "label": "Langue"
@@ -325,6 +343,33 @@
     "enterMin": "Saisissez au moins {amount}",
     "rateLockIn": "Taux bloqué pendant {time}",
     "rateLockEnded": "Le blocage du taux a expiré. Les virements sont désormais convertis au taux en vigueur."
+  },
+  "bankDepositKyc": {
+    "back": "Retour",
+    "title": "Quelques informations avant l’ajout",
+    "subtitle": "Cette vérification unique sécurise votre virement bancaire.",
+    "progressLabel": "Progression de la vérification",
+    "step": "{current} sur 4",
+    "amountTitle": "Combien voulez-vous ajouter ?",
+    "amountBody": "Choisissez le montant à envoyer depuis votre compte bancaire.",
+    "amountLabel": "Montant",
+    "minimum": "Minimum {amount}",
+    "continue": "Continuer",
+    "bankTitle": "Votre compte bancaire",
+    "bankBody": "Utilisez un compte qui vous appartient pour identifier le paiement en toute sécurité.",
+    "bankCardTitle": "Utiliser votre propre compte",
+    "bankAccountNote": "Payez depuis ce compte. Il doit être à votre nom et les remboursements y reviendront.",
+    "dobTitle": "Votre date de naissance",
+    "dobBody": "Saisissez votre date de naissance telle qu’elle apparaît sur vos documents officiels.",
+    "identityTitle": "Votre BVN ou NIN",
+    "identityBody": "Choisissez-en un et saisissez le numéro lié à votre identité.",
+    "emailLabel": "E-mail",
+    "otpHint": "Saisissez le code à six chiffres envoyé à votre adresse e-mail.",
+    "identityError": "Saisissez un numéro valide de 11 chiffres.",
+    "submit": "Terminer la vérification",
+    "submitting": "Vérification…",
+    "checking": "Vos informations sont vérifiées…",
+    "submitFailed": "La vérification n’a pas pu être terminée. Réessayez."
   },
   "bankWithdraw": {
     "title": "Retirer vers la banque",
@@ -462,7 +507,10 @@
     "emailLabel": "Adresse e-mail",
     "createAccountTitle": "Créez votre compte",
     "orContinueWith": "ou continuer avec",
-    "checkEmailTitle": "Vérifiez vos e-mails"
+    "checkEmailTitle": "Vérifiez vos e-mails",
+    "portfolioSignInTitle": "Connectez-vous pour voir votre portefeuille",
+    "portfolioSignInBody": "Votre solde, vos avoirs et vos transactions sont disponibles après connexion.",
+    "portfolioSignInCta": "Se connecter"
   },
   "landingNav": {
     "markets": "Marchés",
@@ -698,6 +746,8 @@
     "noSearchMatches": "Aucun avoir ne correspond à votre recherche.",
     "noZeroHiddenAssets": "Aucun actif avec un solde pour l'instant. Désactivez « Masquer les soldes nuls » pour tout voir.",
     "noHoldingsYet": "Aucun avoir pour l'instant.",
+    "recentTransactions": "Transactions récentes",
+    "viewAllTransactions": "Tout voir",
     "pageOfPages": "Page {page} sur {pages}",
     "prev": "Préc.",
     "next": "Suiv.",
@@ -1253,6 +1303,8 @@
     "skew": "Skew",
     "spread": "Spread",
     "depth": "Profondeur ±1%",
+    "orderBook": "Carnet d’ordres",
+    "orderBookUnavailable": "La profondeur du carnet d’ordres n’est pas encore disponible pour ce marché.",
     "marketClosedHint": "Marché probablement fermé · les ordres attendent la réouverture",
     "yourPositions": "Vos positions",
     "openCount": "{n} ouvertes",

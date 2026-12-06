@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "@/lib/toast";
 import { useAppChrome, useReportActiveSection } from "@/components/layout/app-chrome";
@@ -119,6 +119,7 @@ const INTERLEAVED_SQUARE: readonly ("live" | "posts" | "people" | undefined)[] =
 // Portfolio is the only section still rendered in full here, so it is the only
 // scroll-spy anchor: every other nav entry is now a route of its own.
 const SCROLL_SECTIONS: readonly SectionId[] = ["portfolio"];
+const OVERVIEW_SECTIONS: readonly SectionId[] = ["overview"];
 
 // The briefs stay mounted at once, so memoize them: with a stable row count
 // they skip re-rendering when the page re-renders for a modal open/close. Each
@@ -144,9 +145,10 @@ export function DashboardPage() {
   const tOverview = useTranslations("overview");
   const tRemit = useTranslations("remitBanner");
   const { nav } = useAppChrome();
+  const isPortfolioPage = usePathname() === "/portfolio";
   // Which section sits under the header is scroll state, not a route fact, so
   // the rail is told from here while this page is mounted.
-  const activeSection = useScrollSpy(SCROLL_SECTIONS);
+  const activeSection = useScrollSpy(isPortfolioPage ? SCROLL_SECTIONS : OVERVIEW_SECTIONS);
   useReportActiveSection(activeSection);
   // The services briefed on this page, in the nav's own order.
   const briefs = useMemo(
@@ -305,19 +307,21 @@ export function DashboardPage() {
 
       {/* The account, in full. It is what someone opened Ark to see, and the
             only section that is not a doorway to somewhere else. */}
-      <SectionVisibility id="portfolio" className={SECTION_CLASS}>
-        <Portfolio
-          onOpenFunds={modals.openFunds}
-          onOpenWithdraw={modals.openWithdraw}
-          onTakeTour={takeTour}
-          crossBorderSlot={<CrossBorderBanner onClick={openCrossBorder} />}
-          onOpenDetail={modals.openDetail}
-          onOpenBuy={modals.openBuy}
-          onOpenSell={modals.openSell}
-          onOpenMemeSell={modals.openMemeSell}
-          onOpenRwaTrade={modals.openRwaTrade}
-        />
-      </SectionVisibility>
+      {isPortfolioPage ? (
+        <SectionVisibility id="portfolio" className={SECTION_CLASS}>
+          <Portfolio
+            onOpenFunds={modals.openFunds}
+            onOpenWithdraw={modals.openWithdraw}
+            onTakeTour={takeTour}
+            crossBorderSlot={<CrossBorderBanner onClick={openCrossBorder} />}
+            onOpenDetail={modals.openDetail}
+            onOpenBuy={modals.openBuy}
+            onOpenSell={modals.openSell}
+            onOpenMemeSell={modals.openMemeSell}
+            onOpenRwaTrade={modals.openRwaTrade}
+          />
+        </SectionVisibility>
+      ) : null}
 
       {/* Phone home, under the balance cards. The phone uses purpose-built
           mobile sections where the desktop shelf is a fixed composition, and
@@ -325,64 +329,69 @@ export function DashboardPage() {
           and "Find the next 100X" are the same rows as on desktop, one card
           to a frame on a phone. The conversation row handles a hidden square
           itself: its card goes and its heading falls back to chess. */}
-      <div className="flex flex-col gap-6 md:hidden">
-        {rwaLeads ? <div className="px-4">{realAssets}</div> : null}
-        <div className="px-4">
-          <ConversationRow />
-        </div>
-        {/* "Your Next Prediction Starts Here" — the same discovery card the
+      {!isPortfolioPage ? (
+        <div className="flex flex-col gap-6 md:hidden">
+          {rwaLeads ? <div className="px-4">{realAssets}</div> : null}
+          <div className="px-4">
+            <ConversationRow />
+          </div>
+          {/* "Your Next Prediction Starts Here" — the same discovery card the
             desktop shows, on the phone with its horizontal gutter. */}
-        <div className="px-4">
-          <PredictionStartsRow markets={predictionSpots} />
-        </div>
-        {/* "Stay Ahead of Token Moves" — the desktop token-moves discovery
+          <div className="px-4">
+            <PredictionStartsRow markets={predictionSpots} />
+          </div>
+          {/* "Stay Ahead of Token Moves" — the desktop token-moves discovery
             card, now on the phone too, in the phone's gutter. */}
-        <div className="px-4">
+          <div className="px-4">
+            <TokenMovesRow
+              tokens={tokenSpots}
+              loading={tokenSpotsLoading}
+              onBuy={discoveryTrade.onBuyToken}
+            />
+          </div>
+          {/* "Find the next 100X" — the same discovery carousel the desktop shows
+            (the Pepe card, a rotating live memecoin, then Pepe again), now on
+            the phone. The row brings its own header and carousel; it just needs
+            the phone's horizontal gutter, which the desktop shelf gives it too. */}
+          <div className="px-4">
+            <Next100xRow memecoins={memeSpots} onBuy={discoveryTrade.onBuyMeme} />
+          </div>
+          {/* "Own the market": the perps desk's shelf, the same one the desktop
+            band carries, in the phone's gutter. */}
+          <div className="px-4">
+            <OwnMarketRow />
+          </div>
+          {rwaLeads ? null : <div className="px-4">{realAssets}</div>}
+        </div>
+      ) : null}
+
+      {/* Desktop: the discovery shelves, as the phone design's desktop sibling
+          draws them under the balance cards — Token Moves, Join the
+          Conversation, Find the next 100X, then Prediction starts. */}
+      {!isPortfolioPage ? (
+        <div className="mx-auto hidden w-full max-w-[1520px] flex-col gap-11 px-4 pb-2 sm:px-6 md:flex lg:px-8">
+          {rwaLeads ? realAssets : null}
           <TokenMovesRow
             tokens={tokenSpots}
             loading={tokenSpotsLoading}
             onBuy={discoveryTrade.onBuyToken}
           />
-        </div>
-        {/* "Find the next 100X" — the same discovery carousel the desktop shows
-            (the Pepe card, a rotating live memecoin, then Pepe again), now on
-            the phone. The row brings its own header and carousel; it just needs
-            the phone's horizontal gutter, which the desktop shelf gives it too. */}
-        <div className="px-4">
-          <Next100xRow memecoins={memeSpots} onBuy={discoveryTrade.onBuyMeme} />
-        </div>
-        {/* "Own the market": the perps desk's shelf, the same one the desktop
-            band carries, in the phone's gutter. */}
-        <div className="px-4">
-          <OwnMarketRow />
-        </div>
-        {rwaLeads ? null : <div className="px-4">{realAssets}</div>}
-      </div>
-
-      {/* Desktop: the discovery shelves, as the phone design's desktop sibling
-          draws them under the balance cards — Token Moves, Join the
-          Conversation, Find the next 100X, then Prediction starts. */}
-      <div className="mx-auto hidden w-full max-w-[1520px] flex-col gap-11 px-4 pb-2 sm:px-6 md:flex lg:px-8">
-        {rwaLeads ? realAssets : null}
-        <TokenMovesRow
-          tokens={tokenSpots}
-          loading={tokenSpotsLoading}
-          onBuy={discoveryTrade.onBuyToken}
-        />
-        <ConversationRow />
-        {/* "Own The Market.": the perps desk's shelf, as the design draws it
+          <ConversationRow />
+          {/* "Own The Market.": the perps desk's shelf, as the design draws it
             beside the conversation band. */}
-        <OwnMarketRow />
-        <Next100xRow memecoins={memeSpots} onBuy={discoveryTrade.onBuyMeme} />
-        <PredictionStartsRow markets={predictionSpots} />
-        {rwaLeads ? null : realAssets}
-      </div>
+          <OwnMarketRow />
+          <Next100xRow memecoins={memeSpots} onBuy={discoveryTrade.onBuyMeme} />
+          <PredictionStartsRow markets={predictionSpots} />
+          {rwaLeads ? null : realAssets}
+        </div>
+      ) : null}
 
-      {briefs.map((id, index) => {
-        const Body = BRIEF_BODY[id];
-        return (
-          <Fragment key={id}>
-            {/* The id stays what it always was, so /dashboard#spot from
+      {!isPortfolioPage
+        ? briefs.map((id, index) => {
+            const Body = BRIEF_BODY[id];
+            return (
+              <Fragment key={id}>
+                {/* The id stays what it always was, so /dashboard#spot from
                   outside the app still lands here, and the walkthrough still
                   finds a section to point at.
 
@@ -394,40 +403,41 @@ export function DashboardPage() {
                   in their bodies, so a brief off screen must be wrapped from
                   out here to stay quiet. Renders a div with the same id and
                   classes, so the scroll-spy anchor is unchanged. */}
-            <SectionVisibility id={id} className={SECTION_CLASS}>
-              <SectionOverview
-                title={tSections(id)}
-                blurb={tOverview(`${id}Blurb`)}
-                href={BRIEF_HREF[id]}
-                action={tOverview("viewAll", { section: tSections(id) })}
-              >
-                <Body rows={PREVIEW_ROWS} />
-              </SectionOverview>
-            </SectionVisibility>
-            {/* One doorway between the briefs, so Prediction and Arkade are
+                <SectionVisibility id={id} className={SECTION_CLASS}>
+                  <SectionOverview
+                    title={tSections(id)}
+                    blurb={tOverview(`${id}Blurb`)}
+                    href={BRIEF_HREF[id]}
+                    action={tOverview("viewAll", { section: tSections(id) })}
+                  >
+                    <Body rows={PREVIEW_ROWS} />
+                  </SectionOverview>
+                </SectionVisibility>
+                {/* One doorway between the briefs, so Prediction and Arkade are
                   met while reading rather than only at the very bottom. The
                   phone shows the rich prediction card at the top of the home
                   instead, so here the prediction doorway is desktop-only. */}
-            {INTERLEAVED_BANNERS[index] === "prediction" ? (
-              <div className="hidden md:block">
-                <ExploreBanners only="prediction" />
-              </div>
-            ) : INTERLEAVED_BANNERS[index] ? (
-              <ExploreBanners only={INTERLEAVED_BANNERS[index]} />
-            ) : null}
-            {/* Square content between the briefs, so closed by the sections
+                {INTERLEAVED_BANNERS[index] === "prediction" ? (
+                  <div className="hidden md:block">
+                    <ExploreBanners only="prediction" />
+                  </div>
+                ) : INTERLEAVED_BANNERS[index] ? (
+                  <ExploreBanners only={INTERLEAVED_BANNERS[index]} />
+                ) : null}
+                {/* Square content between the briefs, so closed by the sections
                   switch. The gaps close up and the doorway track above is
                   unaffected. */}
-            {SQUARE_SECTIONS_HIDDEN ? null : (
-              <>
-                {INTERLEAVED_SQUARE[index] === "live" ? <SquareLivePromo /> : null}
-                {INTERLEAVED_SQUARE[index] === "posts" ? <SquarePostsPromo /> : null}
-                {INTERLEAVED_SQUARE[index] === "people" ? <SquarePeoplePromo /> : null}
-              </>
-            )}
-          </Fragment>
-        );
-      })}
+                {SQUARE_SECTIONS_HIDDEN ? null : (
+                  <>
+                    {INTERLEAVED_SQUARE[index] === "live" ? <SquareLivePromo /> : null}
+                    {INTERLEAVED_SQUARE[index] === "posts" ? <SquarePostsPromo /> : null}
+                    {INTERLEAVED_SQUARE[index] === "people" ? <SquarePeoplePromo /> : null}
+                  </>
+                )}
+              </Fragment>
+            );
+          })
+        : null}
 
       {/* The social floor of the dashboard. It sits AFTER the markets on
             purpose: someone opening Ark came for their money, and the square
@@ -435,24 +445,24 @@ export function DashboardPage() {
             browsing rather than by deciding to leave for another deployment.
             Off for now: SQUARE_SECTIONS_HIDDEN in lib/market-square.ts is the
             switch, and the rail's link out to the square is unaffected by it. */}
-      {SQUARE_SECTIONS_HIDDEN ? null : (
+      {!isPortfolioPage && !SQUARE_SECTIONS_HIDDEN ? (
         <SquareSection
           onOpenBuy={modals.openBuy}
           markets={spotMarkets}
           tab={squareTab}
           onTabChange={setSquareTab}
         />
-      )}
+      ) : null}
       {/* Fixed to the viewport, so it sits the same wherever it renders. It
           reveals itself once the square is in reach, so it goes with the
           section above rather than with the rail's link out. */}
-      {SQUARE_SECTIONS_HIDDEN ? null : (
+      {!isPortfolioPage && !SQUARE_SECTIONS_HIDDEN ? (
         <SquareComposeFab
           markets={spotMarkets}
           onPickTopic={openTopic}
           onPickDiscussion={openDiscussion}
         />
-      )}
+      ) : null}
 
       <AppModalHost active={active} onClose={close} onConfirmed={modals.showDone} />
     </>

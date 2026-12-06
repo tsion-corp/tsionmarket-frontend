@@ -9,20 +9,23 @@ import { isAppLive } from "@/lib/launch-gate";
 
 interface LaunchCtaProps {
   className?: string;
+  /** Where the button leads. The app opens without a session, so by default
+   * straight into it; sign-in happens there when an action needs it. */
+  href?: string;
   children: React.ReactNode;
 }
 
-// Every landing CTA that enters the app renders through this. Live, it is the
-// plain /auth link it always was; with the app closed (see lib/launch-gate.ts)
+// Every landing CTA that enters the app renders through this. Live, it is a
+// plain link into the app; with the app closed (see lib/launch-gate.ts)
 // the same button opens a coming-soon notice instead, so the page keeps its
 // energy while the doors are closed. The film only renders once the gate is
 // open, so in practice this is the takedown switch's backstop.
-export function LaunchCta({ className, children }: LaunchCtaProps) {
+export function LaunchCta({ className, href = "/portfolio", children }: LaunchCtaProps) {
   const [open, setOpen] = useState(false);
 
   if (isAppLive()) {
     return (
-      <Link href="/auth" className={className}>
+      <Link href={href} className={className}>
         {children}
       </Link>
     );

@@ -14,6 +14,8 @@ interface LeverageDesktopLayoutProps {
   /** The show/hide control, inside the left panel between the market identity
    *  and the chart. The shell does not own its state. */
   chartToggle?: ReactNode;
+  /** Live depth panel shown below the chart when the venue supplies a book. */
+  orderBook?: ReactNode;
   /** The chart panel, which brings its own chrome. It fills the left panel's
    *  leftover height under the market identity, and is rendered only while
    *  `chartOpen` is true. */
@@ -142,6 +144,7 @@ export function LeverageDesktopLayout({
   modeSwitch,
   chartToggle,
   chart,
+  orderBook,
   orderEntry,
   orderSummary,
   directionActions,
@@ -161,7 +164,7 @@ export function LeverageDesktopLayout({
   const ticketStandIn = ticketBody === null && filled(ticketFallback) ? ticketFallback : null;
 
   const showChart = chartOpen && filled(chart);
-  const hasChartBlock = filled(chartToggle) || showChart;
+  const hasChartBlock = filled(chartToggle) || showChart || filled(orderBook);
   const hasMarketColumn = listBody !== null || hasChartBlock;
   const hasTicket =
     ticketBody !== null ||
@@ -265,6 +268,7 @@ export function LeverageDesktopLayout({
                         {chart}
                       </div>
                     )}
+                    {filled(orderBook) && <div data-region="order-book">{orderBook}</div>}
                   </div>
                 )}
               </section>

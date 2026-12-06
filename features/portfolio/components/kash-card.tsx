@@ -122,7 +122,7 @@ export function KashCard({
     <div
       data-tour="kash"
       data-sensitive="balance"
-      className="relative isolate flex h-full flex-col overflow-hidden rounded-[18px] bg-[linear-gradient(180deg,#FEE685_0%,#FFD425_100%)] p-5 text-black sm:px-[24px] sm:pt-[56px] sm:pb-[48px]"
+      className="relative isolate flex min-h-[280px] flex-col overflow-hidden rounded-[18px] bg-[linear-gradient(180deg,#FEE685_0%,#FFD425_100%)] p-5 text-black sm:p-6"
     >
       {/* Decorative only: the designer's two passes of sparkles over the head
           of the card, her cloud bank along its foot. Each export is already
