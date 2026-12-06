@@ -2955,5 +2955,15 @@
     "lastManMarathonLead": "Last Man",
     "lastManMarathonTitle": "Marathon",
     "lastManJoinNow": "Entrar"
+  },
+  "walletSecurity": {
+    "lockedTitle": "Tu nueva billetera está bloqueada",
+    "lockedCta": "Desbloquéala",
+    "modalTitle": "Desbloquea tu billetera",
+    "modalBody": "Tus claves están cifradas de forma segura en este dispositivo. Desbloquea tu billetera para aprobar transacciones.",
+    "unlockButton": "Desbloquear billetera",
+    "unlocking": "Desbloqueando…",
+    "closeButton": "Cerrar",
+    "transactionNote": "Tus claves están cifradas de forma segura en este dispositivo. Desbloquea tu billetera para aprobar transacciones."
   }
 }
