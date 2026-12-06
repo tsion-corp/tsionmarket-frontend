@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "@/messages/en.json";
@@ -20,19 +20,9 @@ const ordersListProps = vi.fn();
 vi.mock("@/features/trade/components/perp-order-ticket", () => ({
   PerpOrderTicket: (props: Record<string, unknown>) => {
     ticketProps(props);
-    // The slot is rendered, not swallowed. Top up and Withdraw are handed to
-    // the ticket through `accountActions` now, so a stub that dropped its
-    // children would take those two buttons out of the DOM and every test
-    // below them would fail for a reason that has nothing to do with them.
-    return (
-      <div data-testid="order-ticket">
-        {props.accountActions as React.ReactNode}
-        order ticket
-      </div>
-    );
+    return <div data-testid="order-ticket">order ticket</div>;
   },
 }));
-
 vi.mock("@/features/trade/components/hyperliquid-positions-list", () => ({
   HyperliquidPositionsList: (props: Record<string, unknown>) => {
     positionsListProps(props);
@@ -128,18 +118,13 @@ const trading = {
   },
   walletId: "wallet-1" as string | null,
   refetchAll: vi.fn(),
-  refetchOrders: vi.fn(),
-  refreshBalances: vi.fn(),
-  // False is "nothing changed inside the window", which is what the tests
-  // below expect of a stub that is never fed a fresh row.
-  waitForPositionsChange: vi.fn(async () => false),
-  waitForOrdersChange: vi.fn(async () => false),
+  waitForPositionsChange: vi.fn(),
+  waitForOrdersChange: vi.fn(),
   actions: {
     placeOrder: vi.fn(),
     updateLeverage: vi.fn(),
     bridge: vi.fn(),
     withdraw: vi.fn(),
-    depositToPerps: vi.fn(),
     closePosition: vi.fn(),
     updateTriggerOrder: vi.fn(),
     cancelOrder: vi.fn(),
@@ -152,38 +137,14 @@ vi.mock("@/features/trade/hooks/use-hyperliquid-trading", () => ({
 vi.mock("@/features/trade/hooks/use-hyperliquid-market-contexts", () => ({
   useHyperliquidMarketContexts: () => ({ contexts: marketContexts, loading: false }),
 }));
+vi.mock("@/features/trade/hooks/use-hyperliquid-order-book", () => ({
+  useHyperliquidOrderBook: () => ({ book: null, loading: false, error: false }),
+}));
 // tokens is here because the desk now renders HyperliquidFundModal beside the
 // ticket, and that modal looks for the user's Base USDC to fund a top up. The
 // desk itself only needs refetchFresh.
-// The fund modal renders for real here; its fee read is a query of its own.
-vi.mock("@/features/trade/hooks/use-cctp-deposit-fee", () => ({
-  useCctpDepositFee: () => ({ userPaysFee: false, maxFeeFor: () => null }),
-}));
 vi.mock("@/hooks/use-portfolio", () => ({
   usePortfolio: () => ({ refetchFresh: vi.fn(), tokens: [] }),
-}));
-// The fund modal beside the ticket reads the signed-in wallet through the
-// Decane-backed session seam and sends through the kit's wallet; neither is
-// exercised here, so both are stubbed as a signed-in account.
-vi.mock("@/hooks/use-auth-session", () => ({
-  useAuthSession: () => ({
-    ready: true,
-    authenticated: true,
-    evmAddress: "0x0000000000000000000000000000000000000001",
-    solanaAddress: null,
-    profile: { name: "Trader", email: "", avatarSeed: "trader" },
-    logout: vi.fn(),
-  }),
-}));
-vi.mock("decane-connect-kit", () => ({
-  useSocialWallet: () => ({
-    getEthereumProvider: vi.fn(),
-    signMessage: vi.fn(),
-    signTypedData: vi.fn(),
-    getAccessToken: vi.fn(),
-    isUnlocked: true,
-  }),
-  useSocialAuth: () => ({ canUsePasskey: false }),
 }));
 
 const { HyperliquidProPerps } = await import("@/features/trade/components/hyperliquid-pro-perps");
@@ -225,15 +186,6 @@ beforeEach(() => {
   trading.prices = { BTC: "64000", ETH: "3200" };
   marketContexts = [btcContext];
   ticketProps.mockClear();
-  trading.refetchAll.mockClear();
-  trading.refetchOrders.mockClear();
-  trading.refreshBalances.mockClear();
-  trading.actions.withdraw.mockReset();
-  trading.actions.cancelOrder.mockReset();
-  trading.actions.updateTriggerOrder.mockReset();
-  trading.actions.closePosition.mockReset();
-  trading.waitForPositionsChange.mockClear();
-  trading.waitForOrdersChange.mockClear();
 });
 
 describe("HyperliquidProPerps", () => {
@@ -265,10 +217,10 @@ describe("HyperliquidProPerps", () => {
     expect(props.onSelectPair).toBeUndefined();
   });
 
-  it("keeps the order book and the trade tape off this surface", () => {
+  it("keeps a truthful order-book panel on this surface", () => {
     renderDesk();
 
-    expect(screen.queryByText("Order Book")).not.toBeInTheDocument();
+    expect(screen.getByText("Order book")).toBeInTheDocument();
     expect(screen.queryByText("Trades")).not.toBeInTheDocument();
   });
 
@@ -533,44 +485,6 @@ describe("HyperliquidProPerps", () => {
   // CHANGE 1: the two account actions used to stack full width under the
   // ticket, a mint-green Top up over a dark Withdraw. They are one row now, in
   // the geometry PerpOrderTicket gives Buy and Sell directly above them.
-  // llms.txt §10: refetch what an action changed, not everything. A cancel or
-  // a trigger edit touches only orders; opening or closing a trade moves
-  // margin, positions and orders together.
-  describe("refreshing after an action", () => {
-    const order = { id: "order-1", status: "open" } as never;
-    const position = { id: "position-1" } as never;
-
-    it("refreshes only the orders after a cancel", async () => {
-      renderDesk();
-      const props = ordersListProps.mock.calls.at(-1)?.[0] as {
-        onCancel: (o: unknown) => Promise<void>;
-      };
-      await act(async () => props.onCancel(order));
-      expect(trading.actions.cancelOrder).toHaveBeenCalledWith("order-1");
-      expect(trading.refetchOrders).toHaveBeenCalled();
-      expect(trading.refetchAll).not.toHaveBeenCalled();
-    });
-
-    it("refreshes only the orders after a trigger edit", async () => {
-      renderDesk();
-      const props = positionsListProps.mock.calls.at(-1)?.[0] as {
-        onEditTrigger: (p: unknown, kind: string, price: string, id?: string) => Promise<void>;
-      };
-      await act(async () => props.onEditTrigger(position, "take_profit", "70000", undefined));
-      expect(trading.refetchOrders).toHaveBeenCalled();
-      expect(trading.refetchAll).not.toHaveBeenCalled();
-    });
-
-    it("refreshes everything after a close", async () => {
-      renderDesk();
-      const props = positionsListProps.mock.calls.at(-1)?.[0] as {
-        onClosePosition: (p: unknown, siblings: string[]) => Promise<void>;
-      };
-      await act(async () => props.onClosePosition(position, []));
-      expect(trading.refetchAll).toHaveBeenCalled();
-    });
-  });
-
   describe("top up and withdraw", () => {
     const topUp = () => screen.getByRole("button", { name: "Top up" });
     const withdraw = () => screen.getByRole("button", { name: "Withdraw" });
@@ -585,31 +499,6 @@ describe("HyperliquidProPerps", () => {
       for (const button of [topUp(), withdraw()]) {
         expect(button.className).toContain("flex-1");
       }
-    });
-
-    // They used to sit under the ticket, behind a top border. The maintainer
-    // asked for them at the top of it, so the desk hands them to the ticket
-    // through its `accountActions` slot instead of rendering them beside it.
-    // This is the assertion that fails if someone puts them back outside.
-    it("hands them to the ticket rather than rendering them beside it", () => {
-      renderDesk();
-
-      expect(screen.getByTestId("order-ticket")).toContainElement(topUp());
-      expect(screen.getByTestId("order-ticket")).toContainElement(withdraw());
-      expect(ticketProps).toHaveBeenCalled();
-      expect(ticketProps.mock.calls.at(-1)?.[0]).toHaveProperty("accountActions");
-    });
-
-    // The border divided the row from the ticket above it. At the top of the
-    // ticket there is nothing above to divide it from, and a rule under the
-    // heading of a card it now opens reads as a heading rule for the pair
-    // strip below it.
-    it("drops the divider that belonged to sitting underneath", () => {
-      renderDesk();
-
-      const row = topUp().parentElement as HTMLElement;
-      expect(row.className).not.toContain("border-t");
-      expect(row.className).not.toContain("pt-3");
     });
 
     // The same height, radius and label type as the Buy/Sell pair in
@@ -639,20 +528,6 @@ describe("HyperliquidProPerps", () => {
       }
     });
 
-    it("hands the withdraw modal the exact free balance and withdraws the typed total", async () => {
-      trading.actions.withdraw.mockResolvedValue({ treasuryMovementId: "movement-1" });
-      renderDesk();
-      fireEvent.click(withdraw());
-      expect(screen.getByText("500 USDC available")).toBeInTheDocument();
-
-      fireEvent.change(screen.getByPlaceholderText("0"), { target: { value: "100" } });
-      const confirm = screen.getAllByRole("button", { name: "Withdraw" }).at(-1) as HTMLElement;
-      await act(async () => fireEvent.click(confirm));
-
-      expect(trading.actions.withdraw).toHaveBeenCalledWith("100", expect.any(Function));
-      expect(trading.refreshBalances).toHaveBeenCalled();
-    });
-
     it("still opens the fund modal", () => {
       renderDesk();
 
@@ -669,54 +544,6 @@ describe("HyperliquidProPerps", () => {
       expect(preparing).toBeDisabled();
       expect(screen.queryByRole("button", { name: "Top up" })).not.toBeInTheDocument();
       expect(withdraw()).toBeDisabled();
-    });
-
-    // The ticket stays live on a short balance (placeOrder bridges), so the way
-    // to clear the shortfall gets the accent instead: the same kash tone the
-    // ticket's "may bridge" advisory carries, so the note and the fix match.
-    // The ticket is stubbed here, so the collateral is driven through the
-    // onQuantityChange it was handed rather than by typing into a real field.
-    const setCollateral = (value: string) => {
-      const props = ticketProps.mock.calls.at(-1)?.[0] as {
-        onQuantityChange: (v: string) => void;
-      };
-      act(() => props.onQuantityChange(value));
-    };
-
-    it("accents Top up when the entered collateral outruns the balance", () => {
-      renderDesk(); // withdrawable is 500 USDC
-
-      expect(topUp().className).toContain("border-hairline");
-      expect(topUp().className).not.toContain("border-kash");
-
-      setCollateral("600");
-
-      expect(topUp().className).toContain("border-kash");
-      expect(topUp().className).not.toContain("border-hairline");
-    });
-
-    it("leaves Top up unaccented when the collateral fits the balance", () => {
-      renderDesk();
-
-      setCollateral("100");
-
-      expect(topUp().className).toContain("border-hairline");
-      expect(topUp().className).not.toContain("border-kash");
-    });
-
-    // A shortfall while the wallet is still preparing has no live Top up to
-    // accent, so the emphasis holds off rather than lighting a disabled button.
-    it("does not accent Top up before the wallet exists", () => {
-      trading.walletId = null;
-      renderDesk();
-
-      const preparing = screen.getByRole("button", { name: "Preparing…" });
-      const props = ticketProps.mock.calls.at(-1)?.[0] as {
-        onQuantityChange: (v: string) => void;
-      };
-      act(() => props.onQuantityChange("600"));
-
-      expect(preparing.className).not.toContain("border-kash");
     });
   });
 
@@ -736,13 +563,13 @@ describe("HyperliquidProPerps", () => {
     expect(within(list).getByText("Open Interest")).toBeInTheDocument();
   });
 
-  it("shows a visitor the markets and asks them to sign in to trade", () => {
+  it("keeps the frame and shows the fallbacks when the session is signed out", () => {
     trading.authenticated = false;
+    trading.assets = [];
     const { container } = renderDesk();
 
-    const list = region(container, "market-list") as HTMLElement;
-    expect(within(list).getByRole("button", { name: /BTC-USDC/ })).toBeInTheDocument();
-    expect(region(container, "ticket")).toHaveTextContent("Sign in to trade with leverage.");
+    expect(region(container, "market-list")).toHaveTextContent("Sign in to trade perps.");
+    expect(region(container, "ticket")).toHaveTextContent("Sign in to trade perps.");
     expect(region(container, "order-entry")).toBeNull();
     expect(region(container, "ledger")).toBeNull();
     expect(screen.queryByTestId("order-form")).not.toBeInTheDocument();

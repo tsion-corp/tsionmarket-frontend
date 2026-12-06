@@ -6,6 +6,7 @@ import { useExecuteRwa } from "@/features/rwa/hooks/use-execute-rwa";
 import { buildRwaAction, USDC_BY_CHAIN } from "@/features/rwa/lib/api";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useSettlementReconciler } from "@/hooks/use-settlement-reconciler";
+import { track } from "@/lib/analytics/mixpanel";
 import { toast } from "@/lib/toast";
 import {
   clearPendingRwaSettlement,
@@ -55,12 +56,15 @@ export function RwaSettlementTracker() {
           simulate: false,
         });
         await execute(action, "solana");
-        // The purchase is confirmed here, not in the ticket: the ticket only
-        // funded it, and may have been closed or reloaded away since. Solana
-        // signatures are polled to confirmation, so this await is a real one.
         clearPendingRwaSettlement(settlement.requestId);
         await refetchFresh(CROSS_CHAIN);
         void refetchUntilChanged(CROSS_CHAIN);
+        track("trade_completed", {
+          vertical: "real_asset",
+          asset: purchase.assetSymbol,
+          side: "buy",
+          amount_usd: Number(amountInRaw) / 1_000_000,
+        });
         toast.success(t("purchaseBackgroundComplete", { symbol: purchase.assetSymbol }));
       } catch (error) {
         // The bridge leg has already finished. Never recreate or resend it.

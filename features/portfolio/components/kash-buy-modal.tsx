@@ -7,6 +7,7 @@ import { ModalShell } from "@/components/ui/modal-shell";
 import { SuccessPanel } from "@/components/ui/success-panel";
 import { toast } from "@/lib/toast";
 import { useEvmSend } from "@/hooks/use-evm-send";
+import { track } from "@/lib/analytics/mixpanel";
 import {
   useKashPurchase,
   useKashPurchaseQuote,
@@ -27,7 +28,6 @@ import {
 import { usdcTransferData } from "@/features/portfolio/lib/kash-transfer";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { friendlyError } from "@/lib/errors";
-import { useAddFunds } from "@/hooks/use-funds-modal";
 
 // $1 is the floor the engine accepts, and the cheapest way to clear the
 // holding gate — worth being one tap away.
@@ -43,8 +43,6 @@ interface KashBuyModalProps {
 // the amount buys, at what price, and whether it clears the holding gate,
 // before anything moves.
 export function KashBuyModal({ open, wallet, onClose }: KashBuyModalProps) {
-  const addFunds = useAddFunds();
-  const tBalance = useTranslations("balance");
   const t = useTranslations("kash");
   const [amount, setAmount] = useState("10");
   const [done, setDone] = useState<{ kash: string; usdc: string; txHash?: string } | null>(null);
@@ -145,6 +143,7 @@ export function KashBuyModal({ open, wallet, onClose }: KashBuyModalProps) {
       try {
         const result = await deskBuy.mutateAsync({ wallet, usdcAmount: amount });
         const kashOut = deskQuote.data?.kashOut ?? "";
+        track("kash_bought", { amount_usd: Number(amount), kash_amount: Number(kashOut) });
         setDone({ kash: kashOut, usdc: amount, txHash: result.txHash });
       } catch (error) {
         toast.error(friendlyError(error, t("buyFailed")));
@@ -180,6 +179,10 @@ export function KashBuyModal({ open, wallet, onClose }: KashBuyModalProps) {
       const result = await purchase.mutateAsync({ wallet, usdcAmount: amount, paymentTxHash });
       // Credited — the receipt has been consumed and must not be reused.
       settledPayment.current = null;
+      track("kash_bought", {
+        amount_usd: Number(result.usdcPaid),
+        kash_amount: Number(result.kashReceived),
+      });
       setDone({ kash: result.kashReceived, usdc: result.usdcPaid, txHash: result.mintTxHash });
     } catch (error) {
       // The receipt deliberately survives: the money already moved, and the
@@ -323,21 +326,9 @@ export function KashBuyModal({ open, wallet, onClose }: KashBuyModalProps) {
             {/* Only when the amount itself is fine — showing both this and the
                 bounds hint at once would give two reasons for one problem. */}
             {valid && !affordable && balanceMicro !== null && (
-              <div>
-                <p className="text-[12.5px] font-normal text-amber-200/80">
-                  {t("insufficientUsd", { balance: formatUsdMicro(balanceMicro) })}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    addFunds();
-                  }}
-                  className="mt-1 cursor-pointer text-[12.5px] font-semibold text-white underline underline-offset-2"
-                >
-                  {tBalance("addFunds")}
-                </button>
-              </div>
+              <p className="text-[12.5px] font-normal text-amber-200/80">
+                {t("insufficientUsd", { balance: formatUsdMicro(balanceMicro) })}
+              </p>
             )}
 
             <button

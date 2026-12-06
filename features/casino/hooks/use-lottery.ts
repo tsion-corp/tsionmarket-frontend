@@ -1,8 +1,7 @@
 "use client";
-import { useAuthSession } from "@/hooks/use-auth-session";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { usePrivy } from "@privy-io/react-auth";
 import {
   createLotteryQuickPick,
   fetchCurrentLotteryDraw,
@@ -10,12 +9,13 @@ import {
   fetchLotteryEligibility,
   fetchLotteryResults,
   fetchLotteryTickets,
+  purchaseLotteryTicket,
   type LotterySelection,
 } from "@/features/casino/lib/api/lottery";
-import { useLotteryFunding } from "./use-lottery-funding";
+import { fetchChessBalance } from "@/features/casino/lib/api/cashier";
+import { CASHIER_KEYS } from "@/features/casino/hooks/use-chess-cashier";
 import { errorCode } from "@/lib/api/envelope";
-import { lotterySelectionKey } from "@/features/casino/lib/lottery";
-import { LotteryFundingError } from "@/features/casino/lib/lottery-funding";
+import { getWalletAddress } from "@/lib/user";
 
 export const LOTTERY_KEYS = {
   config: ["casino", "lottery", "config"] as const,
@@ -37,11 +37,9 @@ export interface LotteryPurchaseRequest {
 }
 
 export function useLottery() {
-  const t = useTranslations("casino.arkball");
   const queryClient = useQueryClient();
-  const { ready, authenticated, evmAddress, solanaAddress, profile } = useAuthSession();
-  const addressFor = (chain: string) => (chain === "solana" ? solanaAddress : evmAddress);
-  const wallet = evmAddress;
+  const { user, ready, authenticated } = usePrivy();
+  const wallet = getWalletAddress(user, "ethereum");
   const privateReadsEnabled = ready && authenticated && !!wallet;
 
   const config = useQuery({
@@ -75,10 +73,13 @@ export function useLottery() {
     retry: retryPrivateRead,
     staleTime: 30_000,
   });
-  const funding = useLotteryFunding(
-    currentDraw.data ?? null,
-    config.data?.rule.pricePerTicketUsdc ?? null
-  );
+  const balance = useQuery({
+    queryKey: CASHIER_KEYS.balance(wallet ?? "none"),
+    queryFn: () => fetchChessBalance(wallet as string),
+    enabled: privateReadsEnabled,
+    retry: retryPrivateRead,
+    refetchInterval: 15_000,
+  });
 
   const quickPick = useMutation({
     mutationFn: async () => {
@@ -91,32 +92,23 @@ export function useLottery() {
   });
 
   const purchase = useMutation({
-    mutationFn: (request: LotteryPurchaseRequest) => {
-      if (!privateReadsEnabled) throw new LotteryFundingError(t("funding.signIn"));
-      if (!funding.pendingTicket) {
-        if (!eligibility.data || !tickets.data)
-          throw new LotteryFundingError(t("funding.eligibilityLoading"));
-        if (!eligibility.data.eligible)
-          throw new LotteryFundingError(eligibility.data.reason || t("notEligible"));
-        if (
-          tickets.data.some(
-            (ticket) =>
-              ticket.drawId === currentDraw.data?.id &&
-              lotterySelectionKey(ticket) === lotterySelectionKey(request.selection)
-          )
-        ) {
-          throw new LotteryFundingError(t("combinationOwned"));
-        }
-      }
-      return funding.purchase(request);
+    mutationFn: ({ selection, idempotencyKey }: LotteryPurchaseRequest) => {
+      if (!wallet) throw new Error("Connect your wallet first.");
+      if (!currentDraw.data) throw new Error("The next draw is not ready yet.");
+      return purchaseLotteryTicket(currentDraw.data.id, {
+        player: wallet,
+        whiteNumbers: selection.whiteNumbers,
+        powerNumber: selection.powerNumber,
+        idempotencyKey,
+      });
     },
-    retry: false,
     onSuccess: async () => {
       if (!wallet) return;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LOTTERY_KEYS.currentDraw }),
         queryClient.invalidateQueries({ queryKey: LOTTERY_KEYS.tickets(wallet) }),
         queryClient.invalidateQueries({ queryKey: LOTTERY_KEYS.eligibility(wallet) }),
+        queryClient.invalidateQueries({ queryKey: CASHIER_KEYS.balance(wallet) }),
       ]);
     },
   });
@@ -128,18 +120,14 @@ export function useLottery() {
     results: results.data ?? [],
     tickets: tickets.data ?? [],
     eligibility: eligibility.data ?? null,
-    availableUsdc: funding.availableUsdc,
-    balanceLoading: funding.balanceLoading,
-    balanceError: funding.balanceError,
-    fundingConfigured: funding.configured,
-    pendingTicket: funding.pendingTicket,
-    purchasePhase: funding.phase,
+    availableUsdc: balance.data?.availableUsdc ?? "0",
+    lockedUsdc: balance.data?.lockedUsdc ?? "0",
     loading: config.isLoading || currentDraw.isLoading,
-    error: config.error ?? currentDraw.error ?? funding.pendingError,
+    error: config.error ?? currentDraw.error,
     ticketsLoading: privateReadsEnabled && tickets.isLoading,
     quickPick: quickPick.mutateAsync,
     quickPicking: quickPick.isPending,
     purchase: purchase.mutateAsync,
-    purchasing: purchase.isPending || funding.purchasing,
+    purchasing: purchase.isPending,
   };
 }

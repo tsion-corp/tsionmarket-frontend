@@ -1,20 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
-import { ModalShell } from "@/components/ui/modal-shell";
 import type { ArkjetBalance } from "@/features/casino/lib/api/arkjet";
-import {
-  useArkjetFunding,
-  type ArkjetFundingScope,
-} from "@/features/casino/hooks/use-arkjet-funding";
-import { gameActionError } from "@/features/casino/lib/game-error";
+import { useArkjetFunding } from "@/features/casino/hooks/use-arkjet-funding";
 import {
   amountUnits,
+  fixedNgnPerUsdc,
+  ngnToDepositUsdc,
   normalizeArkjetAmount,
+  usdcUnitsToNgn,
   withdrawalUsdcEstimate,
 } from "@/features/casino/lib/arkjet-funding";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { fromBaseUnits, toBaseUnits } from "@/lib/trade/math";
 import styles from "./arkjet.module.css";
@@ -24,15 +22,10 @@ type CashierMode = "deposit" | "withdraw";
 interface ArkjetCashierProps {
   balance: ArkjetBalance | null;
   minimumAmount: string;
-  initialAmount?: string;
   onClose: () => void;
-  onOpenFunds?: () => void;
-  productName?: string;
-  fundingScope?: ArkjetFundingScope;
 }
 
 const DECIMAL = /^\d*\.?\d*$/;
-const TRANSACTION_HASH = /^0x[0-9a-fA-F]{64}$/;
 const NETWORK = "base-mainnet";
 const SCOPE = [NETWORK] as const;
 
@@ -41,22 +34,12 @@ function money(value: string, currency: string): string {
   return `${Number.isFinite(parsed) ? parsed.toLocaleString(undefined, { maximumFractionDigits: 2 }) : value} ${currency}`;
 }
 
-export function ArkjetCashier({
-  balance,
-  minimumAmount,
-  initialAmount,
-  onClose,
-  onOpenFunds,
-  productName = "Arkjet",
-  fundingScope = "shared",
-}: ArkjetCashierProps) {
-  const t = useTranslations("arkjetFunding");
-  const funding = useArkjetFunding(fundingScope);
-  const portfolio = usePortfolio({ scope: "base" });
+export function ArkjetCashier({ balance, minimumAmount, onClose }: ArkjetCashierProps) {
+  const funding = useArkjetFunding();
+  const portfolio = usePortfolio();
   const [mode, setMode] = useState<CashierMode>("deposit");
-  const [amount, setAmount] = useState(initialAmount ?? "");
+  const [amount, setAmount] = useState("");
   const [awaitingCredit, setAwaitingCredit] = useState(false);
-  const [recoveryInput, setRecoveryInput] = useState<string | null>(null);
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -67,7 +50,6 @@ export function ArkjetCashier({
   }, [onClose]);
 
   const config = funding.config;
-  const recoveryHash = recoveryInput ?? funding.pendingDepositHash ?? "";
   const token = config
     ? portfolio.tokens.find(
         (item) =>
@@ -84,17 +66,31 @@ export function ArkjetCashier({
     ? toBaseUnits(balance?.available ?? "0", config.currencyDecimalPlaces)
     : 0n;
   const minimumMinor = config ? toBaseUnits(minimumAmount, config.currencyDecimalPlaces) : 0n;
-  const depositUsdc = normalized ?? "0";
+  const depositUsdc =
+    config && normalized
+      ? ngnToDepositUsdc(
+          normalized,
+          config.currencyDecimalPlaces,
+          config.tokenDecimals,
+          config.ngnMinorPerUsdc
+        )
+      : "0";
   const depositTokenUnits = config ? toBaseUnits(depositUsdc, config.tokenDecimals) : 0n;
   const withdrawal =
     config && normalized
-      ? withdrawalUsdcEstimate(normalized, config.currencyDecimalPlaces, config.withdrawalFeeBps)
-      : { feeUsdc: "0", receiveUsdc: "0" };
+      ? withdrawalUsdcEstimate(
+          normalized,
+          config.currencyDecimalPlaces,
+          config.tokenDecimals,
+          config.ngnMinorPerUsdc,
+          config.withdrawalFeeBps
+        )
+      : { feeNgn: "0", receiveUsdc: "0" };
 
   const belowMinimum = enteredMinor > 0n && enteredMinor < minimumMinor;
   const overBalance = mode === "withdraw" && enteredMinor > availableMinor;
   const overWallet = mode === "deposit" && depositTokenUnits > walletRaw;
-  const busy = funding.depositing || funding.recoveringDeposit || funding.withdrawing;
+  const busy = funding.depositing || funding.withdrawing;
   const ready =
     normalized !== null &&
     !belowMinimum &&
@@ -109,7 +105,14 @@ export function ArkjetCashier({
       setAmount(balance?.available ?? "0");
       return;
     }
-    setAmount(fromBaseUnits(walletRaw, config.tokenDecimals));
+    setAmount(
+      usdcUnitsToNgn(
+        walletRaw,
+        config.tokenDecimals,
+        config.currencyDecimalPlaces,
+        config.ngnMinorPerUsdc
+      )
+    );
   };
 
   const switchMode = (next: CashierMode) => {
@@ -120,13 +123,13 @@ export function ArkjetCashier({
 
   const deposit = async () => {
     if (!normalized || !config) return;
-    const toastId = toast.loading("Sending USDC from your balance...");
+    const toastId = toast.loading("Sending Base USDC from your Privy wallet…");
     setAwaitingCredit(false);
     try {
       const result = await funding.deposit(depositUsdc);
       void portfolio.refetchFresh(SCOPE);
       if (result.credited) {
-        toast.success(`${money(result.credited, config.currency)} added to ${productName}.`, {
+        toast.success(`${money(result.credited, config.currency)} added to Arkjet.`, {
           id: toastId,
         });
         setAmount("");
@@ -135,18 +138,15 @@ export function ArkjetCashier({
         setAwaitingCredit(true);
       }
     } catch (error) {
-      toast.error(
-        gameActionError(error, productName, `The ${productName} deposit could not be completed.`),
-        {
-          id: toastId,
-        }
-      );
+      toast.error(friendlyError(error, "The Arkjet deposit could not be completed."), {
+        id: toastId,
+      });
     }
   };
 
   const withdraw = async () => {
     if (!normalized || !config) return;
-    const toastId = toast.loading(`Reserving your ${productName} balance for payout…`);
+    const toastId = toast.loading("Reserving your Arkjet balance for payout…");
     try {
       const result = await funding.withdraw(normalized);
       toast.success(
@@ -158,75 +158,68 @@ export function ArkjetCashier({
       setAmount("");
       void portfolio.refetchFresh(SCOPE);
     } catch (error) {
-      toast.error(
-        gameActionError(
-          error,
-          productName,
-          `The ${productName} withdrawal could not be completed.`
-        ),
-        {
-          id: toastId,
-        }
-      );
+      toast.error(friendlyError(error, "The Arkjet withdrawal could not be completed."), {
+        id: toastId,
+      });
     }
-  };
-
-  const recoverDeposit = async () => {
-    const txHash = recoveryHash.trim();
-    if (!TRANSACTION_HASH.test(txHash) || !config) return;
-    const toastId = toast.loading("Checking the Base USDC transfer…");
-    try {
-      const result = await funding.recoverDeposit(txHash);
-      if (result.credited) {
-        toast.success(`${money(result.credited, config.currency)} confirmed for ${productName}.`, {
-          id: toastId,
-        });
-        setRecoveryInput("");
-        setAwaitingCredit(false);
-      } else {
-        toast.dismiss(toastId);
-        setAwaitingCredit(true);
-      }
-    } catch (error) {
-      console.error("Arkjet deposit confirmation failed", error);
-      toast.error(
-        "The transfer is on Base, but the ledger credit is still pending. Wait a moment and confirm this transfer again; do not send more USDC.",
-        { id: toastId }
-      );
-    }
-  };
-
-  const depositPresets = [...new Set([minimumAmount, "0.50", "1.00"])].slice(0, 3);
-  const withdrawalPresets = [25, 50, 100] as const;
-
-  const setWithdrawalPercentage = (percentage: (typeof withdrawalPresets)[number]) => {
-    if (!config) return;
-    setAmount(
-      fromBaseUnits((availableMinor * BigInt(percentage)) / 100n, config.currencyDecimalPlaces)
-    );
   };
 
   return (
-    <ModalShell open onClose={onClose} contentKey={mode} panelClassName={styles.cashierShell}>
-      <section role="dialog" aria-modal="true" aria-label={`${productName} balance`}>
-        <header className={styles.cashierHeader}>
-          <h2>{productName} balance</h2>
-          <p>Move USDC between your wallet and the balance you play with.</p>
-        </header>
+    <div
+      className={styles.cashierOverlay}
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <section
+        className={styles.cashierDialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Arkjet balance"
+      >
+        <div className={styles.cashierHeader}>
+          <div>
+            <span className={styles.cashierEyebrow}>PRIVY WALLET + ARKJET LEDGER</span>
+            <h2>Arkjet balance</h2>
+          </div>
+          <button
+            type="button"
+            className={styles.iconButton}
+            onClick={onClose}
+            aria-label="Close balance"
+          >
+            ×
+          </button>
+        </div>
 
         {funding.configLoading ? (
           <div className={styles.cashierUnavailable}>Loading wallet funding…</div>
-        ) : funding.configUnavailable ? (
-          <div className={styles.cashierUnavailable}>{t("disabled", { product: productName })}</div>
-        ) : funding.configError || !funding.configured || !config ? (
+        ) : !funding.configured || !config ? (
           <div className={styles.cashierUnavailable}>
-            {t("temporary")}
-            <button type="button" onClick={() => void funding.retryConfig()}>
-              {t("retry")}
-            </button>
+            Wallet funding is disabled on this deployment. Arkjet will not move funds until the
+            vault and conversion rate are configured.
           </div>
         ) : (
           <>
+            <div className={styles.cashierBalances}>
+              <div>
+                <span>Privy wallet</span>
+                <strong>{money(walletUsdc, config.tokenSymbol)}</strong>
+                <small>On Base</small>
+              </div>
+              <div>
+                <span>Playable now</span>
+                <strong>{money(balance?.available ?? "0", config.currency)}</strong>
+                <small>Internal ledger</small>
+              </div>
+            </div>
+
+            <div className={styles.cashierBuckets}>
+              <span>Locked in bets: {money(balance?.locked ?? "0", config.currency)}</span>
+              <span>
+                Pending payout: {money(balance?.pendingWithdrawal ?? "0", config.currency)}
+              </span>
+            </div>
+
             <div className={styles.cashierTabs}>
               {(["deposit", "withdraw"] as const).map((item) => (
                 <button
@@ -240,37 +233,11 @@ export function ArkjetCashier({
               ))}
             </div>
 
-            <div className={styles.cashierBalances}>
-              <div>
-                <span>Wallet</span>
-                <strong>{money(walletUsdc, config.tokenSymbol)}</strong>
-              </div>
-              <div>
-                <span>Playable balance</span>
-                <strong>{money(balance?.available ?? "0", config.currency)}</strong>
-              </div>
-            </div>
-
-            {Number(balance?.locked ?? "0") > 0 || Number(balance?.pendingWithdrawal ?? "0") > 0 ? (
-              <div className={styles.cashierBuckets}>
-                {Number(balance?.locked ?? "0") > 0 ? (
-                  <span>In play: {money(balance?.locked ?? "0", config.currency)}</span>
-                ) : null}
-                {Number(balance?.pendingWithdrawal ?? "0") > 0 ? (
-                  <span>
-                    Withdrawing: {money(balance?.pendingWithdrawal ?? "0", config.currency)}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-
             <div className={styles.cashierAmount}>
               <div className={styles.cashierAmountLabel}>
-                <span>{mode === "deposit" ? "Amount to add" : "Amount to withdraw"}</span>
+                <span>Amount in {config.currency}</span>
                 <button type="button" onClick={setMaximum}>
-                  {mode === "deposit"
-                    ? `Balance ${money(walletUsdc, config.tokenSymbol)}`
-                    : `Balance ${money(balance?.available ?? "0", config.currency)}`}
+                  Max
                 </button>
               </div>
               <div className={styles.cashierInputRow}>
@@ -278,7 +245,7 @@ export function ArkjetCashier({
                   autoFocus
                   inputMode="decimal"
                   value={amount}
-                  placeholder="0.10"
+                  placeholder="10.00"
                   onChange={(event) =>
                     DECIMAL.test(event.target.value) && setAmount(event.target.value)
                   }
@@ -287,28 +254,9 @@ export function ArkjetCashier({
               </div>
               <div className={styles.cashierConversion}>
                 {mode === "deposit"
-                  ? `${normalized ? depositUsdc : "0"} ${config.tokenSymbol} will be ready to play`
-                  : `${withdrawal.receiveUsdc} ${config.tokenSymbol} will return to your wallet`}
+                  ? `${normalized ? depositUsdc : "0"} ${config.tokenSymbol} leaves your wallet`
+                  : `${withdrawal.receiveUsdc} ${config.tokenSymbol} returns to your wallet`}
               </div>
-            </div>
-
-            <div className={styles.cashierPresets}>
-              {mode === "deposit"
-                ? depositPresets.map((preset) => (
-                    <button key={preset} type="button" onClick={() => setAmount(preset)}>
-                      {money(preset, config.currency)}
-                    </button>
-                  ))
-                : withdrawalPresets.map((percentage) => (
-                    <button
-                      key={percentage}
-                      type="button"
-                      disabled={availableMinor === 0n}
-                      onClick={() => setWithdrawalPercentage(percentage)}
-                    >
-                      {percentage === 100 ? "Max" : `${percentage}%`}
-                    </button>
-                  ))}
             </div>
 
             {belowMinimum ? (
@@ -323,7 +271,7 @@ export function ArkjetCashier({
             ) : null}
             {overBalance ? (
               <div className={styles.cashierError}>
-                That is more than your playable {productName} balance.
+                That is more than your playable Arkjet balance.
               </div>
             ) : null}
             {mode === "withdraw" && !config.withdrawalsEnabled ? (
@@ -333,8 +281,8 @@ export function ArkjetCashier({
             ) : null}
             {awaitingCredit ? (
               <div className={styles.cashierPending}>
-                The USDC transfer succeeded, but the {productName} ledger credit is still pending.
-                Use Confirm transfer below; do not send USDC again.
+                The USDC transfer succeeded. Arkjet is waiting for {config.requiredConfirmations}{" "}
+                Base confirmation(s) before crediting the ledger.
               </div>
             ) : null}
 
@@ -349,56 +297,21 @@ export function ArkjetCashier({
                   ? "Confirming deposit…"
                   : "Processing…"
                 : mode === "deposit"
-                  ? `Add ${config.tokenSymbol} to ${productName}`
-                  : `Withdraw ${config.tokenSymbol}`}
+                  ? "Transfer USDC and add funds"
+                  : "Withdraw to Privy wallet"}
             </button>
 
-            {mode === "deposit" && onOpenFunds ? (
-              <div className={styles.cashierExternalFunding}>
-                <span>or</span>
-                <button type="button" onClick={onOpenFunds}>
-                  Fund with crypto or Naira
-                </button>
-              </div>
-            ) : null}
-
-            {mode === "deposit" ? (
-              <details
-                className={styles.cashierRecovery}
-                open={Boolean(funding.pendingDepositHash)}
-              >
-                <summary>USDC sent but balance missing?</summary>
-                <p>Paste the Base transaction hash to safely retry the ledger credit.</p>
-                <div className={styles.cashierRecoveryRow}>
-                  <input
-                    value={recoveryHash}
-                    inputMode="text"
-                    spellCheck={false}
-                    autoCapitalize="none"
-                    placeholder="0x…"
-                    aria-label="Base transaction hash"
-                    onChange={(event) => setRecoveryInput(event.target.value.trim())}
-                  />
-                  <button
-                    type="button"
-                    disabled={!TRANSACTION_HASH.test(recoveryHash) || funding.recoveringDeposit}
-                    onClick={() => void recoverDeposit()}
-                  >
-                    {funding.recoveringDeposit ? "Checking…" : "Confirm transfer"}
-                  </button>
-                </div>
-              </details>
-            ) : null}
-
             <div className={styles.cashierFootnote}>
-              {t("settlement", { product: productName })}
+              Fixed conversion: 1 USDC ={" "}
+              {fixedNgnPerUsdc(config.ngnMinorPerUsdc, config.currencyDecimalPlaces)}{" "}
+              {config.currency}.
               {mode === "withdraw" && config.withdrawalFeeBps > 0
-                ? ` ${t("fee", { amount: withdrawal.feeUsdc })}`
+                ? ` Fee: ${withdrawal.feeNgn} ${config.currency}.`
                 : ""}
             </div>
           </>
         )}
       </section>
-    </ModalShell>
+    </div>
   );
 }

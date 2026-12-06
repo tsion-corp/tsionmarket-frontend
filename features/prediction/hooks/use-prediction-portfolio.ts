@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { usePrivy } from "@privy-io/react-auth";
 import {
   getLpPositions,
   getMyMarkets,
@@ -8,7 +9,7 @@ import {
   getPositionsForMarket,
 } from "@/features/prediction/lib/api";
 import { readPendingWithdrawals } from "@/features/prediction/lib/chain-reads";
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { getWalletAddress } from "@/lib/user";
 
 // Portfolio reads for the connected wallet: open positions and LP positions from
 // the indexer, the markets the wallet created, and the claimable balance from the
@@ -17,7 +18,8 @@ import { useAuthSession } from "@/hooks/use-auth-session";
 // Markets the connected wallet created (by on-chain creator), so they can resolve
 // their own markets even before the indexer backfills the creator field.
 export function useMyMarkets() {
-  const { evmAddress: wallet } = useAuthSession();
+  const { user } = usePrivy();
+  const wallet = getWalletAddress(user, "ethereum");
   return useQuery({
     queryKey: ["prediction", "my-markets", wallet],
     queryFn: () => getMyMarkets(wallet as string),
@@ -28,7 +30,8 @@ export function useMyMarkets() {
 }
 
 export function usePositions() {
-  const { evmAddress: wallet } = useAuthSession();
+  const { user } = usePrivy();
+  const wallet = getWalletAddress(user, "ethereum");
   return useQuery({
     queryKey: ["prediction", "positions", wallet],
     queryFn: () => getPositions(wallet as string),
@@ -41,7 +44,8 @@ export function usePositions() {
 // The connected wallet's positions in ONE market (both sides), for the detail
 // page's positions panel. Disabled until a wallet + market id are known.
 export function useMarketPositions(marketId: string | null) {
-  const { evmAddress: wallet } = useAuthSession();
+  const { user } = usePrivy();
+  const wallet = getWalletAddress(user, "ethereum");
   return useQuery({
     queryKey: ["prediction", "market-positions", marketId, wallet],
     queryFn: () => getPositionsForMarket(marketId as string, wallet as string),
@@ -52,7 +56,8 @@ export function useMarketPositions(marketId: string | null) {
 }
 
 export function useLpPositions() {
-  const { evmAddress: wallet } = useAuthSession();
+  const { user } = usePrivy();
+  const wallet = getWalletAddress(user, "ethereum");
   return useQuery({
     queryKey: ["prediction", "lp", wallet],
     queryFn: () => getLpPositions(wallet as string),
@@ -63,7 +68,8 @@ export function useLpPositions() {
 }
 
 export function usePendingWithdrawals() {
-  const { evmAddress: wallet } = useAuthSession();
+  const { user } = usePrivy();
+  const wallet = getWalletAddress(user, "ethereum");
   return useQuery({
     queryKey: ["prediction", "withdrawable", wallet],
     queryFn: () => readPendingWithdrawals(wallet as string),

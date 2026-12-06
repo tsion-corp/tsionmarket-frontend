@@ -3,13 +3,12 @@
 import { http, type EIP1193Provider, type SignedAuthorization } from "viem";
 import {
   createBundlerClient,
-  createPaymasterClient,
   UserOperationReceiptNotFoundError,
   WaitForUserOperationReceiptTimeoutError,
   type BundlerClient,
 } from "viem/account-abstraction";
 import { to7702SimpleSmartAccount } from "permissionless/accounts";
-import { getSponsoredEvmChainById, type SponsoredEvmChainConfig } from "@/lib/trade/sponsored-evm";
+import { getSponsoredEvmChainById } from "@/lib/trade/sponsored-evm";
 import { isReceiptChain, publicClientForChain } from "@/lib/trade/receipt";
 import { isDelegated, rememberDelegated, SIMPLE_7702_IMPLEMENTATION } from "@/lib/trade/delegation";
 import { requestGasAndPaymaster, type BundlerRequest } from "@/lib/trade/gas-manager";
@@ -20,21 +19,14 @@ const USER_OPERATION_EVENT_TOPIC =
   "0x49628fd1471006c1482da88028e9ce4dbb080b815c9b0344d39e5a8e6ec1419f" as const;
 const USER_OPERATION_RECEIPT_TIMEOUT_MS = 45_000;
 const ONCHAIN_RECOVERY_TIMEOUT_MS = 30_000;
-// Base normally includes the operation within a couple of seconds. Looking
-// once per second avoids the old three-second blind spot after a block lands
-// without creating a high-frequency background poll; this loop only exists
-// while the user has an operation in flight.
-const USER_OPERATION_RECEIPT_FIRST_LOOK_MS = 1_000;
-const USER_OPERATION_RECEIPT_POLL_MS = 1_000;
+const USER_OPERATION_RECEIPT_FIRST_LOOK_MS = 2_000;
+const USER_OPERATION_RECEIPT_POLL_MS = 3_000;
 const ONCHAIN_RECOVERY_POLL_MS = 5_000;
 const ONCHAIN_RECOVERY_BLOCKS = 2_000n;
 
-// The proxy exposes only each provider's UserOperation/paymaster methods.
-// Every ordinary eth_* read uses the separate ZeroDev-backed read client
-// below.
-function bundlerPathFor(target: SponsoredEvmChainConfig): string {
-  return target.bundlerProvider === "pimlico" ? "/api/pimlico-bundler" : "/api/alchemy-bundler";
-}
+// The proxy exposes only Alchemy's UserOperation/paymaster methods. Every
+// ordinary eth_* read uses the separate ZeroDev-backed read client below.
+const BUNDLER_PATH = "/api/alchemy-bundler";
 
 export interface SponsoredCall {
   to: `0x${string}`;
@@ -158,7 +150,7 @@ export async function sendSponsoredEvmCallsWithReceipt({
     throw new Error(`This chain is not configured for sponsored EVM sends (${chainId}).`);
   }
 
-  const bundlerTransport = http(`${bundlerPathFor(target)}/${target.network}`, {
+  const bundlerTransport = http(`${BUNDLER_PATH}/${target.network}`, {
     fetchOptions: { headers: { Authorization: `Bearer ${accessToken}` } },
     // The Alchemy app enforces a compute-units-per-SECOND cap shared with the
     // dashboard's read traffic, and a page-load burst can 429 the very send
@@ -215,19 +207,7 @@ export async function sendSponsoredEvmCallsWithReceipt({
     );
 
   let hash: `0x${string}`;
-  if (target.bundlerProvider === "pimlico") {
-    // The standard ERC-7677 flow: viem's bundler client fills gas limits,
-    // fees and paymaster data itself through pm_getPaymasterStubData and
-    // pm_getPaymasterData, the calls any ERC-7677 paymaster actually answers.
-    // Alchemy's one-call alchemy_requestGasAndPaymasterAndData below is
-    // Alchemy-only and Pimlico does not implement it.
-    hash = await bundlerClient.sendUserOperation({
-      calls,
-      authorization,
-      nonce,
-      paymaster: createPaymasterClient({ transport: bundlerTransport }),
-    });
-  } else if (target.sponsorshipMode === "paymaster") {
+  if (target.sponsorshipMode === "paymaster") {
     const sponsored = await requestGasAndPaymaster({
       request: bundlerRequest,
       entryPoint: ENTRY_POINT_V08,
@@ -266,9 +246,9 @@ export async function sendSponsoredEvmCallsWithReceipt({
   }
 }
 
-// Give the bundler a short head start, then check at a bounded cadence until
-// Base includes the operation. This is user-action polling, not a page-level
-// interval, and stops as soon as the receipt appears.
+// The bundler cannot have a receipt before the next block, so the first look
+// waits one Base block rather than asking at once, then asks every
+// USER_OPERATION_RECEIPT_POLL_MS until the deadline.
 async function waitForReceipt(
   bundlerClient: BundlerClient,
   hash: `0x${string}`

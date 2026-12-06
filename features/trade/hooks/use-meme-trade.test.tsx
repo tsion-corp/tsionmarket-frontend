@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -10,49 +8,45 @@ const api = vi.hoisted(() => ({
   fetchSwapStatus: vi.fn(),
   createWalletChallenge: vi.fn(),
   verifyWallet: vi.fn(),
-  previewSwap: vi.fn(),
-  quoteSolanaSwap: vi.fn(),
-  registerSolanaSubmission: vi.fn(),
 }));
-const solana = vi.hoisted(() => ({ send: vi.fn() }));
 const chain = vi.hoisted(() => ({
   evmSend: vi.fn(),
   readBaseTokenBalance: vi.fn(),
   applyReceipt: vi.fn(),
 }));
 
-vi.mock("@/hooks/use-auth-session", () => ({
-  useAuthSession: () => ({
-    ready: true,
-    authenticated: true,
-    evmAddress: "0xabc0000000000000000000000000000000000001",
-    solanaAddress: "So1WalletCaseSensitive11111111111111111111",
+vi.mock("@privy-io/react-auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@privy-io/react-auth")>()),
+  getAccessToken: vi.fn(async () => "token"),
+  usePrivy: () => ({
+    user: {
+      id: "did:privy:u1",
+      linkedAccounts: [
+        {
+          type: "wallet",
+          chainType: "ethereum",
+          walletClientType: "privy",
+          connectorType: "embedded",
+          address: "0xabc0000000000000000000000000000000000001",
+        },
+      ],
+    },
   }),
+  useSignMessage: () => ({ signMessage: vi.fn(async () => ({ signature: "0xsig" })) }),
 }));
-// One Decane wallet signs for both chains; the ownership proof is a message
-// signature, so that is all this needs to stub.
-// `uid` is the subject the trade service links a wallet to, and the linked
-// cache is keyed on it; the fixture below writes entries under the same id.
-const UID = "u-1111";
-const TOKEN = `h.${btoa(JSON.stringify({ uid: UID })).replace(/=+$/, "")}.s`;
-vi.mock("decane-connect-kit", () => ({
-  useSocialWallet: () => ({
-    isConnected: true,
-    isUnlocked: true,
-    unlock: vi.fn(async () => {}),
-    signMessage: vi.fn(async () => "0xsig"),
-    getAccessToken: () => TOKEN,
-  }),
+vi.mock("@privy-io/react-auth/solana", () => ({
+  useSignMessage: () => ({ signMessage: vi.fn() }),
+  useWallets: () => ({ wallets: [] }),
 }));
-vi.mock("@/lib/decane", () => ({ ensureUnlocked: vi.fn(async () => {}) }));
 vi.mock("@/hooks/use-evm-send", () => ({
   useEvmSend: () => chain.evmSend,
   useEvmSendWithReceipt: () => chain.evmSend,
 }));
-vi.mock("@/hooks/use-sponsored-solana", () => ({ useSponsoredSolanaSend: () => solana.send }));
+vi.mock("@/hooks/use-sponsored-solana", () => ({ useSponsoredSolanaSend: () => vi.fn() }));
 vi.mock("@/hooks/use-base-block", () => ({
   readBaseTokenBalance: chain.readBaseTokenBalance,
 }));
+vi.mock("@/lib/analytics/mixpanel", () => ({ track: vi.fn() }));
 vi.mock("@/hooks/use-portfolio", () => ({
   usePortfolio: () => ({ applyReceipt: chain.applyReceipt }),
 }));
@@ -61,28 +55,8 @@ vi.mock("@/lib/meme/api", async (importOriginal) => {
   return { ...actual, ...api };
 });
 
-import {
-  useMemePreview,
-  useMemeTrade,
-  usePreviewRelink,
-  tradeRef,
-  type TradeResult,
-} from "@/features/trade/hooks/use-meme-trade";
-import { useRiskConsent } from "@/features/trade/hooks/use-risk-consent";
-import { memeToken } from "@/lib/meme/fixture";
+import { useMemeTrade } from "@/features/trade/hooks/use-meme-trade";
 import { TradeApiError } from "@/lib/meme/api";
-import { SubmittedEvmOperationError } from "@/lib/trade/sponsor";
-import { memePortfolioKeys } from "@/lib/meme/portfolio";
-
-// useMemeTrade refreshes the service's portfolio when a swap is CONFIRMED, so
-// it needs a query client. One per test, reachable here for the spy below.
-let queryClient: QueryClient;
-function tradeWrapper({ children }: { children: ReactNode }) {
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
-}
-beforeEach(() => {
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-});
 
 const WALLET = "0xabc0000000000000000000000000000000000001";
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
@@ -108,18 +82,16 @@ const quote = {
   calls: [{ type: "SWAP", to: "0xdef1", data: "0x00", value: "0" }],
 };
 
-// A sale that verifiably executed on-chain (the wallet received USDC) while
-// the trade service records FAILED. Two rules meet here: the maintainers'
-// "never tell someone their money did not move when it did", and the
-// contract's "never say successful before CONFIRMED". So the phase is
-// `delivered`, not `confirmed`, and not `failed`: the receipt is shown, the
-// service's word is withheld, and the mismatch is reported for the trade team.
+// A sale that verifiably executed on-chain (the wallet received USDC) must
+// read as done, whatever the trade service's own verification records: its
+// check compares a sponsored user operation's bundle transaction with the
+// prepared call and fails, which is its bug, not the user's trade.
 describe("useMemeTrade on Base when the service records a delivered trade as failed", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`])
+      "wsws.meme-linked.v1",
+      JSON.stringify([`did:privy:u1:${WALLET.toLowerCase()}`])
     );
     api.quoteSwap.mockResolvedValue(quote);
     api.registerSubmission.mockResolvedValue({ swapId: "swap-1", status: "SUBMITTED" });
@@ -135,9 +107,9 @@ describe("useMemeTrade on Base when the service records a delivered trade as fai
     vi.clearAllMocks();
   });
 
-  it("ends in `delivered`, never `confirmed`, on the on-chain proof", async () => {
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<TradeResult>;
+  it("settles on the on-chain proof instead of throwing", async () => {
+    const { result } = renderHook(() => useMemeTrade());
+    let outcome: Promise<void>;
     await act(async () => {
       outcome = result.current.trade({
         side: "SELL",
@@ -147,16 +119,10 @@ describe("useMemeTrade on Base when the service records a delivered trade as fai
       });
       await vi.runAllTimersAsync();
     });
-    await expect(outcome!).resolves.toEqual({
-      outcome: "delivered",
-      swapId: "swap-1",
-      requestId: null,
-      txHash: "0xswap",
-    });
-    expect(result.current.phase).toBe("delivered");
+    await expect(outcome!).resolves.toBeUndefined();
+    expect(result.current.phase).toBe("confirmed");
     expect(result.current.received).toEqual({ amount: "1.96", symbol: "USDC" });
     expect(result.current.error).toBeNull();
-    expect(result.current.swapId).toBe("swap-1");
     // The proof is the receipt the send already holds; no balance is read.
     expect(chain.readBaseTokenBalance).not.toHaveBeenCalled();
     // And the same receipt moves the cached portfolio before any re-read.
@@ -165,44 +131,6 @@ describe("useMemeTrade on Base when the service records a delivered trade as fai
       WALLET,
       delivered(USDC, 1_960_000n).logs
     );
-  });
-
-  it("logs the mismatch with the swap and the hash", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    await act(async () => {
-      void result.current.trade({
-        side: "SELL",
-        tokenAddress: "0xc0ffee",
-        amount: "1",
-        chainId: 8453,
-      });
-      await vi.runAllTimersAsync();
-    });
-    expect(warn).toHaveBeenCalledWith(
-      "[meme] swap swap-1 delivered on-chain (0xswap) but the trade service recorded FAILED (request none)"
-    );
-    warn.mockRestore();
-  });
-
-  it("is `confirmed` only when the service says CONFIRMED", async () => {
-    api.fetchSwapStatus.mockResolvedValue({ swapId: "swap-1", status: "CONFIRMED", updatedAt: "" });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<TradeResult>;
-    await act(async () => {
-      outcome = result.current.trade({
-        side: "SELL",
-        tokenAddress: "0xc0ffee",
-        amount: "1",
-        chainId: 8453,
-      });
-      await vi.runAllTimersAsync();
-    });
-    await expect(outcome!).resolves.toMatchObject({ outcome: "confirmed", swapId: "swap-1" });
-    expect(result.current.phase).toBe("confirmed");
-    expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
   });
 });
 
@@ -225,19 +153,14 @@ describe("useMemeTrade on Base when the service refuses the second registration"
   beforeEach(() => {
     vi.useFakeTimers();
     window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`])
+      "wsws.meme-linked.v1",
+      JSON.stringify([`did:privy:u1:${WALLET.toLowerCase()}`])
     );
     api.quoteSwap.mockResolvedValue(twoCalls);
     api.registerSubmission
       .mockResolvedValueOnce({ swapId: "swap-1", status: "SUBMITTED", callIndex: 0 })
       .mockRejectedValueOnce(
-        new TradeApiError(
-          "SWAP_ALREADY_SUBMITTED",
-          "Swap cannot accept another submission.",
-          409,
-          "req-409"
-        )
+        new TradeApiError("SWAP_ALREADY_SUBMITTED", "Swap cannot accept another submission.", 409)
       );
     chain.evmSend
       .mockResolvedValueOnce({ hash: "0xapprove", logs: [] })
@@ -249,9 +172,9 @@ describe("useMemeTrade on Base when the service refuses the second registration"
     vi.clearAllMocks();
   });
 
-  it("ends in `delivered` on the on-chain proof, keeping the 409's requestId for the screen", async () => {
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<TradeResult>;
+  it("finishes the trade on the on-chain proof and points at the swap hash", async () => {
+    const { result } = renderHook(() => useMemeTrade());
+    let outcome: Promise<void>;
     await act(async () => {
       outcome = result.current.trade({
         side: "BUY",
@@ -261,20 +184,12 @@ describe("useMemeTrade on Base when the service refuses the second registration"
       });
       await vi.runAllTimersAsync();
     });
-    await expect(outcome!).resolves.toEqual({
-      outcome: "delivered",
-      swapId: "swap-1",
-      requestId: "req-409",
-      txHash: "0xswap",
-    });
-    expect(result.current.phase).toBe("delivered");
+    await expect(outcome!).resolves.toBeUndefined();
+    expect(result.current.phase).toBe("confirmed");
     expect(result.current.error).toBeNull();
     expect(result.current.settled).toEqual({ txHash: "0xswap", chainId: 8453 });
-    expect(result.current.requestId).toBe("req-409");
     // Both calls were sent; the refused registration did not stop the swap.
     expect(chain.evmSend).toHaveBeenCalledTimes(2);
-    // Polling would only repeat the verdict the 409 already gave.
-    expect(api.fetchSwapStatus).not.toHaveBeenCalled();
   });
 
   it("still fails when nothing was delivered", async () => {
@@ -282,7 +197,7 @@ describe("useMemeTrade on Base when the service refuses the second registration"
     chain.evmSend
       .mockResolvedValueOnce({ hash: "0xapprove", logs: [] })
       .mockResolvedValueOnce({ hash: "0xswap", logs: [] });
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
+    const { result } = renderHook(() => useMemeTrade());
     let outcome: Promise<unknown>;
     await act(async () => {
       outcome = result.current
@@ -292,10 +207,6 @@ describe("useMemeTrade on Base when the service refuses the second registration"
     });
     await expect(outcome!).resolves.toBeInstanceOf(TradeApiError);
     expect(result.current.phase).toBe("failed");
-    // The error itself is kept, code and requestId included, so the screen
-    // can choose its own copy and show the reference; not a flattened string.
-    expect(result.current.error).toBeInstanceOf(TradeApiError);
-    expect((result.current.error as TradeApiError).requestId).toBe("req-409");
   });
 });
 
@@ -306,8 +217,8 @@ describe("useMemeTrade status polling", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`])
+      "wsws.meme-linked.v1",
+      JSON.stringify([`did:privy:u1:${WALLET.toLowerCase()}`])
     );
     api.quoteSwap.mockResolvedValue(quote);
     api.registerSubmission.mockResolvedValue({ swapId: "swap-1", status: "SUBMITTED" });
@@ -325,8 +236,8 @@ describe("useMemeTrade status polling", () => {
   });
 
   it("asks at 2, 5, 10 and 18 seconds rather than every 4", async () => {
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<TradeResult>;
+    const { result } = renderHook(() => useMemeTrade());
+    let outcome: Promise<void>;
     await act(async () => {
       outcome = result.current.trade({
         side: "SELL",
@@ -353,624 +264,7 @@ describe("useMemeTrade status polling", () => {
     await act(() => vi.advanceTimersByTimeAsync(8_000));
     expect(api.fetchSwapStatus).toHaveBeenCalledTimes(5);
 
-    await expect(outcome!).resolves.toMatchObject({ outcome: "confirmed", swapId: "swap-1" });
+    await expect(outcome!).resolves.toBeUndefined();
     expect(result.current.phase).toBe("confirmed");
-  });
-
-  // The contract says to poll until a terminal state, and the service can
-  // sit on CONFIRMING for as long as its verifier takes. A poll with no end
-  // holds the sheet shut forever; past the ceiling the trade is `pending`:
-  // the sheet may close, the swap stays in the transactions list, and the
-  // service's status is still the only thing that will call it confirmed.
-  it("gives up as `pending` after ten minutes without a terminal state", async () => {
-    api.fetchSwapStatus.mockReset();
-    api.fetchSwapStatus.mockResolvedValue({
-      swapId: "swap-1",
-      status: "CONFIRMING",
-      updatedAt: "",
-    });
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<TradeResult>;
-    await act(async () => {
-      outcome = result.current.trade({
-        side: "SELL",
-        tokenAddress: "0xc0ffee",
-        amount: "1",
-        chainId: 8453,
-      });
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    // Nine minutes in: still asking, still honest about it.
-    await act(() => vi.advanceTimersByTimeAsync(9 * 60_000));
-    expect(result.current.phase).toBe("confirming");
-    // The poll that crosses the ten-minute mark (the cadence lands at 602 s)
-    // is the last one.
-    await act(() => vi.advanceTimersByTimeAsync(70_000));
-    await expect(outcome!).resolves.toEqual({
-      outcome: "pending",
-      swapId: "swap-1",
-      requestId: null,
-      txHash: "0xhash",
-    });
-    expect(result.current.phase).toBe("pending");
-    expect(result.current.error).toBeNull();
-    expect(result.current.swapId).toBe("swap-1");
-    const polls = api.fetchSwapStatus.mock.calls.length;
-    // And it really stopped: no poll lands after the ceiling.
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(api.fetchSwapStatus).toHaveBeenCalledTimes(polls);
-  });
-});
-
-// The bundler accepted the user operation but never produced a receipt
-// (lib/trade/sponsor throws SubmittedEvmOperationError with the operation's
-// hash). The contract accepts `{ userOperationHash }` for exactly this case,
-// so the call is registered with it and the status poll decides the outcome,
-// instead of the trade reading "failed" with nothing registered.
-describe("useMemeTrade on Base when only a user-operation hash comes back", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`])
-    );
-    api.quoteSwap.mockResolvedValue(quote);
-    api.registerSubmission.mockResolvedValue({ swapId: "swap-1", status: "SUBMITTED" });
-    chain.evmSend.mockRejectedValue(new SubmittedEvmOperationError("0xuop"));
-    api.fetchSwapStatus
-      .mockResolvedValueOnce({ swapId: "swap-1", status: "CONFIRMING", updatedAt: "" })
-      .mockResolvedValue({ swapId: "swap-1", status: "CONFIRMED", updatedAt: "" });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.clearAllMocks();
-  });
-
-  it("registers the user-operation hash and continues to the poll", async () => {
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<TradeResult>;
-    await act(async () => {
-      outcome = result.current.trade({
-        side: "BUY",
-        tokenAddress: "0xc0ffee",
-        amount: "1",
-        chainId: 8453,
-      });
-      await vi.runAllTimersAsync();
-    });
-    await expect(outcome!).resolves.toMatchObject({ outcome: "confirmed", swapId: "swap-1" });
-    expect(api.registerSubmission).toHaveBeenCalledTimes(1);
-    const [swapId, callIndex, wallet, submission] = api.registerSubmission.mock.calls[0];
-    expect(swapId).toBe("swap-1");
-    expect(callIndex).toBe(0);
-    expect(wallet).toBe(WALLET);
-    expect(submission).toEqual({ userOperationHash: "0xuop" });
-    expect(submission).not.toHaveProperty("transactionHash");
-    expect(api.fetchSwapStatus).toHaveBeenCalled();
-    expect(result.current.phase).toBe("confirmed");
-    // A user-operation hash is not a transaction hash; nothing to share yet.
-    expect(result.current.settled).toBeNull();
-  });
-});
-
-// Quote failures and the Idempotency-Key. The contract: a new UUID per user
-// action; reuse the same key ONLY when retrying the exact same request, which
-// is what it asks for on QUOTE_PROVIDER_ERROR ("retry carefully with the same
-// idempotency key").
-describe("tradeRef", () => {
-  it("joins the swap and request ids, and never renders an empty reference", () => {
-    expect(tradeRef("swap-1", "req-1")).toBe("swap-1 · req-1");
-    expect(tradeRef("swap-1", null)).toBe("swap-1");
-    expect(tradeRef(null, null)).toBe("—");
-  });
-});
-
-describe("useMemeTrade quote retries", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`])
-    );
-    api.registerSubmission.mockResolvedValue({ swapId: "swap-1", status: "SUBMITTED" });
-    chain.evmSend.mockResolvedValue({ hash: "0xhash", logs: [] });
-    api.fetchSwapStatus.mockResolvedValue({ swapId: "swap-1", status: "CONFIRMED", updatedAt: "" });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.clearAllMocks();
-  });
-
-  const keyOf = (call: unknown[]) => call[1] as string;
-
-  it("retries QUOTE_PROVIDER_ERROR once, 1.5 s later, with the same key", async () => {
-    api.quoteSwap
-      .mockRejectedValueOnce(new TradeApiError("QUOTE_PROVIDER_ERROR", "0x down", 502, "req-q1"))
-      .mockResolvedValueOnce(quote);
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<TradeResult>;
-    await act(async () => {
-      outcome = result.current.trade({
-        side: "SELL",
-        tokenAddress: "0xc0ffee",
-        amount: "1",
-        chainId: 8453,
-      });
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(api.quoteSwap).toHaveBeenCalledTimes(1);
-    await act(() => vi.advanceTimersByTimeAsync(1_499));
-    expect(api.quoteSwap).toHaveBeenCalledTimes(1);
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(api.quoteSwap).toHaveBeenCalledTimes(2);
-    expect(keyOf(api.quoteSwap.mock.calls[0])).toBe(keyOf(api.quoteSwap.mock.calls[1]));
-    await act(() => vi.runAllTimersAsync());
-    await expect(outcome!).resolves.toMatchObject({ outcome: "confirmed", swapId: "swap-1" });
-  });
-
-  it("gives up after the second provider failure", async () => {
-    api.quoteSwap.mockRejectedValue(
-      new TradeApiError("QUOTE_PROVIDER_ERROR", "0x down", 502, "req-q2")
-    );
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<unknown>;
-    await act(async () => {
-      outcome = result.current
-        .trade({ side: "SELL", tokenAddress: "0xc0ffee", amount: "1", chainId: 8453 })
-        .catch((e: unknown) => e);
-      await vi.runAllTimersAsync();
-    });
-    await expect(outcome!).resolves.toBeInstanceOf(TradeApiError);
-    expect(api.quoteSwap).toHaveBeenCalledTimes(2);
-    expect(result.current.phase).toBe("failed");
-  });
-
-  it("does not retry any other quote failure", async () => {
-    api.quoteSwap.mockRejectedValue(new TradeApiError("NO_SWAP_ROUTE", "no route", 422, "req-q3"));
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<unknown>;
-    await act(async () => {
-      outcome = result.current
-        .trade({ side: "SELL", tokenAddress: "0xc0ffee", amount: "1", chainId: 8453 })
-        .catch((e: unknown) => e);
-      await vi.runAllTimersAsync();
-    });
-    await expect(outcome!).resolves.toBeInstanceOf(TradeApiError);
-    expect(api.quoteSwap).toHaveBeenCalledTimes(1);
-  });
-
-  it("quotes again with a FRESH key after relinking on WALLET_OWNERSHIP_MISMATCH", async () => {
-    api.createWalletChallenge.mockResolvedValue({ challengeId: "c1", message: "m", expiresAt: "" });
-    api.verifyWallet.mockResolvedValue({});
-    api.quoteSwap
-      .mockRejectedValueOnce(new TradeApiError("WALLET_OWNERSHIP_MISMATCH", "not linked", 403))
-      .mockResolvedValueOnce(quote);
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    let outcome: Promise<TradeResult>;
-    await act(async () => {
-      outcome = result.current.trade({
-        side: "SELL",
-        tokenAddress: "0xc0ffee",
-        amount: "1",
-        chainId: 8453,
-      });
-      await vi.runAllTimersAsync();
-    });
-    await expect(outcome!).resolves.toMatchObject({ outcome: "confirmed", swapId: "swap-1" });
-    expect(api.quoteSwap).toHaveBeenCalledTimes(2);
-    // A relink is a new user action as far as the service is concerned.
-    expect(keyOf(api.quoteSwap.mock.calls[0])).not.toBe(keyOf(api.quoteSwap.mock.calls[1]));
-  });
-});
-
-// The preview is the first request the trade service sees for an amount, so
-// the consent gate sits on it: for a LOW_LIQUIDITY token no preview (and so no
-// quote) leaves the client until the user has accepted the warning.
-describe("useMemePreview", () => {
-  const LOW = { code: "LOW_LIQUIDITY", message: "Liquidity is below $50,000." };
-  const input = {
-    side: "BUY" as const,
-    tokenAddress: "0xthin",
-    amount: "5",
-    walletAddress: WALLET,
-    chainId: 8453,
-  };
-  const previewBody = (expiresAt: string) => ({
-    side: "BUY",
-    sellToken: { address: USDC, symbol: "USDC" },
-    buyToken: { address: "0xthin", symbol: "THIN" },
-    sellAmountAtomic: "5000000",
-    sellAmountFormatted: "5",
-    expectedBuyAmountAtomic: "4000",
-    expectedBuyAmountFormatted: "4000",
-    minimumBuyAmountAtomic: "3900",
-    minimumBuyAmountFormatted: "3900",
-    priceImpactBps: 12,
-    slippageBps: 100,
-    platformFeeAmountAtomic: "25000",
-    platformFeeAmountFormatted: "0.025",
-    riskLevel: "HIGH",
-    warnings: [LOW],
-    expiresAt,
-  });
-
-  function wrapper({ children }: { children: ReactNode }) {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  }
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.clearAllMocks();
-  });
-
-  it("sends no preview for a LOW_LIQUIDITY token until the warning is accepted", async () => {
-    api.previewSwap.mockResolvedValue(previewBody(new Date(Date.now() + 60_000).toISOString()));
-    const token = memeToken({ symbol: "THINA", address: "0xthina", warnings: [LOW] });
-    const { result } = renderHook(
-      () => {
-        const consent = useRiskConsent(token, "5");
-        const preview = useMemePreview(
-          { ...input, tokenAddress: token.address },
-          consent.consented
-        );
-        return { consent, preview };
-      },
-      { wrapper }
-    );
-    // Long enough for an enabled query to have fired.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect(api.previewSwap).not.toHaveBeenCalled();
-    expect(result.current.preview.quote).toBeNull();
-
-    act(() => result.current.consent.accept());
-    await waitFor(() => expect(api.previewSwap).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(result.current.preview.quote?.platformFeeAmountFormatted).toBe("0.025")
-    );
-  });
-
-  it("previews a token without the warning on the amount it is given", async () => {
-    api.previewSwap.mockResolvedValue(previewBody(new Date(Date.now() + 60_000).toISOString()));
-    const token = memeToken({ symbol: "FINE", address: "0xfine", warnings: [] });
-    renderHook(
-      () =>
-        useMemePreview(
-          { ...input, tokenAddress: token.address },
-          useRiskConsent(token, "5").consented
-        ),
-      { wrapper }
-    );
-    await waitFor(() => expect(api.previewSwap).toHaveBeenCalledTimes(1));
-    expect(api.previewSwap).toHaveBeenCalledWith(
-      { side: "BUY", tokenAddress: "0xfine", amount: "5", walletAddress: WALLET },
-      8453
-    );
-  });
-
-  it("marks the quote expired at its expiresAt and stops handing it out", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.previewSwap.mockResolvedValue(previewBody(new Date(Date.now() + 5_000).toISOString()));
-    const { result } = renderHook(() => useMemePreview(input, true), { wrapper });
-    await waitFor(() => expect(result.current.quote).not.toBeNull());
-    expect(result.current.expired).toBe(false);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5_100);
-    });
-    expect(result.current.expired).toBe(true);
-    expect(result.current.quote).toBeNull();
-    expect(typeof result.current.refetch).toBe("function");
-  });
-});
-
-// A Solana quote states its platform fee in USDC base units. Once that quote is
-// in hand the trade hook carries the fee, read as a bigint at six decimals, so
-// the sheet can show exactly what the service quoted.
-describe("useMemeTrade on Solana", () => {
-  const SOL_WALLET = "So1WalletCaseSensitive11111111111111111111";
-  const solanaQuote = (fee?: string) => ({
-    swapId: "sol-1",
-    unsignedTransactionBase64: "AAAA",
-    platformFeeTokenAddress: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    ...(fee === undefined ? {} : { platformFeeAmountAtomic: fee }),
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
-  });
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:solana:${SOL_WALLET}`])
-    );
-    solana.send.mockResolvedValue("5igSignature");
-    api.registerSolanaSubmission.mockResolvedValue({ swapId: "sol-1", status: "SUBMITTED" });
-    api.fetchSwapStatus.mockResolvedValue({ swapId: "sol-1", status: "CONFIRMED", updatedAt: "" });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.clearAllMocks();
-  });
-
-  async function runSolanaBuy() {
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    await act(async () => {
-      const done = result.current.trade({
-        side: "BUY",
-        tokenAddress: "BonkMint",
-        amount: "5",
-        chainId: 101,
-      });
-      await vi.runAllTimersAsync();
-      await done;
-    });
-    return result;
-  }
-
-  it("carries the quote's platform fee in USDC, every base unit kept", async () => {
-    api.quoteSolanaSwap.mockResolvedValue(solanaQuote("123456789012345678901"));
-    const result = await runSolanaBuy();
-    expect(result.current.phase).toBe("confirmed");
-    expect(result.current.quotedFee).toBe("123456789012345.678901");
-  });
-
-  it("has no fee to show when the quote states none", async () => {
-    api.quoteSolanaSwap.mockResolvedValue(solanaQuote());
-    const result = await runSolanaBuy();
-    expect(result.current.quotedFee).toBeNull();
-  });
-
-  /*
-    A swap that opens an associated token account names its rent payer inside
-    that instruction, and the sponsor taking the fee-payer seat does not change
-    it. Without prefundRent the rent falls on the taker's own wallet, which for
-    somebody selling a token is the wallet with no SOL in it — seen live as
-    "Transfer: insufficient lamports 861525, need 1488440" on a USDC sell.
-  */
-  it("asks the sponsor to cover token-account rent, not the taker", async () => {
-    api.quoteSolanaSwap.mockResolvedValue(solanaQuote());
-    await runSolanaBuy();
-    expect(solana.send).toHaveBeenCalledWith(expect.objectContaining({ prefundRent: true }));
-  });
-});
-
-// The contract: "refresh summary and open positions after a swap reaches
-// CONFIRMED". The portfolio is built from confirmed swaps only, so a delivered
-// or pending trade has nothing to show there yet. All four portfolio queries
-// sit under one key prefix and are invalidated together, and only then.
-describe("useMemeTrade refreshes the service portfolio", () => {
-  const PORTFOLIO = { queryKey: [...memePortfolioKeys.all] };
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`])
-    );
-    api.quoteSwap.mockResolvedValue(quote);
-    api.registerSubmission.mockResolvedValue({ swapId: "swap-1", status: "SUBMITTED" });
-    chain.evmSend.mockResolvedValue(delivered(USDC, 1_960_000n));
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.clearAllMocks();
-  });
-
-  async function sell(advance: () => Promise<unknown>) {
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    await act(async () => {
-      void result.current
-        .trade({ side: "SELL", tokenAddress: "0xc0ffee", amount: "1", chainId: 8453 })
-        .catch(() => undefined);
-      await advance();
-    });
-    return { invalidate, result };
-  }
-
-  it("invalidates every portfolio query when the swap is CONFIRMED", async () => {
-    api.fetchSwapStatus.mockResolvedValue({ swapId: "swap-1", status: "CONFIRMED", updatedAt: "" });
-    const { invalidate, result } = await sell(() => vi.runAllTimersAsync());
-    expect(result.current.phase).toBe("confirmed");
-    expect(invalidate).toHaveBeenCalledWith(PORTFOLIO);
-  });
-
-  it("does not on a delivered trade the service recorded as FAILED", async () => {
-    api.fetchSwapStatus.mockResolvedValue({ swapId: "swap-1", status: "FAILED", updatedAt: "" });
-    const { invalidate, result } = await sell(() => vi.runAllTimersAsync());
-    expect(result.current.phase).toBe("delivered");
-    expect(invalidate).not.toHaveBeenCalledWith(PORTFOLIO);
-  });
-
-  it("does not on a trade still pending at the poll ceiling", async () => {
-    api.fetchSwapStatus.mockResolvedValue({
-      swapId: "swap-1",
-      status: "CONFIRMING",
-      updatedAt: "",
-    });
-    const { invalidate, result } = await sell(() => vi.advanceTimersByTimeAsync(11 * 60_000));
-    expect(result.current.phase).toBe("pending");
-    expect(invalidate).not.toHaveBeenCalledWith(PORTFOLIO);
-  });
-
-  it("invalidates on a CONFIRMED Solana swap too", async () => {
-    const SOL_WALLET = "So1WalletCaseSensitive11111111111111111111";
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:solana:${SOL_WALLET}`])
-    );
-    solana.send.mockResolvedValue("5igSignature");
-    api.quoteSolanaSwap.mockResolvedValue({
-      swapId: "sol-1",
-      unsignedTransactionBase64: "AAAA",
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    });
-    api.registerSolanaSubmission.mockResolvedValue({ swapId: "sol-1", status: "SUBMITTED" });
-    api.fetchSwapStatus.mockResolvedValue({ swapId: "sol-1", status: "CONFIRMED", updatedAt: "" });
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    await act(async () => {
-      void result.current.trade({
-        side: "BUY",
-        tokenAddress: "BonkMint",
-        amount: "5",
-        chainId: 101,
-      });
-      await vi.runAllTimersAsync();
-    });
-    expect(result.current.phase).toBe("confirmed");
-    expect(invalidate).toHaveBeenCalledWith(PORTFOLIO);
-  });
-});
-
-describe("the wallet-link cache is keyed by identity", () => {
-  // v2 keyed on the wallet alone, so an entry said "linked" without saying to
-  // whom. A second identity on the same device then skipped the link it
-  // actually needed, and the quote came back WALLET_OWNERSHIP_MISMATCH:
-  // "Wallet is not linked to the authenticated identity."
-  beforeEach(() => {
-    vi.useFakeTimers();
-    // Call history accumulates across tests in this file; these assertions are
-    // about whether THIS test signed, so the counters start clean.
-    api.createWalletChallenge.mockClear();
-    api.verifyWallet.mockClear();
-    api.createWalletChallenge.mockResolvedValue({ challengeId: "c1", message: "sign me" });
-    api.verifyWallet.mockResolvedValue({ ok: true });
-    api.quoteSwap.mockResolvedValue(quote);
-    api.registerSubmission.mockResolvedValue({ swapId: "swap-1", status: "SUBMITTED" });
-    api.fetchSwapStatus.mockResolvedValue({ status: "CONFIRMED", swapId: "swap-1" });
-    chain.evmSend.mockResolvedValue({ hash: "0xhash", receipt: { logs: [] } });
-  });
-  afterEach(() => vi.useRealTimers());
-
-  it("links again when the cached entry belongs to another identity", async () => {
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`someone-else:${WALLET.toLowerCase()}`])
-    );
-
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    await act(async () => {
-      void result.current
-        .trade({ side: "SELL", tokenAddress: "0xc0ffee", amount: "1", chainId: 8453 })
-        .catch(() => {});
-      await vi.runAllTimersAsync();
-    });
-
-    expect(api.createWalletChallenge).toHaveBeenCalled();
-  });
-
-  it("trusts a cached entry for this identity and skips the signature", async () => {
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`])
-    );
-
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    await act(async () => {
-      void result.current
-        .trade({ side: "SELL", tokenAddress: "0xc0ffee", amount: "1", chainId: 8453 })
-        .catch(() => {});
-      await vi.runAllTimersAsync();
-    });
-
-    expect(api.createWalletChallenge).not.toHaveBeenCalled();
-  });
-});
-
-// Reported 2026-09-20: a user could not sell their DOGE. Every preview row read
-// "—" under "This wallet isn't linked to your account yet", and it never
-// recovered. The browser held a stale "already linked" hint, so the relink the
-// preview asks for returned without doing anything, and the next preview failed
-// the same way, forever.
-describe("useMemeTrade linking for a preview the service refused", () => {
-  beforeEach(() => {
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`])
-    );
-    api.createWalletChallenge.mockResolvedValue({
-      challengeId: "c1",
-      message: "m",
-      expiresAt: "",
-    });
-    api.verifyWallet.mockResolvedValue({ walletAddress: WALLET });
-  });
-  afterEach(() => {
-    window.localStorage.clear();
-    vi.clearAllMocks();
-  });
-
-  it("links again even when the browser believes the wallet is already linked", async () => {
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    await act(async () => {
-      await result.current.linkForPreview(8453);
-    });
-    expect(api.createWalletChallenge).toHaveBeenCalledWith(WALLET);
-    expect(api.verifyWallet).toHaveBeenCalled();
-    expect(result.current.phase).toBe("idle");
-  });
-
-  // The hint is per wallet. Linking Base again must not throw away the Solana
-  // wallet's hint and charge the user a second signature for an unrelated chain.
-  it("keeps the other chain's hint", async () => {
-    window.localStorage.setItem(
-      "wsws.meme-linked.v3",
-      JSON.stringify([`${UID}:${WALLET.toLowerCase()}`, `${UID}:solana:SoLwallet`])
-    );
-    const { result } = renderHook(() => useMemeTrade(), { wrapper: tradeWrapper });
-    await act(async () => {
-      await result.current.linkForPreview(8453);
-    });
-    const kept = JSON.parse(window.localStorage.getItem("wsws.meme-linked.v3") ?? "[]") as string[];
-    expect(kept).toContain(`${UID}:solana:SoLwallet`);
-  });
-});
-
-// Reported 2026-09-19: a user could not sell, and it never recovered.
-describe("useMemeTrade relinking after a preview the service refused", () => {
-  const mismatch = () => new TradeApiError("WALLET_OWNERSHIP_MISMATCH", "not linked", 403);
-
-  afterEach(() => {
-    window.localStorage.clear();
-    vi.clearAllMocks();
-  });
-
-  it("tries again after a link attempt fails", async () => {
-    const link = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("wallet still connecting"))
-      .mockResolvedValueOnce(undefined);
-    const refetch = vi.fn();
-
-    const { rerender } = renderHook(
-      ({ error }: { error: unknown }) => usePreviewRelink(error, 8453, link, refetch),
-      { initialProps: { error: mismatch() as unknown } }
-    );
-    await waitFor(() => expect(link).toHaveBeenCalledTimes(1));
-
-    rerender({ error: mismatch() });
-
-    await waitFor(() => expect(link).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(refetch).toHaveBeenCalled());
-  });
-
-  // The original guard: after a successful link, a refusal is a real one.
-  it("does not link twice when the link succeeded and the refusal stands", async () => {
-    const link = vi.fn().mockResolvedValue(undefined);
-    const refetch = vi.fn();
-
-    const { rerender } = renderHook(
-      ({ error }: { error: unknown }) => usePreviewRelink(error, 8453, link, refetch),
-      { initialProps: { error: mismatch() as unknown } }
-    );
-    await waitFor(() => expect(link).toHaveBeenCalledTimes(1));
-
-    rerender({ error: mismatch() });
-
-    await waitFor(() => expect(refetch).toHaveBeenCalled());
-    expect(link).toHaveBeenCalledTimes(1);
   });
 });

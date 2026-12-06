@@ -132,16 +132,10 @@ function sponsorPairsFor(
 // not own the policy. Anything else is the request's own outcome.
 // A bundler-sponsorship policy answers the paymaster path "Unsupported Policy
 // Type"; that pair can never serve this path, the same as a missing policy.
-// "<NETWORK> is not enabled for this app" is the same shape one level up: the
-// Alchemy app behind this key has never had the network switched on (seen
-// live for HyperEVM, Monad and ApeChain on one of five apps), so its policy
-// cannot sponsor there whatever it says — and another pair's can.
 const PAIR_REJECTED =
-  /policy not found|policy id\(s\) not found|unsupported policy type|does not support bundler sponsorship|is not enabled for this app|must be authenticated|not authorized|unauthorized|invalid api key/i;
+  /policy not found|policy id\(s\) not found|unsupported policy type|must be authenticated|not authorized|unauthorized|invalid api key/i;
 
 function pairCannotServe(status: number, text: string): "capacity" | "rejected" | null {
-  // BSO returns the spending-limit failure inside a 200, while the paymaster
-  // path can return the same condition as an HTTP 429.
   if ((status === 429 || status === 200) && MONTHLY_CAPACITY_EXHAUSTED.test(text)) {
     return "capacity";
   }
@@ -176,14 +170,7 @@ function withPaymasterPolicy(call: RpcCall, policyId: string): RpcCall {
 }
 
 export async function forwardAlchemyBundlerRequest(req: NextRequest, network: string) {
-  // Consume the request stream while the access token is being verified. A
-  // cold verification can outlive the browser transport timeout; reading the
-  // body afterwards then produces null and makes a valid user operation look
-  // malformed.
-  const [claims, body] = await Promise.all([
-    verifyRequest(req),
-    req.json().catch(() => null) as Promise<unknown>,
-  ]);
+  const claims = await verifyRequest(req);
   if (!claims) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -199,6 +186,7 @@ export async function forwardAlchemyBundlerRequest(req: NextRequest, network: st
     return NextResponse.json({ error: "Alchemy API key is missing" }, { status: 503 });
   }
 
+  const body = await req.json().catch(() => null);
   const calls = (Array.isArray(body) ? body : [body]) as Array<RpcCall | null>;
   if (
     calls.length === 0 ||
@@ -238,40 +226,24 @@ export async function forwardAlchemyBundlerRequest(req: NextRequest, network: st
 
   try {
     let last: { response: Response; text: string } | null = null;
-    let lastNetworkError: unknown = null;
     // A pair that is misconfigured (no policy, wrong type) could never have
     // served; if any pair that could serve is out of capacity, capacity is
     // the true reason nothing sponsored.
     let anyExhausted = false;
     for (const pair of pairs) {
-      let response: Response;
-      let text: string;
-      try {
-        response = await fetch(`https://${target.alchemyHost}/v2/${pair.key}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(target.sponsorshipMode === "bso" && needsPolicy
-              ? { "x-alchemy-policy-id": pair.policyId }
-              : {}),
-          },
-          body: JSON.stringify(bodyFor(pair.policyId)),
-          signal: AbortSignal.timeout(30_000),
-          cache: "no-store",
-        });
-        text = await response.text();
-      } catch (error) {
-        // A network failure is not evidence that the account or policy is
-        // unusable. Continue through the independent key pool before making
-        // the user retry the operation.
-        lastNetworkError = error;
-        markAlchemyKeyBlocked(pair.key, RATE_LIMIT_COOLDOWN_MS);
-        console.warn(
-          `Alchemy sponsorship for ${network}: pair ${pair.index} could not be reached, trying the next`,
-          error instanceof Error ? `${error.name}: ${error.message}`.slice(0, 200) : "Unknown error"
-        );
-        continue;
-      }
+      const response = await fetch(`https://${target.alchemyHost}/v2/${pair.key}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(target.sponsorshipMode === "bso" && needsPolicy
+            ? { "x-alchemy-policy-id": pair.policyId }
+            : {}),
+        },
+        body: JSON.stringify(bodyFor(pair.policyId)),
+        signal: AbortSignal.timeout(30_000),
+        cache: "no-store",
+      });
+      const text = await response.text();
       const verdict = pairCannotServe(response.status, text);
       if (verdict === null) {
         logRpcErrors(network, calls, text);
@@ -300,10 +272,6 @@ export async function forwardAlchemyBundlerRequest(req: NextRequest, network: st
       last = { response, text };
     }
 
-    // A failed fetch leaves that pair's capacity unknown. If no later pair
-    // succeeded, report a retryable provider outage instead of incorrectly
-    // claiming that every sponsorship account is exhausted.
-    if (lastNetworkError) throw lastNetworkError;
     if (!last) throw new Error("No Alchemy pair could be tried");
     if (anyExhausted) {
       // The one condition here that is an operations alarm, not weather: no
@@ -328,8 +296,7 @@ export async function forwardAlchemyBundlerRequest(req: NextRequest, network: st
     });
   } catch (error) {
     console.error(`Alchemy bundler proxy failed for ${network}:`, error);
-    const timedOut =
-      error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
     return NextResponse.json(
       {
         error: timedOut ? "Alchemy bundler timed out" : "Alchemy bundler is unavailable",

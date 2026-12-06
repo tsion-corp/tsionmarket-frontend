@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { TextAreaField, TextField } from "@/features/earn/components/form-field";
 import { TalentProfileForm } from "@/features/earn/components/talent-profile-form";
@@ -9,16 +9,16 @@ import { ImageUploadField } from "@/features/earn/components/image-upload-field"
 import { useCreateSubmission } from "@/features/earn/hooks/use-earn-submission";
 import { useTalentProfile } from "@/features/earn/hooks/use-earn-talent";
 import { useScrollToFirstError } from "@/hooks/use-scroll-to-first-error";
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { useWallets } from "@privy-io/react-auth";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
+import { track } from "@/lib/analytics/mixpanel";
 import type {
   Attachment,
   CompensationType,
   Deliverable,
   EligibilityQuestion,
 } from "@/features/earn/lib/api/types";
-import { useRequireSession } from "@/hooks/use-require-session";
 
 interface SubmitSheetProps {
   open: boolean;
@@ -47,14 +47,18 @@ export function SubmitSheet({
   compensationType = "fixed",
   rewardToken = "USDC",
 }: SubmitSheetProps) {
-  const requireSession = useRequireSession();
   const create = useCreateSubmission();
 
+  // Opening the entry form is the start of an application; the pair with
+  // earn_application_submitted is what makes the drop-off measurable.
+  useEffect(() => {
+    if (open) track("earn_application_started", { listing_id: listingId });
+  }, [open, listingId]);
   const { profile, needsProfile, isLoading: profileLoading } = useTalentProfile();
-  const { evmAddress } = useAuthSession();
+  const { wallets } = useWallets();
   // Recorded with the entry so a winner can be paid without having opened the
   // profile form. Waiting for that left winners unpayable.
-  const walletAddress = evmAddress ?? undefined;
+  const walletAddress = wallets.find((w) => w.walletClientType === "privy")?.address;
   const [link, setLink] = useState("");
   const [otherInfo, setOtherInfo] = useState("");
   const [telegram, setTelegram] = useState("");
@@ -83,7 +87,6 @@ export function SubmitSheet({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!requireSession("submit")) return;
     const found: Record<string, string> = {};
     if (!link.trim()) found.link = "Add a link to your work.";
     if (wantsAsk) {
@@ -118,6 +121,7 @@ export function SubmitSheet({
         ...(attachments.length ? { attachments } : {}),
         ...(wantsAsk ? { ask: Number(ask) } : {}),
       });
+      track("earn_application_submitted", { listing_id: listingId });
       toast.success("Your entry is in. Good luck.", { id });
       reset();
       onClose();

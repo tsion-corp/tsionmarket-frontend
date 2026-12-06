@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { usePrivy } from "@privy-io/react-auth";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { FlagIcon } from "@/components/ui/flag-icon";
 import { useFx } from "@/hooks/use-fx";
@@ -12,9 +12,9 @@ import {
   useRampOrder,
 } from "@/features/remit/hooks/use-offramp";
 import { useSendToken } from "@/hooks/use-withdraw";
-import { isSubmittedEvmOperationError } from "@/lib/trade/sponsor";
 import { formatAmount } from "@/lib/trade/math";
 import { friendlyError } from "@/lib/errors";
+import { getWalletAddress } from "@/lib/user";
 import { maskNumber } from "@/features/remit/lib/cross-border";
 import {
   OFFRAMP_ORIGIN,
@@ -27,6 +27,7 @@ import {
 } from "@/features/remit/lib/offramp";
 import { clearPendingRemit, savePendingRemit } from "@/features/remit/lib/pending";
 import { toast } from "@/lib/toast";
+import { track } from "@/lib/analytics/mixpanel";
 import type { RemitForm } from "@/features/remit/components/remit-types";
 
 interface ReviewStepProps {
@@ -39,12 +40,8 @@ interface ReviewStepProps {
 // The send is a small machine, not a pile of booleans: idle -> creating (the
 // order) -> funding (the USDC transfer) -> tracking (the payout poll). A
 // funding failure lands in fundFailed with the order kept, so retrying sends
-// to the SAME deposit address instead of minting a fresh order. fundUnconfirmed
-// is different from fundFailed: the sponsored send reached the bundler and may
-// already have landed, so there is no retry button for it — resending here
-// would risk paying the deposit address twice (ADR: see
-// lib/trade/sponsor.ts's SubmittedEvmOperationError).
-type SendPhase = "idle" | "creating" | "funding" | "fundFailed" | "fundUnconfirmed" | "tracking";
+// to the SAME deposit address instead of minting a fresh order.
+type SendPhase = "idle" | "creating" | "funding" | "fundFailed" | "tracking";
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -80,7 +77,7 @@ function StatusCard({ status }: { status: RampPublicStatus }) {
 // rather than losing anything.
 export function ReviewStep({ form, onBack, onDone }: ReviewStepProps) {
   const t = useTranslations("remit");
-  const { evmAddress } = useAuthSession();
+  const { user } = usePrivy();
   const { rate } = useFx();
   const { sendToken } = useSendToken();
   const create = useCreateOfframp();
@@ -114,7 +111,7 @@ export function ReviewStep({ form, onBack, onDone }: ReviewStepProps) {
     ? `${network ? network.name : t("method_mobile_money")} ${maskNumber(accountNumber)}`
     : `${bank?.name ?? ""} ${maskNumber(accountNumber)}`;
 
-  const refundTo = evmAddress;
+  const refundTo = getWalletAddress(user, "ethereum");
   const status = order.data?.publicStatus ?? null;
   const terminal = status !== null && isTerminalRampStatus(status);
   const sent = phase === "tracking";
@@ -141,18 +138,22 @@ export function ReviewStep({ form, onBack, onDone }: ReviewStepProps) {
       });
       savePendingRemit({ orderId: target.orderId, createdAt: Date.now(), funded: true });
       setPhase("tracking");
+      // The corridor, the amounts, and the fee. Never the recipient's name,
+      // phone or account number, all of which are on this form.
+      // Corridor and amounts only. The recipient of a cross-border send is a
+      // mobile money number or a bank account, both of which stay in the app.
+      const quotedFee = quote.data?.fiat.totalFee;
+      track("send_completed", {
+        corridor: `US-${country.code.toUpperCase()}`,
+        amount_usd: Number(form.amountUsd),
+        amount_local: Number(receiveAmount ?? 0),
+        // Omitted when the rail quotes no fee line, so a report never shows a
+        // zero fee that was never actually zero.
+        fee_local: quotedFee ? Number(quotedFee) : undefined,
+        fee_currency: quotedFee ? quote.data?.fiat.receive.currency : undefined,
+      });
       toast.success(t("toastSent"), { id: toastId });
     } catch (e) {
-      // Only the sponsored sender can prove a request reached the bundler: it
-      // wraps failures after eth_sendUserOperation returned a hash. That case
-      // may have already succeeded, so it must never offer the same Retry
-      // button as an ordinary failure — resending would pay the deposit
-      // address twice.
-      if (isSubmittedEvmOperationError(e)) {
-        setPhase("fundUnconfirmed");
-        toast.info(t("toastUnconfirmed"), { id: toastId });
-        return;
-      }
       // The order exists but its deposit is unfunded; keep it so a retry pays
       // the same address instead of creating a duplicate order.
       setPhase("fundFailed");
@@ -212,7 +213,7 @@ export function ReviewStep({ form, onBack, onDone }: ReviewStepProps) {
   };
 
   return (
-    <div data-sensitive="other">
+    <div data-sensitive="other" data-broadcast-suspend>
       <SheetNav title={t("reviewPayment")} subtitle={t("reviewSubtitle")} onBack={onBack} />
 
       <div className="ws-inset px-[15px] py-1.5">
@@ -302,12 +303,6 @@ export function ReviewStep({ form, onBack, onDone }: ReviewStepProps) {
           >
             {t("retry")}
           </button>
-        </div>
-      ) : null}
-
-      {phase === "fundUnconfirmed" ? (
-        <div className="border-accent/30 bg-accent/10 mt-4 rounded-[14px] border p-3.5 text-[12.5px] leading-[1.5] font-normal text-white/80">
-          {t("fundUnconfirmedBody")}
         </div>
       ) : null}
 

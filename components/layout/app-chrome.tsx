@@ -4,10 +4,11 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { buildNav, type NavItem } from "@/components/layout/nav-items";
+import { loadInterest } from "@/lib/preferences";
 import { sectionForPathname, type SectionId } from "@/lib/sections";
 
 interface AppChrome {
-  /** The rail's entries, in their fixed order. */
+  /** The rail's entries, in the order the user's onboarding interest set. */
   nav: NavItem[];
   /** The entry the rail highlights. */
   activeSection: SectionId;
@@ -30,7 +31,7 @@ const AppChromeContext = createContext<AppChrome | null>(null);
  */
 export function AppChromeProvider({ children }: { children: React.ReactNode }) {
   const tSections = useTranslations("sections");
-  const nav = useMemo(() => buildNav(tSections), [tSections]);
+  const nav = useMemo(() => buildNav(loadInterest(), tSections), [tSections]);
   const pathname = usePathname();
   const [override, setOverride] = useState<SectionId | null>(null);
   const activeSection = override ?? sectionForPathname(pathname);

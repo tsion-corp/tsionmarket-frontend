@@ -1,9 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-
 // Route-level error boundary. Without one, any render crash anywhere in a page
-// fell through to Next's built-in "This page couldn't load" screen, which is
+// fell through to Next's built-in "This page couldn't load" screen — which is
 // what a single memecoin row with no riskLevel did to the whole dashboard.
 //
 // Deliberately dependency-free: no translations, no data hooks, no context. An
@@ -22,10 +20,6 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  useEffect(() => {
-    console.error(error);
-  }, [error]);
-
   return (
     <div className="grid min-h-[60vh] place-items-center px-6">
       <div className="max-w-[46ch] text-center">

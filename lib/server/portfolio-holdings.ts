@@ -1,5 +1,4 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import { freshFor, type FreshScope } from "@/lib/portfolio/fresh-scope";
 import {
   decodeAbiParameters,
@@ -9,10 +8,8 @@ import {
   multicall3Abi,
   type Hex,
 } from "viem";
-import { readEvm, type RpcCall, type RpcEnvelope } from "@/lib/server/evm-read";
+import { readEvm, type RpcCall } from "@/lib/server/evm-read";
 import { alchemyFetch, hasAlchemyKey } from "@/lib/server/alchemy-keys";
-import { walletPriceFeed, evmHoldings, iconFor } from "@/lib/server/drpc-data";
-import { fetchContractPrices } from "@/lib/server/llama-prices";
 import type { AlchemyToken } from "@/lib/server/alchemy";
 
 /**
@@ -99,24 +96,6 @@ const LOGO_TIMEOUT_MS = 3_000;
 const PRICE_TTL_MS = 75_000;
 const PRICES_PER_REQUEST = 25;
 const MAX_CONCURRENT_NETWORKS = 8;
-/**
- * Contracts per Multicall3 request.
- *
- * The whole allowed set used to go in one call. That was fine while Base
- * listed about a hundred tokens; once the memecoin catalogue paged, Base
- * carried thousands, the encoded body ran past a megabyte, and BOTH read
- * providers answered 413 — so the network dropped out of the sweep entirely
- * and every Base balance vanished, cash included.
- *
- * Kept well inside what a provider accepts rather than at the edge: the cost
- * of another request is one round trip, and the cost of being one token over
- * is the whole network.
- */
-export const CONTRACTS_PER_MULTICALL = 400;
-// Chunk requests in flight at once for ONE network. Thousands of contracts is
-// a couple of dozen requests, and firing them together is how a read that no
-// longer 413s starts being rate limited instead.
-const MAX_CONCURRENT_CHUNKS = 4;
 
 export interface HoldingRow {
   network: string;
@@ -159,11 +138,6 @@ function markWarm(key: string): void {
   const now = Date.now();
   for (const [k, until] of warmUntil) if (until <= now) warmUntil.delete(k);
   warmUntil.set(key, now + WARM_FOR_MS);
-}
-
-function contractsFingerprint(contracts: string[]): string {
-  const normalized = [...new Set(contracts.map((address) => address.toLowerCase()))].sort();
-  return createHash("sha256").update(normalized.join(",")).digest("hex");
 }
 
 // The chain answers a quantity as a 0x-prefixed hex string; an empty "0x"
@@ -241,12 +215,8 @@ export async function readHoldings(
 ): Promise<HoldingRow[]> {
   const chainId = NETWORK_CHAIN_ID[network];
   if (!chainId) throw new Error(`No chain id for ${network}`);
-  const walletKey = `${network}:${wallet.toLowerCase()}`;
-  // The chess path intentionally reads a smaller fixed Base allowlist than
-  // the complete portfolio. Keep those snapshots separate so one path can
-  // never serve the other path rows for a different set of contracts.
-  const key = `${walletKey}:${contractsFingerprint(contracts)}`;
-  const hot = HOT_NETWORKS.has(network) || (warmUntil.get(walletKey) ?? 0) > Date.now();
+  const key = `${network}:${wallet.toLowerCase()}`;
+  const hot = HOT_NETWORKS.has(network) || (warmUntil.get(key) ?? 0) > Date.now();
 
   const hit = holdingsCache.get(key);
   if (!fresh && hit && hit.expires > Date.now()) return hit.rows;
@@ -257,49 +227,14 @@ export async function readHoldings(
   const startedAt = Date.now();
   const run = (async () => {
     try {
-      // One chunk per request, so a long allowed set costs more round trips
-      // rather than one rejected body. The first request also carries the
-      // native balance, which keeps the common small-list case at one call.
-      const chunks: string[][] = [];
-      for (let i = 0; i < contracts.length; i += CONTRACTS_PER_MULTICALL) {
-        chunks.push(contracts.slice(i, i + CONTRACTS_PER_MULTICALL));
-      }
+      const calls: RpcCall[] = [{ id: 1, method: "eth_getBalance", params: [wallet, "latest"] }];
+      const targets = contracts.map((address) => ({
+        target: address as Hex,
+        callData: balanceOfCall(wallet as Hex),
+      }));
+      if (targets.length > 0) calls.push({ id: 2, ...multicall(chainId, network, targets).call });
 
-      const chunkCall = (chunk: string[], id: number): RpcCall => ({
-        id,
-        ...multicall(
-          chainId,
-          network,
-          chunk.map((address) => ({
-            target: address as Hex,
-            callData: balanceOfCall(wallet as Hex),
-          }))
-        ).call,
-      });
-
-      const first: RpcCall[] = [{ id: 1, method: "eth_getBalance", params: [wallet, "latest"] }];
-      if (chunks.length > 0) first.push(chunkCall(chunks[0], 2));
-
-      const settled = await inSlots(
-        [
-          () => readEvm(network, chainId, first),
-          ...chunks.slice(1).map((chunk) => () => readEvm(network, chainId, [chunkCall(chunk, 1)])),
-        ],
-        MAX_CONCURRENT_CHUNKS
-      );
-      // One chunk failing means some of this wallet's contracts were never
-      // asked about. Throwing hands the caller its stale snapshot; keeping the
-      // chunks that answered would report a balance that is missing money and
-      // look like a real reading of it.
-      const rejected = settled.find(
-        (result): result is PromiseRejectedResult => result.status === "rejected"
-      );
-      if (rejected) throw rejected.reason;
-      const [head, ...rest] = settled.map(
-        (result) => (result as PromiseFulfilledResult<RpcEnvelope[]>).value
-      );
-
-      const [native, firstTokens] = head;
+      const [native, tokens] = await readEvm(network, chainId, calls);
       if (native.error) throw new Error(`${network} eth_getBalance: ${native.error.message}`);
       const rows: HoldingRow[] = [
         {
@@ -308,39 +243,30 @@ export async function readHoldings(
           tokenBalance: hexQuantity(native.result, `${network} eth_getBalance`),
         },
       ];
-      // Each chunk decodes against its OWN slice, and the row is attributed by
-      // the offset of that slice: an index inside chunk 3 is not an index into
-      // the whole list, and reading it as one would label a balance with some
-      // other token's address.
-      const answers = [firstTokens, ...rest.map((envelopes) => envelopes[0])];
-      answers.forEach((tokens, chunkIndex) => {
-        if (!tokens) return;
+      if (tokens) {
         if (tokens.error) throw new Error(`${network} multicall: ${tokens.error.message}`);
-        const chunk = chunks[chunkIndex];
-        const offset = chunkIndex * CONTRACTS_PER_MULTICALL;
         decodeAggregate3(hexQuantity(tokens.result, `${network} multicall`) as Hex).forEach(
           (entry, index) => {
             if (!entry.success) return;
             const balance = decodeUint(entry.returnData);
             if (balance === null || balance <= 0n) return;
-            if (index >= chunk.length) return;
             rows.push({
               network,
-              tokenAddress: contracts[offset + index],
+              tokenAddress: contracts[index],
               tokenBalance: `0x${balance.toString(16)}`,
             });
           }
         );
-      });
+      }
       const holding = rows.some((row) => BigInt(row.tokenBalance) > 0n);
       if (holding) {
-        markWarm(walletKey);
-        emptyStreak.delete(walletKey);
+        markWarm(key);
+        emptyStreak.delete(key);
       }
       let ttl = HOT_TTL_MS;
       if (!holding && !hot) {
-        const streak = (emptyStreak.get(walletKey) ?? 0) + 1;
-        emptyStreak.set(walletKey, streak);
+        const streak = (emptyStreak.get(key) ?? 0) + 1;
+        emptyStreak.set(key, streak);
         ttl = EMPTY_BACKOFF_MS[Math.min(streak - 1, EMPTY_BACKOFF_MS.length - 1)];
       } else if (!holding) {
         ttl = HOT_NETWORKS.has(network) ? HOT_TTL_MS : COLD_TTL_MS;
@@ -400,13 +326,12 @@ async function contractMetadata(
   return out;
 }
 
-// A logo is cosmetic. The dRPC Data API carries an icon per token when the
-// operator names a treasury wallet (lib/server/drpc-data), and Alchemy's token
-// metadata has one for most listed tokens (10 CU, once per token per day,
-// process-wide). One batch per network for the tokens without a cached
-// answer, on a short timeout; a failure costs nothing but the icon, and is
-// retried after ten minutes, so a slow moment never blanks logos for a day.
-// The icon component has built-in icons and a badge fallback.
+// A logo is cosmetic: Alchemy's token metadata has one for most listed
+// tokens, at 10 CU once per token per day process-wide. One batch per
+// network for the tokens without a cached answer, on a short timeout; a
+// failure costs nothing but the icon, and is retried after ten minutes, so a
+// slow moment never blanks logos for a day. The icon component has built-in
+// icons and a badge fallback.
 const logoCache = new Map<string, { expires: number; logo: string | null }>();
 
 async function logos(network: string, addresses: string[]): Promise<Map<string, string | null>> {
@@ -417,20 +342,6 @@ async function logos(network: string, addresses: string[]): Promise<Map<string, 
     const hit = logoCache.get(`${network}:${address}`);
     if (hit && hit.expires > now) out.set(address, hit.logo);
     else missing.push(address);
-  }
-  if (missing.length === 0) return out;
-  // The Data API's icons first: one wallet read per network, already paid for
-  // by the price lookup above, so a token it knows costs no extra call.
-  const wallet = process.env.DRPC_LAMBDA_PRICE_WALLET?.trim();
-  if (wallet) {
-    const holdings = await evmHoldings(wallet, [network]).catch(() => null);
-    for (const address of [...missing]) {
-      const icon = holdings ? iconFor(holdings.holdings, network, address) : null;
-      if (!icon) continue;
-      logoCache.set(`${network}:${address}`, { expires: Date.now() + LOGO_TTL_MS, logo: icon });
-      out.set(address, icon);
-      missing.splice(missing.indexOf(address), 1);
-    }
   }
   if (missing.length === 0 || !hasAlchemyKey()) return out;
   try {
@@ -498,11 +409,8 @@ const metaCache = new Map<string, { expires: number; meta: TokenMeta }>();
 
 const priceCache = new Map<string, { expires: number; value: number | null }>();
 
-// USD prices for held tokens: the dRPC Data API's prices when the operator
-// names a treasury wallet to read them from (lib/server/drpc-data), then
-// DefiLlama's free by-contract feed (lib/server/llama-prices), then Alchemy's
-// metered by-address endpoint in chunks of 25. Cached per token so every user
-// holding USDC shares one call.
+// USD prices for held tokens through Alchemy's by-address endpoint, in
+// chunks of 25, cached per token so every user holding USDC shares one call.
 export async function tokenPrices(
   items: { network: string; address: string }[]
 ): Promise<Map<string, number>> {
@@ -518,37 +426,7 @@ export async function tokenPrices(
       missing.push(item);
     }
   }
-  if (missing.length === 0) return out;
-
-  // One wallet read per network answers every contract on it, so it is the
-  // cheapest source by far; DefiLlama covers what the treasury wallet does not
-  // hold. Whatever neither prices falls through to Alchemy.
-  const byNetwork = new Map<string, string[]>();
-  for (const item of missing) {
-    const list = byNetwork.get(item.network) ?? [];
-    list.push(item.address.toLowerCase());
-    byNetwork.set(item.network, list);
-  }
-  const stillMissing: { network: string; address: string }[] = [];
-  for (const [network, addresses] of byNetwork) {
-    const [feed, llama] = await Promise.all([
-      walletPriceFeed(network).catch(() => null),
-      fetchContractPrices(network, addresses).catch(() => new Map<string, number>()),
-    ]);
-    for (const address of addresses) {
-      const price = feed?.get(address) ?? llama.get(address);
-      if (price === undefined) {
-        stillMissing.push({ network, address });
-        continue;
-      }
-      const key = `${network}:${address}`;
-      priceCache.set(key, { expires: Date.now() + PRICE_TTL_MS, value: price });
-      out.set(key, price);
-    }
-  }
-  if (stillMissing.length === 0 || !hasAlchemyKey()) return out;
-  missing.length = 0;
-  missing.push(...stillMissing);
+  if (missing.length === 0 || !hasAlchemyKey()) return out;
 
   for (let i = 0; i < missing.length; i += PRICES_PER_REQUEST) {
     const batch = missing.slice(i, i + PRICES_PER_REQUEST);

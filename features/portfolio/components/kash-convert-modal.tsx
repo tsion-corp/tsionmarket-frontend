@@ -7,6 +7,7 @@ import { ButtonSpinner } from "@/components/ui/button-spinner";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { SuccessPanel } from "@/components/ui/success-panel";
 import { toast } from "@/lib/toast";
+import { track } from "@/lib/analytics/mixpanel";
 import { friendlyError } from "@/lib/errors";
 import { useKashAccount, useKashStatus } from "@/features/portfolio/hooks/use-kash";
 import {
@@ -88,6 +89,7 @@ export function KashConvertModal({ open, onClose }: KashConvertModalProps) {
     try {
       const result = await deskSell.mutateAsync({ wallet, kashAmount: amount });
       const usdcOut = deskQuote.data?.usdcOut ?? "";
+      track("kash_sold", { kash_amount: Number(amount), amount_usd: Number(usdcOut) });
       setDone({ usdc: usdcOut, kash: amount, txHash: result.txHash });
     } catch (error) {
       toast.error(friendlyError(error, t("convertFailed")));

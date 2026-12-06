@@ -1,51 +1,50 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { User } from "@privy-io/react-auth";
 import { CopyButton } from "@/components/ui/copy-button";
 import { NetworkIcon } from "@/components/ui/network-icon";
-import { useAuthSession } from "@/hooks/use-auth-session";
 import { truncateAddress } from "@/lib/format";
+import { getWalletAddress } from "@/lib/user";
 
 /**
- * The addresses this account holds money at, in the account screens.
+ * The addresses this account actually holds money at.
  *
- * Back after being taken out of the chrome in September: the objection then
- * was an address printed on EVERY page, in the sidebar and the header, whether
- * or not the reader wanted it there. This is not that. It sits behind the
- * account button, one tap away, for the person who came to find out where
- * their money is — which, on a product whose whole subject is money, is a
- * question the account screen has to answer.
+ * They were nowhere a phone could reach them. The topbar prints the EVM one
+ * truncated and un-selectable, and tapping it opens this sheet — which showed
+ * a name and an email. So on a phone the answer to "where do I send funds"
+ * was: read the six characters in the header, and type the rest from memory.
+ * On a product whose whole subject is money, that is a missing feature rather
+ * than a rough edge.
  *
  * Both chains are listed, because a wallet the reader cannot see is a wallet
- * they will not use. Read off the Decane session: there is no user object
- * to resolve, the addresses are on the session itself.
+ * they will not use — the Solana address had no surface at all.
  */
 const CHAINS = [
-  { key: "evm", network: "Base", label: "Base" },
-  { key: "solana", network: "Solana", label: "Solana" },
+  { chain: "ethereum", network: "Base", label: "Base" },
+  { chain: "solana", network: "Solana", label: "Solana" },
 ] as const;
 
-export function WalletAddresses({ className }: { className?: string }) {
+export function WalletAddresses({ user }: { user: User | null }) {
   const t = useTranslations("account");
-  const { evmAddress, solanaAddress } = useAuthSession();
 
   const wallets = CHAINS.map((entry) => ({
     ...entry,
-    address: entry.key === "evm" ? evmAddress : solanaAddress,
+    address: getWalletAddress(user, entry.chain),
   })).filter((entry): entry is (typeof CHAINS)[number] & { address: string } =>
     Boolean(entry.address)
   );
 
-  // No wallet yet: say nothing rather than draw an empty shelf.
+  // No embedded wallet yet: say nothing rather than draw an empty shelf.
   if (wallets.length === 0) return null;
 
   return (
-    <div className={className} data-sensitive="address">
+    <div className="mt-[18px]" data-sensitive="address">
       <div className="mb-2 text-[12.5px] font-medium text-white/45">{t("wallets")}</div>
       <div className="flex flex-col gap-1.5">
         {wallets.map((wallet) => (
           <div
-            key={wallet.key}
+            key={wallet.chain}
             className="flex items-center gap-3 rounded-xl border border-white/8 bg-white/4 px-3.5 py-2.5"
           >
             <NetworkIcon network={wallet.network} size={26} />

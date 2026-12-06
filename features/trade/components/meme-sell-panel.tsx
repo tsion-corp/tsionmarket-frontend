@@ -2,16 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { MemeCoin, MemeRiskSummary, QuoteExpiredNote } from "@/features/trade/components/meme-bits";
+import { MemeCoin } from "@/features/trade/components/meme-bits";
 import type { MemeTradeInput, TradePhase } from "@/features/trade/hooks/use-meme-trade";
 import { displaySymbol } from "@/lib/buy";
 import { friendlyError } from "@/lib/errors";
 import { isValidTradeAmount, type MemeToken, type SwapPreview } from "@/lib/meme/api";
-import { platformFeeText } from "@/lib/meme/format";
 import { exceedsHeld } from "@/lib/meme/sell-amount";
 import { fromBaseUnits } from "@/lib/trade/math";
-import { useRequireSession } from "@/hooks/use-require-session";
-import { useSignedIn } from "@/hooks/use-signed-in";
 
 // The sell side of the desktop memecoin trade panel: the quantity field sized
 // off the wallet's holding, the quote's numbers, and the Sell action.
@@ -42,19 +39,15 @@ export interface MemeSellPanelProps {
   /** Controlled amount, a human decimal string, so the parent can debounce it. */
   amount: string;
   onAmountChange: (amount: string) => void;
-  /** The indicative quote for `amount`, or null while there is none (a lapsed
-   *  one included: useMemePreview blanks it). */
+  /** The indicative quote for `amount`, or null while there is none. */
   preview?: SwapPreview | null;
   previewLoading?: boolean;
   previewError?: unknown;
-  /** The quote lapsed at its expiresAt; the panel says so and offers a fresh one. */
-  quoteExpired?: boolean;
-  onRefreshQuote?: () => void;
   /** Runs the sell. Takes exactly what the meme trade hook's `trade` takes. */
   onSell: (input: MemeTradeInput) => Promise<void>;
   /** The trade hook's phase and error, when the caller wires them through. */
   phase?: TradePhase;
-  error?: unknown;
+  error?: string | null;
 }
 
 // A base-unit string is an integer. Anything else is an upstream defect, and
@@ -89,16 +82,11 @@ export function MemeSellPanel({
   preview = null,
   previewLoading = false,
   previewError,
-  quoteExpired = false,
-  onRefreshQuote,
   onSell,
   phase = "idle",
   error = null,
 }: MemeSellPanelProps) {
-  const signedOut = useSignedIn() === "no";
-  const requireSession = useRequireSession();
   const t = useTranslations("meme");
-  const tErr = useTranslations("tradeErrors");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
 
@@ -133,7 +121,6 @@ export function MemeSellPanel({
   }
 
   async function submit() {
-    if (!requireSession("sell")) return;
     if (disabled) return;
     setSubmitError(null);
     setSubmitting(true);
@@ -268,37 +255,23 @@ export function MemeSellPanel({
             {preview ? `${(preview.slippageBps / 100).toFixed(2)}%` : "—"}
           </span>
         </div>
-        {/* The fee the preview returned, never a rate the client assumes. */}
-        <div className="flex items-center justify-between">
-          <span className="text-grey-400">{t("platformFee")}</span>
-          <span className="tnum text-white">
-            {preview
-              ? platformFeeText(preview.platformFeeAmountFormatted)
-              : previewLoading
-                ? "…"
-                : "—"}
-          </span>
-        </div>
       </div>
-
-      {quoteExpired ? <QuoteExpiredNote onRetry={onRefreshQuote} /> : null}
-      <MemeRiskSummary token={token} />
 
       {quoteFailed ? (
         <p className="text-down text-[12.5px] font-normal">
-          {friendlyError(previewError, t("previewFailed"), tErr)}
+          {friendlyError(previewError, t("previewFailed"))}
         </p>
       ) : null}
       {shownError ? (
         <p role="alert" className="text-down text-[12.5px] font-normal">
-          {friendlyError(shownError, t("orderFailed"), tErr)}
+          {friendlyError(shownError, t("orderFailed"))}
         </p>
       ) : null}
 
       <button
         type="button"
         onClick={() => void submit()}
-        disabled={!signedOut && disabled}
+        disabled={disabled}
         className={`bg-sell h-12 w-full rounded-3xl font-sans text-base font-semibold text-white ${
           disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:opacity-90"
         }`}

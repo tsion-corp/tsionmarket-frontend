@@ -1,10 +1,20 @@
-import { ChessLobbyFrame } from "@/features/casino/components/chess-app/chess-lobby-frame";
+"use client";
 
-export default async function ChessSwissDetailPage({
+import { use } from "react";
+import { CasinoPage, SwissDetailSection } from "@/features/casino";
+
+export default function ChessSwissDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ created?: string }>;
 }) {
-  const { id } = await params;
-  return <ChessLobbyFrame source={`/api/chess/competition/swiss/${encodeURIComponent(id)}`} />;
+  const { id } = use(params);
+  const query = use(searchParams);
+  return (
+    <CasinoPage>
+      <SwissDetailSection tournamentId={id} showCreatedShare={query.created === "1"} />
+    </CasinoPage>
+  );
 }

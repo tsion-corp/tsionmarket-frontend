@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { apiError } from "@/lib/api/envelope";
 import {
-  cashierFundingPlan,
   cashierLockBuckets,
-  cashierTotalUsdc,
   chessComputerWagerBreakdown,
   computerWagerBreakdown,
   exceedsUsdcBalance,
@@ -11,7 +9,6 @@ import {
   hasPositiveUsdc,
   isCashierAccessDenied,
   isCashierUnavailable,
-  isChessDepositPending,
   normalizeUsdcAmount,
   parseUsdcAmount,
   wagerBreakdown,
@@ -77,7 +74,7 @@ describe("computerWagerBreakdown", () => {
         houseExposure: exposure,
         fee,
         potentialPayout: payout,
-        drawPayout: "0",
+        drawPayout: "5",
         balanceAfter: "10",
         sufficient: true,
       });
@@ -90,8 +87,12 @@ describe("computerWagerBreakdown", () => {
     }
   });
 
-  it("quotes every selected chess level at the forced level-eight payout", () => {
-    for (const level of [1, 2, 3, 4, 5, 6, 7, 8]) {
+  it("quotes chess levels five to eight at twice the stake", () => {
+    for (const level of [1, 2, 3, 4]) {
+      expect(chessComputerWagerBreakdown("10", "20", level)).toBeNull();
+    }
+
+    for (const level of [5, 6, 7, 8]) {
       expect(chessComputerWagerBreakdown("10", "20", level)).toMatchObject({
         houseExposure: "10",
         fee: "0",
@@ -100,8 +101,6 @@ describe("computerWagerBreakdown", () => {
         rewardPercent: 100,
       });
     }
-    expect(chessComputerWagerBreakdown("10", "20", 0)).toBeNull();
-    expect(chessComputerWagerBreakdown("10", "20", 9)).toBeNull();
     expect(chessComputerWagerBreakdown("0.000001", "20", 8)).toMatchObject({
       youLock: "0.000001",
       houseExposure: "0.000001",
@@ -147,38 +146,6 @@ describe("isCashierAccessDenied", () => {
     expect(isCashierAccessDenied(apiError("CONFLICT", "not configured", 409))).toBe(false);
     expect(isCashierAccessDenied(apiError("SERVICE_UNAVAILABLE", "gateway down", 502))).toBe(false);
     expect(isCashierAccessDenied(new Error("network"))).toBe(false);
-  });
-});
-
-describe("isChessDepositPending", () => {
-  it("accepts only receipt and confirmation races", () => {
-    expect(
-      isChessDepositPending(apiError("CONFLICT", "deposit transaction receipt not found yet", 409))
-    ).toBe(true);
-    expect(
-      isChessDepositPending(apiError("CONFLICT", "deposit has 1 confirmation(s); need 2", 409))
-    ).toBe(true);
-    // Keep compatibility with a backend instance from before pending receipts
-    // were corrected from 400 to 409.
-    expect(
-      isChessDepositPending(
-        apiError("BAD_REQUEST", "deposit transaction receipt not found yet", 400)
-      )
-    ).toBe(true);
-  });
-
-  it("rejects terminal deposit validation failures", () => {
-    expect(
-      isChessDepositPending(
-        apiError(
-          "BAD_REQUEST",
-          "transaction did not transfer USDC from this player to the backend wallet",
-          400
-        )
-      )
-    ).toBe(false);
-    expect(isChessDepositPending(apiError("BAD_REQUEST", "invalid txHash", 400))).toBe(false);
-    expect(isChessDepositPending(new Error("network failed"))).toBe(false);
   });
 });
 
@@ -245,32 +212,6 @@ describe("exceedsUsdcBalance", () => {
   });
 });
 
-describe("cashierFundingPlan", () => {
-  it("uses an existing chess balance without touching the wallet", () => {
-    expect(cashierFundingPlan("0.05", "0.07", "1")).toEqual({
-      depositUsdc: "0",
-      totalAvailableUsdc: "1.07",
-      sufficient: true,
-    });
-  });
-
-  it("funds only the ledger shortfall", () => {
-    expect(cashierFundingPlan("0.1", "0.07", "0.04")).toEqual({
-      depositUsdc: "0.03",
-      totalAvailableUsdc: "0.11",
-      sufficient: true,
-    });
-  });
-
-  it("reports when the ledger and wallet combined cannot cover the stake", () => {
-    expect(cashierFundingPlan("1", "0.2", "0.3")).toEqual({
-      depositUsdc: "0.8",
-      totalAvailableUsdc: "0.5",
-      sufficient: false,
-    });
-  });
-});
-
 describe("feePctFromBps", () => {
   it("derives the display percentage from basis points", () => {
     expect(feePctFromBps(500)).toBe(5);
@@ -318,19 +259,6 @@ describe("cashierLockBuckets", () => {
       pendingWithdrawalUsdc: "0",
       lockedOtherUsdc: "0",
     });
-  });
-});
-
-describe("cashierTotalUsdc", () => {
-  it("combines available and locked funds instead of trusting a stale total", () => {
-    expect(
-      cashierTotalUsdc({
-        player: "0xabc",
-        availableUsdc: "0.07",
-        lockedUsdc: "0.01062",
-        totalUsdc: "0",
-      })
-    ).toBe("0.08062");
   });
 });
 

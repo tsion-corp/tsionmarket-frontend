@@ -19,8 +19,7 @@
     "alchemyHost": "base-mainnet.g.alchemy.com",
     "chainKey": "base",
     "sponsorshipMode": "paymaster",
-    "gasPolicy": true,
-    "provider": "pimlico"
+    "gasPolicy": true
   },
   {
     "network": "base-sepolia",

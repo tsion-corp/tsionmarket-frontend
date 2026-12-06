@@ -4,16 +4,11 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { VaultActivity, VaultGame } from "@/features/casino/lib/vault-api";
 import { VAULT_KEYS } from "@/features/casino/lib/last-standing/keys";
-import { formatAtScale } from "@/features/casino/lib/last-standing/pricing";
 import {
   noteSettlement,
   settlementFromFrame,
 } from "@/features/casino/lib/last-standing/settlements";
-import { keepKnownMetadata, sortGameRows } from "@/features/casino/lib/vault-game";
-import {
-  rememberMetadata,
-  withKnownMetadata,
-} from "@/features/casino/lib/last-standing/metadata-memory";
+import { sortGameRows } from "@/features/casino/lib/vault-game";
 import type { ChainGame } from "@/features/casino/lib/vault-game";
 import { vaultLog } from "@/features/casino/lib/last-standing/log";
 
@@ -102,33 +97,30 @@ interface GameSettledFrame {
   transactionHash?: string;
 }
 
-// Amounts arrive as raw base units on the socket but as USD-enriched Money over
+// The pot and wager arrive as wei on the socket but as USD-enriched Money over
 // REST. Rather than invent a USD figure the socket cannot know, the amount is
-// converted AT THE GAME'S OWN SCALE and the USD is scaled by how much the pot
-// grew. The next REST read corrects it.
-//
-// The scale comes from the row already on screen, which carries the asset. It
-// used to be a hard-coded 18: a 0.38 USDC pot read that way is
-// 0.00000000000038, which prices to $0.00 and reads as an empty game.
-function rawToAmount(raw: string, decimals: number): string {
+// converted and the USD fields are carried over from the value already on
+// screen, scaled by how much the pot grew. The next REST read corrects it.
+function weiToEth(wei: string): string {
   try {
-    return formatAtScale(BigInt(raw), decimals);
+    const value = BigInt(wei);
+    const whole = value / 10n ** 18n;
+    const fraction = (value % 10n ** 18n).toString().padStart(18, "0").replace(/0+$/, "");
+    return fraction ? `${whole}.${fraction}` : `${whole}`;
   } catch {
     return "0";
   }
 }
 
-function scaledUsd(previous: VaultGame["pot"], nextRaw: string): VaultGame["pot"] {
-  const nextAmount = rawToAmount(nextRaw, previous.decimals ?? 18);
+function scaledUsd(previous: VaultGame["pot"], nextAmount: string): VaultGame["pot"] {
   const before = Number(previous.amount);
   const after = Number(nextAmount);
   const usd = before > 0 && Number.isFinite(after) ? (previous.usdValue / before) * after : 0;
   return {
-    ...previous,
     amount: nextAmount,
-    raw: nextRaw,
+    tokenSymbol: previous.tokenSymbol,
     usdValue: usd,
-    formattedUsd: usd > 0 ? `$${usd.toFixed(2)}` : "—",
+    formattedUsd: `$${usd.toFixed(2)}`,
   };
 }
 
@@ -138,7 +130,7 @@ function applyWager(client: QueryClient, frame: WagerPlacedFrame): void {
     king: frame.player,
     endTime: frame.newEndTime,
     timeRemaining: Math.max(0, frame.newEndTime - Math.floor(Date.now() / 1000)),
-    pot: scaledUsd(game.pot, frame.newPotWei),
+    pot: scaledUsd(game.pot, weiToEth(frame.newPotWei)),
   });
 
   client.setQueryData<VaultGame>(VAULT_KEYS.game(frame.gameId), (game) =>
@@ -166,14 +158,6 @@ function applySettled(client: QueryClient, frame: GameSettledFrame): void {
   );
   void client.invalidateQueries({ queryKey: VAULT_KEYS.winners });
   void client.invalidateQueries({ queryKey: VAULT_KEYS.activities });
-  // The other half of the same gap: the "won" row belongs in this game's own
-  // feed too, and that key is not under `activities`. Invalidated rather than
-  // patched — the frame carries the payout split, not a feed row, and the
-  // round is over, so the indexer catching up a moment later costs nothing
-  // that a mid-round flicker would have cost. Exactly this key, not the
-  // `game(id)` prefix above it: that would refetch the game itself and undo
-  // the settled state just patched in.
-  void client.invalidateQueries({ queryKey: VAULT_KEYS.gameActivities(frame.gameId) });
   noteSettlement(settlementFromFrame(frame));
 }
 
@@ -182,33 +166,6 @@ function applyActivity(client: QueryClient, entry: VaultActivity): void {
     prev.some((p) => p.transactionHash === entry.transactionHash)
       ? prev
       : [entry, ...prev].slice(0, MAX_ACTIVITIES)
-  );
-
-  // The same row into the game's OWN feed, which is what the game detail page
-  // reads — its activity table and its "Rounds #N" both come from here, and
-  // neither is derived from the capped strip above. Without this a live join
-  // moved the pot, the king and the clock (`applyWager` patches those) while
-  // the table and the round number stayed frozen for the whole round: nothing
-  // else touches this key while the socket is healthy.
-  //
-  // Patched rather than invalidated, for the reason `applyWager` patches: the
-  // indexer trails the chain by a few blocks, so refetching now can return a
-  // feed that does not have this row yet and would drop it back out. The
-  // socket frame carries the row the feed will index, keyed by the same
-  // transaction hash, so the refetch that eventually happens reconciles
-  // against it instead of fighting it.
-  //
-  // `prev` undefined means nobody has fetched this feed; returning it unchanged
-  // leaves the query uncreated. Seeding it with this one row would look like a
-  // complete history while missing the `started` row the round count is
-  // measured from, which reads as "no game here" rather than "not loaded yet".
-  //
-  // Not capped, unlike the strip above: this is one game's full history, and
-  // `MAX_ACTIVITIES` exists to bound a feed that spans every game.
-  client.setQueryData<VaultActivity[]>(VAULT_KEYS.gameActivities(entry.gameId), (prev) =>
-    prev === undefined || prev.some((p) => p.transactionHash === entry.transactionHash)
-      ? prev
-      : [entry, ...prev]
   );
 }
 
@@ -277,14 +234,7 @@ export function handleVaultFrame(client: QueryClient, raw: string): void {
         if (dropped > 0) {
           console.warn(`[vault] dropped ${dropped} activeGames row(s) in no known shape`);
         }
-        // The snapshot carries no metadata (the keeper builds it with
-        // toGameDto(game, usd), where the third argument is the name), so a
-        // name the client already has is carried across rather than replaced
-        // with nothing. Everything else in the row is still the snapshot's.
-        rememberMetadata(api);
-        client.setQueryData<VaultGame[]>(VAULT_KEYS.games, (previous) =>
-          keepKnownMetadata(previous ?? [], api).map(withKnownMetadata)
-        );
+        client.setQueryData<VaultGame[]>(VAULT_KEYS.games, api);
         client.setQueryData<ChainGame[]>(VAULT_KEYS.chainGames, chain);
       } else if (games !== undefined) {
         console.warn("[vault] ignored an activeGames frame whose games is not an array");

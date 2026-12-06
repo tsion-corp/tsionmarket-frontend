@@ -6,20 +6,16 @@ import type {
   ArkjetRound,
   CreateArkjetBetInput,
 } from "@/features/casino/lib/api/arkjet";
-import { useMoney } from "@/components/ui/currency-select";
-import { gameActionError } from "@/features/casino/lib/game-error";
+import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
-import { amountUnits, normalizeArkjetAmount, stepArkjetAmount } from "../../lib/arkjet-funding";
-import { GameMoneyInput } from "../game-money-input";
 import styles from "./arkjet.module.css";
 
-const QUICK_AMOUNTS = [1, 2, 5, 10];
-const DEFAULT_AMOUNT = "1";
+const QUICK_AMOUNT_FACTORS = [1, 2, 5, 10];
 
 function validAmount(value: string): string {
   const cleaned = value.replace(/[^0-9.]/gu, "");
   const [whole = "", ...rest] = cleaned.split(".");
-  return rest.length ? `${whole}.${rest.join("").slice(0, 6)}` : whole;
+  return rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole;
 }
 
 function fixedMultiplier(value: string): string {
@@ -28,7 +24,18 @@ function fixedMultiplier(value: string): string {
   return Number.isFinite(parsed) ? parsed.toFixed(2) : value;
 }
 
-export interface ArkjetBetCardProps {
+function arkjetError(error: unknown, fallback: string): string {
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? (error as { code?: unknown }).code
+      : null;
+  if (code === "PLAYER_BALANCE_INSUFFICIENT") {
+    return "Your Arkjet balance is too low for that bet. Add funds or choose a smaller amount.";
+  }
+  return friendlyError(error, fallback);
+}
+
+interface ArkjetBetCardProps {
   slot: 1 | 2;
   round: ArkjetRound;
   currency: string;
@@ -41,9 +48,7 @@ export interface ArkjetBetCardProps {
   authenticated: boolean;
   authReady: boolean;
   busy: boolean;
-  availableBalance: string;
   onLogin: () => void;
-  onFund: (amount: string) => void;
   onPlace: (input: CreateArkjetBetInput) => Promise<ArkjetBet>;
   onCancel: (betId: string) => Promise<ArkjetBet>;
   onCashout: (betId: string) => Promise<ArkjetBet>;
@@ -62,56 +67,44 @@ export function ArkjetBetCard({
   authenticated,
   authReady,
   busy,
-  availableBalance,
   onLogin,
-  onFund,
   onPlace,
   onCancel,
   onCashout,
 }: ArkjetBetCardProps) {
-  const money = useMoney();
   const [mode, setMode] = useState<"bet" | "auto">("bet");
-  const minimum = normalizeArkjetAmount(minimumAmount, 6) ?? "0.1";
-  const [amount, setAmount] = useState(() =>
-    amountUnits(minimum, 6) <= amountUnits(DEFAULT_AMOUNT, 6) ? DEFAULT_AMOUNT : minimum
-  );
+  const minimum = Math.max(Number(minimumAmount) || 10, 0.01);
+  const [amount, setAmount] = useState(() => minimum.toFixed(2));
   const [cashout, setCashout] = useState("2.00");
   const idempotency = useRef<{ fingerprint: string; key: string } | null>(null);
-  const normalizedAmount = normalizeArkjetAmount(amount, 6);
+  const numericAmount = Number(amount) || 0;
   const autoCashout = Number(cashout) || 0;
   const minimumCashout = Math.max(Number(minimumCashoutMultiplier) || 1.1, 1);
   const maximumCashout = Math.max(Number(maximumCashoutMultiplier) || 100, minimumCashout);
   const currentMultiplier = Number(round.currentMultiplier) || 1;
   const panelId = slot === 1 ? "A" : "B";
-  const formatGameMoney = (value: string) => {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? money.formatExact(parsed) : value;
-  };
   const canSubmitAmount =
-    amountUnits(normalizedAmount, 6) >= amountUnits(minimum, 6) &&
+    numericAmount >= minimum &&
     (mode === "bet" || (autoCashout >= minimumCashout && autoCashout <= maximumCashout));
-  const needsFunding =
-    canSubmitAmount &&
-    amountUnits(normalizedAmount, 6) > amountUnits(normalizeArkjetAmount(availableBalance, 6), 6);
 
   let action = "Wait for next round";
-  let actionKind: "place" | "fund" | "cancel" | "cashout" | "login" | "none" = "none";
-  let status = "Tickets open during the committed phase";
+  let actionKind: "place" | "cancel" | "cashout" | "login" | "none" = "none";
+  let status = "Bets open during the committed phase";
 
   if (!authReady) {
     action = "Preparing account…";
     status = "Checking your session";
   } else if (!authenticated) {
-    action = "Sign in to submit";
+    action = "Sign in to bet";
     actionKind = "login";
     status = "Sign in to view your Arkjet balance";
   } else if (!wageringEnabled) {
-    action = "Tickets unavailable";
+    action = "Betting unavailable";
     status = "Live wagering is currently disabled";
   } else if (activeBet) {
-    status = `${formatGameMoney(activeBet.amount)} accepted · max ${activeBet.maximumCashoutMultiplier}x`;
+    status = `${activeBet.amount} ${activeBet.currency} accepted · max ${activeBet.maximumCashoutMultiplier}x`;
     if (round.status === "COMMITTED") {
-      action = "Cancel Ticket";
+      action = "Cancel Bet";
       actionKind = "cancel";
     } else if (
       round.status === "RUNNING" &&
@@ -125,17 +118,13 @@ export function ArkjetBetCard({
     } else if (round.status === "RUNNING") {
       action = "Cashout unavailable";
     } else if (round.status === "LOCKED") {
-      action = "Ticket locked";
+      action = "Bet locked";
     } else {
-      action = "Settling ticket…";
+      action = "Settling bet…";
     }
   } else if (round.status === "COMMITTED") {
-    action = needsFunding
-      ? "Add funds to play"
-      : mode === "auto"
-        ? "Submit Auto Ticket"
-        : "Submit Ticket";
-    actionKind = canSubmitAmount ? (needsFunding ? "fund" : "place") : "none";
+    action = mode === "auto" ? "Place Auto Bet" : "Bet";
+    actionKind = canSubmitAmount ? "place" : "none";
     status =
       mode === "auto"
         ? `Auto cashout at ${cashout || "0.00"}x`
@@ -153,38 +142,29 @@ export function ArkjetBetCard({
       return;
     }
 
-    if (actionKind === "fund") {
-      onFund(normalizedAmount ?? amount);
-      return;
-    }
-
     if (actionKind === "cancel" && activeBet) {
-      const toastId = toast.loading("Cancelling Arkjet ticket…");
+      const toastId = toast.loading("Cancelling Arkjet bet…");
       try {
         await onCancel(activeBet.betId);
-        toast.success("Arkjet ticket cancelled.", { id: toastId });
+        toast.success("Arkjet bet cancelled.", { id: toastId });
       } catch (error) {
-        toast.error(gameActionError(error, "Arkjet", "Could not cancel that Arkjet ticket."), {
-          id: toastId,
-        });
+        toast.error(arkjetError(error, "Could not cancel that Arkjet bet."), { id: toastId });
       }
       return;
     }
 
     if (actionKind === "cashout" && activeBet) {
-      const toastId = toast.loading("Cashing out Arkjet ticket…");
+      const toastId = toast.loading("Cashing out Arkjet bet…");
       try {
         const settled = await onCashout(activeBet.betId);
         toast.success(
           settled.payout
-            ? `Cashed out ${formatGameMoney(settled.payout)}.`
+            ? `Cashed out ${settled.payout} ${settled.currency}.`
             : "Arkjet cashout completed.",
           { id: toastId }
         );
       } catch (error) {
-        toast.error(gameActionError(error, "Arkjet", "Could not cash out that Arkjet ticket."), {
-          id: toastId,
-        });
+        toast.error(arkjetError(error, "Could not cash out that Arkjet bet."), { id: toastId });
       }
       return;
     }
@@ -196,7 +176,7 @@ export function ArkjetBetCard({
       idempotency.current = { fingerprint, key: crypto.randomUUID() };
     }
 
-    const toastId = toast.loading("Submitting Arkjet ticket…");
+    const toastId = toast.loading("Placing Arkjet bet…");
     try {
       await onPlace({
         roundId: round.roundId,
@@ -207,11 +187,9 @@ export function ArkjetBetCard({
         idempotencyKey: idempotency.current.key,
       });
       idempotency.current = null;
-      toast.success(`Ticket for ${formatGameMoney(amount)} accepted.`, { id: toastId });
+      toast.success(`Bet ${amount} ${currency} accepted.`, { id: toastId });
     } catch (error) {
-      toast.error(gameActionError(error, "Arkjet", "Could not submit that Arkjet ticket."), {
-        id: toastId,
-      });
+      toast.error(arkjetError(error, "Could not place that Arkjet bet."), { id: toastId });
     }
   }
 
@@ -224,7 +202,7 @@ export function ArkjetBetCard({
           disabled={Boolean(activeBet) || busy}
           onClick={() => setMode("bet")}
         >
-          Ticket
+          Bet
         </button>
         <button
           type="button"
@@ -242,42 +220,42 @@ export function ArkjetBetCard({
             <button
               type="button"
               className={styles.stepButton}
-              aria-label={`Decrease ticket ${slot}`}
+              aria-label={`Decrease bet ${slot}`}
               disabled={Boolean(activeBet) || busy}
-              onClick={() => setAmount(stepArkjetAmount(amount, minimum, "decrease"))}
+              onClick={() => setAmount(Math.max(minimum, numericAmount - minimum).toFixed(2))}
             >
               −
             </button>
-            <GameMoneyInput
-              aria-label={`Ticket ${slot} amount`}
+            <input
+              aria-label={`Bet ${slot} amount`}
               value={activeBet?.amount ?? amount}
-              currencyDecimals={6}
               inputMode="decimal"
               className={styles.amountInput}
               disabled={Boolean(activeBet) || busy}
-              onValueChange={setAmount}
+              onChange={(event) => setAmount(validAmount(event.target.value))}
             />
             <button
               type="button"
               className={styles.stepButton}
-              aria-label={`Increase ticket ${slot}`}
+              aria-label={`Increase bet ${slot}`}
               disabled={Boolean(activeBet) || busy}
-              onClick={() => setAmount(stepArkjetAmount(amount, minimum, "increase"))}
+              onClick={() => setAmount((numericAmount + minimum).toFixed(2))}
             >
               +
             </button>
           </div>
           <div className={styles.quickGrid}>
-            {QUICK_AMOUNTS.map((quick) => {
+            {QUICK_AMOUNT_FACTORS.map((factor) => {
+              const quick = minimum * factor;
               return (
                 <button
-                  key={quick}
+                  key={factor}
                   type="button"
                   className={styles.quickButton}
                   disabled={Boolean(activeBet) || busy}
                   onClick={() => setAmount(quick.toFixed(2))}
                 >
-                  {money.formatExact(quick)}
+                  {quick.toLocaleString()}
                 </button>
               );
             })}
@@ -309,7 +287,9 @@ export function ArkjetBetCard({
           onClick={() => void act()}
         >
           {busy ? "Processing…" : action}
-          <span className={styles.betAmount}>{formatGameMoney(shownAmount)}</span>
+          <span className={styles.betAmount}>
+            {shownAmount} {activeBet?.currency ?? currency}
+          </span>
         </button>
       </div>
     </article>

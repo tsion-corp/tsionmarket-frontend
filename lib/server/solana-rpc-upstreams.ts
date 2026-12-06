@@ -1,5 +1,5 @@
 import "server-only";
-import { drpcUrl } from "@/lib/server/drpc";
+import { alchemyUrls } from "@/lib/server/alchemy-keys";
 import { heliusSolanaRpcUrls } from "@/lib/server/helius";
 
 const PUBLIC_SOLANA_RPC = "https://api.mainnet-beta.solana.com";
@@ -23,7 +23,7 @@ export function solanaRpcUpstreams(): string[] {
   return [
     custom,
     ...heliusSolanaRpcUrls(),
-    drpcUrl("solana-mainnet"),
+    ...alchemyUrls((key) => `https://solana-mainnet.g.alchemy.com/v2/${key}`),
     legacyAlchemy,
     PUBLIC_SOLANA_RPC,
   ].filter((url, index, all): url is string => Boolean(url) && all.indexOf(url) === index);

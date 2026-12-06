@@ -1,12 +1,9 @@
 "use client";
-import { useAuthSession } from "@/hooks/use-auth-session";
 
 import { useEffect, useId, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { usePrivy } from "@privy-io/react-auth";
 import { usePrices } from "@/hooks/use-prices";
-import { TicketCodeLookup } from "../../components/ticket-code-lookup";
-import { AZURO_BET_CODE_LENGTH } from "../../ticket-code";
-import { getOrderByBookingCode, sportsbookKeys, type SportsbookCapabilities } from "../api";
+import type { SportsbookCapabilities } from "../api";
 import { usePlaceSportsbookOrder } from "../hooks/use-place-order";
 import { useBetCalculation, useSportsbookMarkets } from "../hooks/use-sportsbook";
 import {
@@ -23,10 +20,6 @@ import {
 import { updateSportsbookSlip, useSportsbookSlip } from "../slip-store";
 import { reconcileSlipSelections } from "../slip-reconciliation";
 import { TicketsPanel } from "./tickets-panel";
-import { useSignInPrompt } from "@/hooks/use-require-session";
-import { isShortBalanceError } from "@/lib/errors";
-import { useAddFunds } from "@/hooks/use-funds-modal";
-import { useTranslations } from "next-intl";
 
 const QUICK_STAKES = ["2", "5", "10"];
 
@@ -57,11 +50,7 @@ export function BetSlipPanel({
   const [tab, setTab] = useState<"slip" | "tickets">(initialTab);
   const [reviewedFingerprint, setReviewedFingerprint] = useState<string | null>(null);
   const inputId = useId();
-  const { authenticated } = useAuthSession();
-  const login = useSignInPrompt("bet");
-  const addFunds = useAddFunds();
-  const tBalance = useTranslations("balance");
-  const queryClient = useQueryClient();
+  const { authenticated, login } = usePrivy();
   const ethPriceUsd = usePrices(["ETH"]).ETH ?? 0;
   const slip = useSportsbookSlip();
   const placement = usePlaceSportsbookOrder();
@@ -109,22 +98,22 @@ export function BetSlipPanel({
     placement.reset();
   }, [placement, reconciliation]);
   const action = !authenticated
-    ? "Sign in to submit a ticket"
+    ? "Sign in to place a bet"
     : placement.phase === "quoting"
       ? "Getting USDC rate..."
       : placement.phase === "preparing"
         ? "Checking odds..."
         : placement.phase === "funding"
-          ? "Funding ticket with USDC..."
+          ? "Funding bet with USDC..."
           : placement.phase === "signing"
-            ? "Confirm ticket in wallet..."
+            ? "Confirm bet in wallet..."
             : placement.phase === "submitting"
               ? "Creating ticket..."
               : comboNeedsReview
                 ? `Review ${slip.selections.length}-leg combo`
                 : slip.selections.length > 1
                   ? `Confirm ${slip.selections.length}-leg combo`
-                  : "Submit ticket";
+                  : "Place bet";
 
   async function place() {
     if (!authenticated) {
@@ -136,8 +125,6 @@ export function BetSlipPanel({
       setReviewedFingerprint(slipFingerprint);
       return;
     }
-    // A failure is surfaced by the placement hook's own error state; the slip
-    // stays put so the stake can be retried.
     const order = await placement.mutateAsync({
       selections: slip.selections,
       stakeUsdc: slip.stake,
@@ -163,21 +150,21 @@ export function BetSlipPanel({
             onClick={() => setTab("slip")}
             className={`cursor-pointer rounded-lg text-[12px] font-medium ${tab === "slip" ? "bg-[#242424] text-[#ebebeb]" : "text-[#999]"}`}
           >
-            Ticket ({slip.selections.length})
+            Betslip ({slip.selections.length})
           </button>
           <button
             type="button"
             onClick={() => setTab("tickets")}
             className={`cursor-pointer rounded-lg text-[12px] font-medium ${tab === "tickets" ? "bg-[#242424] text-[#ebebeb]" : "text-[#999]"}`}
           >
-            My tickets
+            My bets
           </button>
         </div>
         {onClose ? (
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close ticket"
+            aria-label="Close bet slip"
             className="ml-2 grid size-9 cursor-pointer place-items-center rounded-full bg-[#242424] text-[#999]"
           >
             ×
@@ -185,17 +172,6 @@ export function BetSlipPanel({
         ) : null}
       </header>
 
-      {tab === "slip" && slip.selections.length === 0 ? (
-        <TicketCodeLookup
-          codeLength={AZURO_BET_CODE_LENGTH}
-          provider="Azuro"
-          onLookup={async (code) => {
-            const order = await getOrderByBookingCode(code);
-            queryClient.setQueryData(sportsbookKeys.order(order.ticketId), order);
-            onTicket(order.ticketId);
-          }}
-        />
-      ) : null}
       {tab === "tickets" ? (
         <TicketsPanel onOpen={onTicket} />
       ) : slip.selections.length === 0 ? (
@@ -203,7 +179,7 @@ export function BetSlipPanel({
           <div className="mx-auto grid size-12 place-items-center rounded-full border border-[#333] bg-[#242424] text-[#7e7e7e]">
             ＋
           </div>
-          <p className="mt-4 text-[13px] font-semibold text-[#ebebeb]">Ticket is empty</p>
+          <p className="mt-4 text-[13px] font-semibold text-[#ebebeb]">Betslip is empty</p>
           <p className="mx-auto mt-1.5 max-w-[230px] text-[10px] leading-4 text-[#7e7e7e]">
             Pick any odds on the board to add a selection.
           </p>
@@ -213,9 +189,7 @@ export function BetSlipPanel({
           <div className="max-h-[390px] min-h-0 [scrollbar-width:thin] overflow-y-auto">
             <div className="flex items-center justify-between px-4 pt-3 text-[10px] text-[#999]">
               <span className="rounded-md bg-[#3b3b3b] px-2 py-1">
-                {slip.selections.length > 1
-                  ? `${slip.selections.length}-leg combo`
-                  : "Single selection"}
+                {slip.selections.length > 1 ? `${slip.selections.length}-leg combo` : "Single bet"}
               </span>
               <button
                 type="button"
@@ -320,27 +294,18 @@ export function BetSlipPanel({
               ) : null}
               {unavailableSelections.size > 0 ? (
                 <p className="text-[10px] font-medium text-[#f42e52]">
-                  Remove unavailable selections before submitting this ticket.
+                  Remove unavailable selections before placing this bet.
                 </p>
               ) : null}
               {tokenPriceUsd === null ? (
                 <p className="text-[10px] font-medium text-[#999]">
-                  The final USDC conversion rate will be quoted when you submit the ticket.
+                  The final USDC conversion rate will be quoted when you place the bet.
                 </p>
               ) : null}
               {placement.error ? (
                 <p className="text-[10px] leading-4 font-medium text-[#f42e52]">
                   {placement.error.message}
                 </p>
-              ) : null}
-              {isShortBalanceError(placement.error) ? (
-                <button
-                  type="button"
-                  onClick={addFunds}
-                  className="mt-2 h-9 w-full cursor-pointer rounded-xl border border-white/15 bg-white/6 text-[12px] font-semibold text-white hover:bg-white/10"
-                >
-                  {tBalance("addFunds")}
-                </button>
               ) : null}
               {!comboNeedsReview && slip.selections.length > 1 && !busy ? (
                 <p className="rounded-lg bg-[#b9fcff]/8 px-3 py-2 text-center text-[10px] font-medium text-[#b9fcff]">
@@ -362,7 +327,7 @@ export function BetSlipPanel({
                 className="h-12 w-full cursor-pointer rounded-2xl bg-[#b9fcff] text-[13px] font-semibold text-[#171717] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {capabilities?.features.orderPlacement === false
-                  ? "Tickets are temporarily unavailable"
+                  ? "Betting is temporarily unavailable"
                   : action}{" "}
                 →
               </button>

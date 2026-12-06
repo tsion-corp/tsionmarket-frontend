@@ -7,15 +7,12 @@ import { NextRequest } from "next/server";
 
 vi.mock("server-only", () => ({}));
 
-const { verifyRequest, getRequestUser, getRequestIdentity, wsapiPerpRequest } = vi.hoisted(() => ({
+const { verifyRequest, getRequestUser, wsapiPerpRequest } = vi.hoisted(() => ({
   verifyRequest: vi.fn(),
   getRequestUser: vi.fn(),
-  getRequestIdentity: vi.fn(),
   wsapiPerpRequest: vi.fn(),
 }));
-vi.mock("@/lib/server/auth", () => ({ verifyRequest, getRequestUser, getRequestIdentity }));
-const { linkedLegacyEvmAddress } = vi.hoisted(() => ({ linkedLegacyEvmAddress: vi.fn() }));
-vi.mock("@/lib/server/migration", () => ({ linkedLegacyEvmAddress }));
+vi.mock("@/lib/server/auth", () => ({ verifyRequest, getRequestUser }));
 vi.mock("@/lib/server/chess-identity", () => ({
   walletOfUser: (user: { wallet?: string } | null) => user?.wallet ?? null,
 }));
@@ -49,11 +46,7 @@ function upstreamAnswer(body: unknown, status = 200) {
 beforeEach(() => {
   verifyRequest.mockReset().mockResolvedValue({ userId: "did:x" });
   getRequestUser.mockReset().mockResolvedValue({ wallet: WALLET });
-  getRequestIdentity
-    .mockReset()
-    .mockResolvedValue({ userId: "did:x", evmAddress: WALLET, solanaAddress: null });
   wsapiPerpRequest.mockReset().mockResolvedValue(upstreamAnswer({ success: true, data: [] }));
-  linkedLegacyEvmAddress.mockReset().mockResolvedValue(null);
 });
 
 describe("the allowlist", () => {
@@ -123,79 +116,11 @@ describe("address-scoped reads", () => {
     expect(wsapiPerpRequest).not.toHaveBeenCalled();
   });
 
-  // The upgrade reads the OLD wallet — the one the migration service says
-  // this session is linked to — to flatten it. Same person, by the link.
-  it("serves the linked old wallet's state, as the migration service reports the link", async () => {
-    linkedLegacyEvmAddress.mockResolvedValue(OTHER);
-    const path = `ark/wallet/${OTHER}`;
-    const res = await GET(get(path), ctx(path));
-    expect(res.status).toBe(200);
-    expect(wsapiPerpRequest).toHaveBeenCalledWith(path, expect.anything());
-  });
-
-  it("does not ask about a link for the session's own wallet, nor for a signed-out probe", async () => {
-    const own = `ark/account-state/${WALLET}`;
-    await GET(get(own), ctx(own));
-    expect(linkedLegacyEvmAddress).not.toHaveBeenCalled();
-
+  it("hides a deposit address from a request with no session", async () => {
     verifyRequest.mockResolvedValue(null);
-    const path = `ark/account-state/${OTHER}`;
+    const path = `funding/deposit-address/${WALLET}`;
     const res = await GET(get(path), ctx(path));
     expect(res.status).toBe(404);
-    expect(linkedLegacyEvmAddress).not.toHaveBeenCalled();
-  });
-});
-
-// The funding rail is CCTP (llms.txt §6a). The Dextopus deposit-address rail
-// it replaced is no longer something the browser can reach.
-describe("the CCTP deposit rail", () => {
-  it("serves the deposit fee mode", async () => {
-    const res = await GET(get("ark/deposit/cctp/config"), ctx("ark/deposit/cctp/config"));
-    expect(res.status).toBe(200);
-    expect(wsapiPerpRequest).toHaveBeenCalledWith(
-      "ark/deposit/cctp/config",
-      expect.objectContaining({ method: "GET", revalidate: undefined })
-    );
-  });
-
-  it("serves a burn's status, never from a cache", async () => {
-    const path = `ark/deposit/cctp/status/0x${"ab".repeat(32)}`;
-    const res = await GET(get(path), ctx(path));
-    expect(res.status).toBe(200);
-    expect(wsapiPerpRequest).toHaveBeenCalledWith(
-      path,
-      expect.objectContaining({ revalidate: undefined })
-    );
-  });
-
-  it("records a burn only for a signed-in session", async () => {
-    verifyRequest.mockResolvedValue(null);
-    const res = await POST(
-      post("ark/deposit/cctp/record", { walletId: "w1", burnTxHash: "0x1", amountUsdc: "10" }),
-      ctx("ark/deposit/cctp/record")
-    );
-    expect(res.status).toBe(401);
-    expect(wsapiPerpRequest).not.toHaveBeenCalled();
-  });
-
-  it("forwards a signed-in session's record", async () => {
-    const body = { walletId: "w1", burnTxHash: `0x${"ab".repeat(32)}`, amountUsdc: "10" };
-    const res = await POST(post("ark/deposit/cctp/record", body), ctx("ark/deposit/cctp/record"));
-    expect(res.status).toBe(200);
-    expect(wsapiPerpRequest).toHaveBeenCalledWith(
-      "ark/deposit/cctp/record",
-      expect.objectContaining({ method: "POST", body })
-    );
-  });
-
-  it("no longer offers the Dextopus deposit address or its status", async () => {
-    for (const path of [
-      `funding/deposit-address/${WALLET}`,
-      `funding/deposit-status/0x${"ab".repeat(32)}`,
-    ]) {
-      const res = await GET(get(path), ctx(path));
-      expect(res.status).toBe(404);
-    }
     expect(wsapiPerpRequest).not.toHaveBeenCalled();
   });
 });

@@ -2,8 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useWalletSigner } from "@/hooks/use-wallet-signer";
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { usePrivy, useWallets } from "@privy-io/react-auth";
 import {
   encodeFunctionData,
   erc20Abi,
@@ -14,6 +13,7 @@ import {
 } from "viem";
 import { useEvmSendBatch, type EvmBatchCall } from "@/hooks/use-evm-send";
 import { publicClientForChain } from "@/lib/trade/receipt";
+import { getWalletAddress } from "@/lib/user";
 import {
   prepareOrder,
   sportsbookKeys,
@@ -32,7 +32,6 @@ import {
   SPORTSBOOK_CHAIN_ID,
   UNISWAP_V3_ROUTER_ADDRESS,
 } from "../usdc-settlement";
-import { InsufficientBalanceError } from "@/lib/errors";
 
 export type PlaceOrderPhase =
   "idle" | "quoting" | "preparing" | "funding" | "signing" | "submitting";
@@ -57,20 +56,22 @@ function withDomainType(typedData: Eip712TypedData): Eip712TypedData {
 
 export function usePlaceSportsbookOrder() {
   const [phase, setPhase] = useState<PlaceOrderPhase>("idle");
-  const { evmAddress } = useAuthSession();
-  const { getEthereumProvider } = useWalletSigner();
+  const { user } = usePrivy();
+  const { wallets } = useWallets();
   const sendEvmBatch = useEvmSendBatch();
   const queryClient = useQueryClient();
 
   const sign = useCallback(
     async (owner: string, typedData: Eip712TypedData): Promise<string> => {
-      const provider = (await getEthereumProvider()) as unknown as EIP1193Provider;
+      const wallet = wallets.find(({ address }) => address.toLowerCase() === owner.toLowerCase());
+      if (!wallet) throw new Error("Your embedded wallet is not connected.");
+      const provider = (await wallet.getEthereumProvider()) as unknown as EIP1193Provider;
       return (await provider.request({
         method: "eth_signTypedData_v4",
         params: [owner as Address, JSON.stringify(withDomainType(typedData))],
       })) as string;
     },
-    [getEthereumProvider]
+    [wallets]
   );
 
   const mutation = useMutation({
@@ -81,7 +82,7 @@ export function usePlaceSportsbookOrder() {
       selections: SlipSelection[];
       stakeUsdc: string;
     }) => {
-      const ownerWallet = evmAddress;
+      const ownerWallet = getWalletAddress(user, "ethereum");
       const usdcAmount = decimalToAtomic(stakeUsdc, 6);
       if (!ownerWallet) throw new Error("Your Base wallet is not connected.");
       if (!usdcAmount || usdcAmount <= 0n) throw new Error("Enter a valid USDC stake.");
@@ -110,7 +111,7 @@ export function usePlaceSportsbookOrder() {
         throw new Error("This sportsbook environment cannot accept USDC.");
       }
       if (prepared.ownerWallet.toLowerCase() !== owner.toLowerCase()) {
-        throw new Error("The connected wallet does not own this ticket.");
+        throw new Error("The connected wallet does not own this bet.");
       }
 
       const token = prepared.approval.token as Address;
@@ -149,7 +150,7 @@ export function usePlaceSportsbookOrder() {
           }),
         ]);
         if (usdcBalance < usdcAmount) {
-          throw new InsufficientBalanceError("Your USDC balance is too low for this stake.");
+          throw new Error("Your USDC balance is too low for this stake.");
         }
         const calls: EvmBatchCall[] = [];
         if (routerAllowance < usdcAmount) {
@@ -221,12 +222,12 @@ export function usePlaceSportsbookOrder() {
 
 export function useRedeemSportsbookOrder() {
   const [phase, setPhase] = useState<RedemptionPhase>("idle");
-  const { evmAddress } = useAuthSession();
+  const { user } = usePrivy();
   const sendEvmBatch = useEvmSendBatch();
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async (ticketId: string) => {
-      const ownerWallet = evmAddress;
+      const ownerWallet = getWalletAddress(user, "ethereum");
       if (!ownerWallet) throw new Error("Your Base wallet is not connected.");
       const owner = ownerWallet as Address;
       const { prepareRedemption, submitRedemption } = await import("../api");

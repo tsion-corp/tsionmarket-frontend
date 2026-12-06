@@ -3,13 +3,12 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useFx } from "@/hooks/use-fx";
+import { track } from "@/lib/analytics/mixpanel";
 import {
   CURRENCIES,
   DEFAULT_CURRENCY,
   findCurrency,
   formatMoney,
-  moneyInputValue,
-  moneyInputToUsd,
   searchCurrencies,
   type Currency,
 } from "@/lib/currencies";
@@ -81,9 +80,19 @@ export function useCurrency() {
     if (stored !== currentCode) setStoredCode(stored);
   }, []);
 
+  // Wrapped so every switch is reported, wherever the picker is mounted.
+  // Selecting the currency already in use is not a switch.
+  const setCurrency = useCallback(
+    (next: string) => {
+      if (next !== code) track("currency_switched", { currency: next });
+      setStoredCode(next);
+    },
+    [code]
+  );
+
   return {
     currency: findCurrency(code) ?? USD,
-    setCurrency: setStoredCode,
+    setCurrency,
   };
 }
 
@@ -106,9 +115,6 @@ export function useMoney() {
     // For the amount of a transaction rather than the size of a holding: what
     // is staked, paid out, or charged. Those are never abbreviated.
     formatExact: (amountUsd: number) => formatMoney(amountUsd, active, activeRate, { exact: true }),
-    /** The same figure as a plain value for an editable field, and back again. */
-    toInput: (amountUsd: number) => moneyInputValue(amountUsd, active, activeRate),
-    fromInput: (text: string) => moneyInputToUsd(text, active, activeRate),
   };
 }
 

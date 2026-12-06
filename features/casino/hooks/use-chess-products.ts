@@ -1,6 +1,6 @@
 "use client";
 
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { usePrivy } from "@privy-io/react-auth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   fetchChessProductAccess,
@@ -19,7 +19,7 @@ export const CHESS_PRODUCT_KEYS = {
 
 export function useChessProducts() {
   const queryClient = useQueryClient();
-  const { ready, authenticated } = useAuthSession();
+  const { ready, authenticated } = usePrivy();
   const wallet = useCasinoWallet();
   const player = wallet.address;
 

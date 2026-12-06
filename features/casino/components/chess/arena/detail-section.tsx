@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
 import { CasinoError, CasinoLoading } from "@/features/casino/components/casino-state";
 import {
   ArenaClock,
@@ -15,7 +16,6 @@ import type { ArenaDetail, ArenaPairing, ArenaStanding } from "@/features/casino
 import { copyText } from "@/lib/clipboard";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
-import { useSignInPrompt } from "@/hooks/use-require-session";
 
 function gameHref(matchId: string, playerName: string): string {
   return `/casino/chess/play?match=${encodeURIComponent(matchId)}&player=${encodeURIComponent(playerName)}`;
@@ -353,7 +353,7 @@ export function ArenaDetailSection({
   showCreatedShare?: boolean;
 }) {
   const router = useRouter();
-  const signInToPlay = useSignInPrompt("play");
+  const { login } = usePrivy();
   const wallet = useCasinoWallet();
   const arena = useArenaTournament(arenaId);
   const redirectedPairing = useRef<string | null>(null);
@@ -383,7 +383,7 @@ export function ArenaDetailSection({
 
   const handleJoin = async () => {
     if (!wallet.connected) {
-      signInToPlay();
+      login();
       return;
     }
     const toastId = toast.loading(detail.me ? "Rejoining Arena…" : "Joining Arena…");
