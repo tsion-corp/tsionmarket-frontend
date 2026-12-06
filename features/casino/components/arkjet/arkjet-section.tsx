@@ -1,17 +1,49 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useState } from "react";
-import type { ArkjetFairnessRules, ArkjetRound } from "@/features/casino/lib/api/arkjet";
+import { AppModalHost, useAppModals } from "@/components/layout/modals/app-modals";
+import { useMoney } from "@/components/ui/currency-select";
+import type {
+  ArkjetFairnessRules,
+  ArkjetRound,
+  ArkjetSimulatedActivityFeed,
+  ArkjetSimulatedActivityItem,
+} from "@/features/casino/lib/api/arkjet";
 import { useArkjet } from "@/features/casino/hooks/use-arkjet";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { amountUnits, normalizeArkjetAmount } from "@/features/casino/lib/arkjet-funding";
+import { GameHowToPlay } from "../game-how-to-play";
 import { ArkjetBetCard } from "./arkjet-bet-card";
-import { ArkjetCashier } from "./arkjet-cashier";
 import { ArkjetChatRail } from "./arkjet-chat-rail";
 import { ArkjetMultiplierBar, ArkjetStage } from "./arkjet-stage";
 import styles from "./arkjet.module.css";
 
 type RailTab = "all" | "previous" | "top";
+
+const ArkjetCashier = dynamic(
+  () => import("./arkjet-cashier").then((module) => module.ArkjetCashier),
+  { ssr: false }
+);
+
+const ArkadeCampaignBadge = dynamic(
+  () => import("../campaign/arkade-campaign-badge").then((module) => module.ArkadeCampaignBadge),
+  { ssr: false }
+);
+
+function ArkjetLogo() {
+  return (
+    <svg className={styles.brandLogo} viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <path className={styles.brandOrbit} d="M6.5 28.4c4.7 6.4 16.7 8.4 25.8 1.9" pathLength="1" />
+      <path
+        className={styles.brandJet}
+        d="M32.8 6.9c-2-.3-4 .4-5.4 1.8l-7.2 7.2-8.1-1.9-2.4 2.4 6.2 4.1-3.9 3.9-4.4-.6-1.7 1.7 5.6 2.9 2.9 5.6 1.7-1.7-.6-4.4 3.9-3.9 4.1 6.2 2.4-2.4-1.9-8.1 7.2-7.2a6.2 6.2 0 0 0 1.7-5.4Z"
+      />
+      <circle className={styles.brandSpark} cx="7" cy="31.8" r="1.4" />
+    </svg>
+  );
+}
 
 function orderedRounds(rounds: ArkjetRound[], tab: RailTab): ArkjetRound[] {
   const completed = rounds.filter((round) => round.crashMultiplier);
@@ -28,24 +60,68 @@ function displayVersion(version: string): string {
   return match ? `Arkjet ${match[1].toLowerCase()}` : version;
 }
 
-function displayMoney(value: string, currency: string): string {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return `${value} ${currency}`;
-  return `${amount.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ${currency}`;
+const ACTIVITY_AVATARS = [
+  "/avatar/avatar-01.jpg",
+  "/avatar/avatar-02.jpg",
+  "/avatar/avatar-03.jpg",
+  "/avatar/avatar-04.jpg",
+  "/avatar/avatar-05.jpg",
+  "/avatar/avatar-06.jpg",
+  "/avatar/avatar-07.jpg",
+  "/avatar/avatar-08.jpg",
+  "/avatar/avatar-09.jpg",
+] as const;
+
+function activityAvatar(seed: string): (typeof ACTIVITY_AVATARS)[number] {
+  let hash = 0;
+  for (const character of seed) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return ACTIVITY_AVATARS[hash % ACTIVITY_AVATARS.length];
+}
+
+function ActivityAvatar({
+  item,
+  stacked = false,
+}: {
+  item: ArkjetSimulatedActivityItem;
+  stacked?: boolean;
+}) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- these are fixed local 24px avatars; Next Image adds unnecessary client runtime.
+    <img
+      className={stacked ? styles.avatar : styles.roundDot}
+      src={activityAvatar(item.profileAvatarSeed)}
+      alt=""
+      width={24}
+      height={24}
+      draggable={false}
+      aria-hidden="true"
+    />
+  );
 }
 
 function LeftRail({
   rounds,
+  activity,
   algorithmVersion,
+  displayCurrency,
+  formatMoney,
 }: {
   rounds: ArkjetRound[];
+  activity: ArkjetSimulatedActivityFeed | null;
   algorithmVersion: string;
+  displayCurrency: string;
+  formatMoney: (value: string) => string;
 }) {
   const [tab, setTab] = useState<RailTab>("all");
   const shown = orderedRounds(rounds, tab).slice(0, 20);
+  const activityItems = [...(activity?.items ?? [])].sort(
+    (left, right) => Number(right.stake) - Number(left.stake)
+  );
+  const showingActivity = tab === "all";
+  const activeEntries = activity?.activeEntries ?? 0;
+  const totalEntries = activity?.totalEntries ?? 0;
+  const settledEntries = Math.max(0, totalEntries - activeEntries);
+  const progress = totalEntries > 0 ? (settledEntries / totalEntries) * 100 : 0;
 
   return (
     <aside className={`${styles.panel} ${styles.leftRail}`}>
@@ -57,56 +133,119 @@ function LeftRail({
             className={`${styles.tab} ${tab === item ? styles.tabActive : ""}`}
             onClick={() => setTab(item)}
           >
-            {item === "all" ? "All Bets" : item === "previous" ? "Previous" : "Top"}
+            {item === "all" ? "All Tickets" : item === "previous" ? "Previous" : "Top"}
           </button>
         ))}
       </div>
       <div className={styles.railSummary}>
-        <div className={styles.summaryTop}>
-          <div className={styles.avatarStack}>
-            <span className={styles.avatar}>A</span>
-            <span className={styles.avatar}>R</span>
-            <span className={styles.avatar}>K</span>
-          </div>
-          <strong className={styles.summaryValue}>{shown.length}</strong>
-        </div>
-        <div className={styles.summaryMeta}>
-          <span>{shown.length} verified rounds</span>
-          <span>Live feed</span>
-        </div>
-      </div>
-      <div className={styles.railColumns}>
-        <span>Round</span>
-        <span>Result</span>
-        <span>Proof</span>
-      </div>
-      <div className={styles.railRows}>
-        {shown.map((round) => {
-          const multiplier = Number(round.crashMultiplier);
-          return (
-            <div
-              key={round.roundId}
-              className={`${styles.railRow} ${multiplier >= 2 ? styles.railRowWon : ""}`}
-            >
-              <div className={styles.roundIdentity}>
-                <span className={styles.roundDot}>{String(round.sequence).slice(-2)}</span>
-                <span className={styles.roundLabel}>Round #{round.sequence}</span>
+        {showingActivity ? (
+          <>
+            <div className={styles.summaryTop}>
+              <div className={styles.avatarStack}>
+                {activityItems.slice(0, 3).map((item) => (
+                  <ActivityAvatar key={item.activityId} item={item} stacked />
+                ))}
               </div>
-              <strong className={multiplier >= 2 ? styles.multiplierHigh : styles.multiplierLow}>
-                {multiplier.toFixed(2)}x
+              <strong className={styles.summaryValue}>
+                {formatMoney(activity?.totalDisplayPayout ?? "0")}
               </strong>
-              <span>{round.serverSeedCommitment.slice(0, 4)}</span>
             </div>
-          );
-        })}
-        {shown.length === 0 ? (
-          <div className={styles.railRow}>No completed rounds currently</div>
+            <div className={styles.summaryMeta}>
+              <span>
+                <strong>
+                  {activeEntries}/{totalEntries}
+                </strong>{" "}
+                Tickets
+              </span>
+              <span>Total win {displayCurrency}</span>
+            </div>
+            <div className={styles.activityProgress} aria-hidden="true">
+              <span style={{ width: `${progress}%` }} />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={styles.summaryTop}>
+              <div className={styles.avatarStack}>
+                <span className={styles.avatar}>A</span>
+                <span className={styles.avatar}>R</span>
+                <span className={styles.avatar}>K</span>
+              </div>
+              <strong className={styles.summaryValue}>{shown.length}</strong>
+            </div>
+            <div className={styles.summaryMeta}>
+              <span>{shown.length} verified rounds</span>
+              <span>Live feed</span>
+            </div>
+          </>
+        )}
+      </div>
+      <div className={`${styles.railColumns} ${showingActivity ? styles.activityColumns : ""}`}>
+        <span>{showingActivity ? "Profile" : "Round"}</span>
+        <span>{showingActivity ? `Ticket ${displayCurrency}` : "Result"}</span>
+        {showingActivity ? <span>X</span> : null}
+        <span>{showingActivity ? `Win ${displayCurrency}` : "Proof"}</span>
+      </div>
+      <div className={`${styles.railRows} ${showingActivity ? styles.activityRailRows : ""}`}>
+        {showingActivity
+          ? activityItems.map((item) => (
+              <div
+                key={item.activityId}
+                className={`${styles.railRow} ${styles.activityRow} ${
+                  item.status === "CASHED_OUT" ? styles.railRowWon : ""
+                }`}
+                aria-label={`${item.profileName}, ${item.status.toLowerCase().replace("_", " ")}`}
+              >
+                <div className={styles.roundIdentity}>
+                  <ActivityAvatar item={item} />
+                  <span className={styles.roundLabel}>{item.profileName}</span>
+                </div>
+                <strong className={styles.activityStake}>{formatMoney(item.stake)}</strong>
+                <strong className={styles.activityMultiplier}>
+                  {item.status === "CASHED_OUT" && item.cashoutMultiplier
+                    ? `${Number(item.cashoutMultiplier).toFixed(2)}x`
+                    : ""}
+                </strong>
+                <strong className={styles.activityWin}>
+                  {item.status === "CASHED_OUT" && item.displayPayout
+                    ? formatMoney(item.displayPayout)
+                    : ""}
+                </strong>
+              </div>
+            ))
+          : shown.map((round) => {
+              const multiplier = Number(round.crashMultiplier);
+              return (
+                <div
+                  key={round.roundId}
+                  className={`${styles.railRow} ${multiplier >= 2 ? styles.railRowWon : ""}`}
+                >
+                  <div className={styles.roundIdentity}>
+                    <span className={styles.roundDot}>{String(round.sequence).slice(-2)}</span>
+                    <span className={styles.roundLabel}>Round #{round.sequence}</span>
+                  </div>
+                  <strong
+                    className={multiplier >= 2 ? styles.multiplierHigh : styles.multiplierLow}
+                  >
+                    {multiplier.toFixed(2)}x
+                  </strong>
+                  <span>{round.serverSeedCommitment.slice(0, 4)}</span>
+                </div>
+              );
+            })}
+        {showingActivity && activityItems.length === 0 ? (
+          <div className={styles.railEmpty}>Activity will appear when the next flight opens.</div>
+        ) : null}
+        {!showingActivity && shown.length === 0 ? (
+          <div className={styles.railEmpty}>No completed rounds currently</div>
         ) : null}
       </div>
-      <div className={styles.railFooter}>
-        <span className={styles.fairBadge}>⬡ Provably Fair Game</span>
-        <span>{displayVersion(algorithmVersion)}</span>
-      </div>
+      {!showingActivity ? (
+        <div className={styles.railFooter}>
+          <span className={styles.fairBadge}>⬡ Provably Fair Game</span>
+          <span>{displayVersion(algorithmVersion)}</span>
+        </div>
+      ) : null}
     </aside>
   );
 }
@@ -125,18 +264,22 @@ function SettingsMenu({
   onSound,
   onAnimation,
   onFairness,
+  onHowToPlay,
 }: {
   sound: boolean;
   animation: boolean;
   onSound: () => void;
   onAnimation: () => void;
   onFairness: () => void;
+  onHowToPlay: () => void;
 }) {
   return (
     <div className={styles.menu}>
       <div className={styles.menuProfile}>
         <div className={styles.brandWrap}>
-          <span className={styles.avatar}>A</span>
+          <span className={`${styles.brandMark} ${styles.menuBrandMark}`}>
+            <ArkjetLogo />
+          </span>
           <strong>Arkjet player</strong>
         </div>
         <span className={styles.balance}>Settings</span>
@@ -150,15 +293,15 @@ function SettingsMenu({
         <Toggle enabled={animation} />
       </button>
       <button type="button" className={styles.menuRow}>
-        <span>☆ Free Bets</span>
+        <span>☆ Free Tickets</span>
       </button>
       <button type="button" className={styles.menuRow}>
-        <span>↶ My Bet History</span>
+        <span>↶ My Ticket History</span>
       </button>
       <button type="button" className={styles.menuRow}>
         <span>▣ Game Limits</span>
       </button>
-      <button type="button" className={styles.menuRow}>
+      <button type="button" className={styles.menuRow} onClick={onHowToPlay}>
         <span>? How To Play</span>
       </button>
       <button type="button" className={styles.menuRow}>
@@ -219,13 +362,17 @@ function FairnessDialog({
 
 export function ArkjetSection() {
   const arkjet = useArkjet();
-  const portfolio = usePortfolio();
+  const portfolio = usePortfolio({ scope: "base" });
+  const modals = useAppModals();
+  const money = useMoney();
   const [menuOpen, setMenuOpen] = useState(false);
   const [fairnessOpen, setFairnessOpen] = useState(false);
   const [cashierOpen, setCashierOpen] = useState(false);
+  const [cashierInitialAmount, setCashierInitialAmount] = useState<string | undefined>();
   const [sound, setSound] = useState(true);
   const [animation, setAnimation] = useState(true);
   const [chatOpen, setChatOpen] = useState(true);
+  const [howToPlayOpen, setHowToPlayOpen] = useState(false);
 
   if (arkjet.loading) {
     return <main className={`${styles.page} ${styles.unavailable}`}>Loading Arkjet…</main>;
@@ -236,7 +383,7 @@ export function ArkjetSection() {
       <main className={`${styles.page} ${styles.unavailable}`}>
         <div>
           <h1 className={styles.fairTitle}>Arkjet is between flights</h1>
-          <p className={styles.summaryMeta}>No bet was accepted and no balance was charged.</p>
+          <p className={styles.summaryMeta}>No ticket was accepted and no balance was charged.</p>
           <button type="button" className={styles.menuRow} onClick={() => void arkjet.refresh()}>
             Try again
           </button>
@@ -247,8 +394,8 @@ export function ArkjetSection() {
 
   const wageringEnabled = arkjet.capabilities?.wageringEnabled === true;
   const settlementEnabled = arkjet.capabilities?.settlementEnabled === true;
-  const currency = arkjet.balance?.currency ?? arkjet.riskRules?.currency ?? "NGN";
-  const minimumBet = arkjet.riskRules?.minimumBet ?? "10.00";
+  const currency = arkjet.balance?.currency ?? arkjet.riskRules?.currency ?? "USDC";
+  const minimumBet = arkjet.riskRules?.minimumBet ?? "0.10";
   const minimumCashout = arkjet.riskRules?.minimumCashoutMultiplier ?? "1.10";
   const maximumCashout = arkjet.riskRules?.maximumCashoutMultiplier ?? "100.00";
   const activeBets = arkjet.bets.filter(
@@ -256,15 +403,30 @@ export function ArkjetSection() {
   );
   const panelABet = activeBets.find((bet) => bet.panelId === "A") ?? null;
   const panelBBet = activeBets.find((bet) => bet.panelId === "B") ?? null;
-  const walletUsdc =
-    portfolio.tokens.find(
-      (token) => token.network === "base-mainnet" && token.symbol.toUpperCase() === "USDC"
-    )?.balance ?? 0;
+  const walletToken = portfolio.tokens.find(
+    (token) => token.network === "base-mainnet" && token.symbol.toUpperCase() === "USDC"
+  );
+  const walletUsdc = walletToken?.balance ?? 0;
+  const displayCurrency = money.ready ? money.currency.code : "USD";
+  const formatGameMoney = (value: string) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? money.formatExact(parsed) : value;
+  };
+  const openFunding = (amount: string) => {
+    const required = amountUnits(normalizeArkjetAmount(amount, 6), 6);
+    const walletRaw = BigInt(walletToken?.rawBalance ?? "0");
+    if (!portfolio.loading && walletRaw < required) {
+      modals.openFunds();
+      return;
+    }
+    setCashierInitialAmount(amount);
+    setCashierOpen(true);
+  };
   const balance = !arkjet.authReady
     ? "Checking account…"
     : arkjet.authenticated
       ? arkjet.balance
-        ? displayMoney(arkjet.balance.available, arkjet.balance.currency)
+        ? formatGameMoney(arkjet.balance.available)
         : "Balance unavailable"
       : "Sign in";
 
@@ -275,24 +437,35 @@ export function ArkjetSection() {
           <Link href="/casino" className={styles.backButton} aria-label="Back to Arkade">
             ‹
           </Link>
-          <span className={styles.brandMark}>A</span>
+          <span className={styles.brandMark}>
+            <ArkjetLogo />
+          </span>
           <span className={styles.brandName}>Arkjet</span>
+          <button
+            type="button"
+            className={styles.howToPlayTag}
+            onClick={() => setHowToPlayOpen(true)}
+          >
+            ? How to play
+          </button>
         </div>
         <div className={styles.topActions}>
+          <ArkadeCampaignBadge
+            className={styles.campaignSlot}
+            enabled={arkjet.authReady && arkjet.authenticated}
+          />
           <button
             type="button"
             className={styles.balanceButton}
             onClick={() => {
-              if (arkjet.authenticated) setCashierOpen(true);
-              else arkjet.login();
+              if (arkjet.authenticated) {
+                setCashierInitialAmount(undefined);
+                setCashierOpen(true);
+              } else arkjet.login();
             }}
           >
             <span className={styles.balance}>{balance}</span>
-            {arkjet.authenticated ? (
-              <small>
-                {walletUsdc.toLocaleString(undefined, { maximumFractionDigits: 4 })} USDC wallet
-              </small>
-            ) : null}
+            {arkjet.authenticated ? <small>{money.format(walletUsdc)} wallet</small> : null}
           </button>
           <button
             type="button"
@@ -323,12 +496,22 @@ export function ArkjetSection() {
               setMenuOpen(false);
               setFairnessOpen(true);
             }}
+            onHowToPlay={() => {
+              setMenuOpen(false);
+              setHowToPlayOpen(true);
+            }}
           />
         ) : null}
       </header>
 
       <div className={`${styles.layout} ${chatOpen ? "" : styles.layoutChatClosed}`}>
-        <LeftRail rounds={arkjet.history} algorithmVersion={arkjet.current.algorithmVersion} />
+        <LeftRail
+          rounds={arkjet.history}
+          activity={arkjet.activity}
+          algorithmVersion={arkjet.current.algorithmVersion}
+          displayCurrency={displayCurrency}
+          formatMoney={formatGameMoney}
+        />
         <section className={styles.center}>
           <ArkjetMultiplierBar rounds={arkjet.history} />
           <ArkjetStage round={arkjet.current} animationEnabled={animation} soundEnabled={sound} />
@@ -346,7 +529,9 @@ export function ArkjetSection() {
               authenticated={arkjet.authenticated}
               authReady={arkjet.authReady}
               busy={arkjet.wagerPending}
+              availableBalance={arkjet.balance?.available ?? "0"}
               onLogin={arkjet.login}
+              onFund={openFunding}
               onPlace={arkjet.placeBet}
               onCancel={arkjet.cancelBet}
               onCashout={arkjet.cashoutBet}
@@ -364,7 +549,9 @@ export function ArkjetSection() {
               authenticated={arkjet.authenticated}
               authReady={arkjet.authReady}
               busy={arkjet.wagerPending}
+              availableBalance={arkjet.balance?.available ?? "0"}
               onLogin={arkjet.login}
+              onFund={openFunding}
               onPlace={arkjet.placeBet}
               onCancel={arkjet.cancelBet}
               onCashout={arkjet.cashoutBet}
@@ -372,8 +559,8 @@ export function ArkjetSection() {
           </div>
           {!wageringEnabled ? (
             <div className={styles.wagerNotice}>
-              Live rounds and proofs are active. Bet placement remains locked until Arkjet wagering
-              and settlement are enabled.
+              Live rounds and proofs are active. Ticket submission remains locked until Arkjet
+              wagering and settlement are enabled.
             </div>
           ) : null}
         </section>
@@ -391,9 +578,31 @@ export function ArkjetSection() {
         <ArkjetCashier
           balance={arkjet.balance}
           minimumAmount={minimumBet}
+          initialAmount={cashierInitialAmount}
           onClose={() => setCashierOpen(false)}
+          onOpenFunds={() => {
+            setCashierOpen(false);
+            modals.openFunds();
+          }}
         />
       ) : null}
+      <GameHowToPlay
+        accent="arkjet"
+        open={howToPlayOpen}
+        title="How to play Arkjet"
+        steps={[
+          "Choose your ticket amount and, if you want, set an automatic cashout multiplier.",
+          "Submit before the round locks. The multiplier starts rising when the jet takes off.",
+          "Cash out before the jet crashes. If it crashes first, that ticket loses.",
+        ]}
+        onClose={() => setHowToPlayOpen(false)}
+      />
+      <AppModalHost
+        active={modals.modal}
+        onClose={modals.close}
+        onConfirmed={modals.showDone}
+        onOpenFunds={modals.openFunds}
+      />
     </main>
   );
 }

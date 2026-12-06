@@ -20,9 +20,8 @@ import {
 } from "@/features/earn/lib/listing-form";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
-import { track } from "@/lib/analytics/mixpanel";
-import type { EarnListingType } from "@/lib/analytics/events";
 import type { Listing } from "@/features/earn/lib/api/types";
+import { useRequireSession } from "@/hooks/use-require-session";
 
 const PAGE = "mx-auto w-full max-w-[720px] px-4 pt-6 pb-20 sm:px-6";
 
@@ -51,6 +50,7 @@ interface ListingEditorProps {
 // first because publish takes the id the draft call returns, so the two steps
 // cannot be collapsed into one.
 export function ListingEditorSection({ existing, initialState }: ListingEditorProps) {
+  const requireSession = useRequireSession();
   const router = useRouter();
   const [state, setState] = useState<ListingFormState>(initialState ?? emptyListingForm());
   const [errors, setErrors] = useState<ListingFormErrors>({});
@@ -76,6 +76,7 @@ export function ListingEditorSection({ existing, initialState }: ListingEditorPr
   const isDraft = !!existing && !existing.isPublished;
 
   async function onSaveDraft() {
+    if (!requireSession("submit")) return;
     const found = validateListingForm(state, { forPublish: false });
     setErrors(found);
     if (Object.keys(found).length) {
@@ -98,14 +99,6 @@ export function ListingEditorSection({ existing, initialState }: ListingEditorPr
     const id = toast.loading("Publishing…");
     try {
       await publish.mutateAsync(listingId);
-      // The listing's own terms. The company's legal entity name is on this
-      // sponsor flow too and is deliberately never sent.
-      track("earn_listing_published", {
-        type: state.type as EarnListingType,
-        reward_amount: Number(state.rewardAmount),
-        token: state.token,
-        region: state.region,
-      });
       toast.success("Your listing is live.", { id });
       router.push(`/earn/sponsor/listing/${slug}?type=${state.type}`);
     } catch (error) {
@@ -121,6 +114,7 @@ export function ListingEditorSection({ existing, initialState }: ListingEditorPr
   }
 
   async function onPublish() {
+    if (!requireSession("submit")) return;
     const found = validateListingForm(state, { forPublish: true });
     setErrors(found);
     if (Object.keys(found).length) {
@@ -165,6 +159,7 @@ export function ListingEditorSection({ existing, initialState }: ListingEditorPr
   }
 
   async function onUpdate() {
+    if (!requireSession("submit")) return;
     if (!existing) return;
     const found = validateListingForm(state, { forPublish: true });
     setErrors(found);

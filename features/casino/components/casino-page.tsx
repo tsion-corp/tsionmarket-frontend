@@ -12,9 +12,8 @@ import {
   CasinoNavGuardProvider,
   useCasinoNavGuard,
 } from "@/features/casino/components/casino-nav-guard";
-import { loadInterest } from "@/lib/preferences";
 import { DraughtsSiteHeader } from "@/features/casino/components/draughts/draughts-site-header";
-import { ChessSiteShell } from "@/features/casino/components/chess/chess-site-shell";
+import { ChessSiteShell } from "@/features/casino/components/chess-app/chess-site-shell";
 
 // Names for the routes that are somewhere to go back to. Anything else falls
 // back to its own last path segment.
@@ -25,6 +24,7 @@ const SECTION_LABEL: Record<string, string> = {
   "/casino/arkball": "ArkBall",
   "/casino/arkjet": "Arkjet",
   "/casino/chicken": "Pilot Chicken",
+  "/casino/spin-da-bottle": "Spin Da Bottle",
 };
 
 function titleCase(segment: string): string {
@@ -41,12 +41,15 @@ export function parentRoute(pathname: string): { href: string; label: string } {
   return { href, label: SECTION_LABEL[href] ?? titleCase(parts[parts.length - 2]) };
 }
 
-function BackLink({ pathname }: { pathname: string }) {
+function BackLink({ pathname, actions }: { pathname: string; actions?: React.ReactNode }) {
   const guard = useCasinoNavGuard();
   const { href, label } = parentRoute(pathname);
 
   return (
-    <div className="mx-auto w-full max-w-[1520px] px-4 pt-5 sm:px-6 lg:px-8">
+    <div
+      className="mx-auto flex w-full max-w-[1520px] items-center justify-between gap-2 px-4 pt-5 sm:px-6 lg:px-8"
+      data-casino-back-row
+    >
       <Link
         href={href}
         // The screen below may need to ask something first, e.g. a game that
@@ -54,12 +57,33 @@ function BackLink({ pathname }: { pathname: string }) {
         onClick={(event) => {
           if (guard.blocked()) event.preventDefault();
         }}
-        className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 font-sans text-[12.5px] font-medium text-white/60 transition-colors hover:border-white/25 hover:text-white"
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 font-sans text-[12.5px] font-medium text-white/60 transition-colors hover:border-white/25 hover:text-white"
       >
         <ChevronLeftIcon size={12} />
         {label}
       </Link>
+      {actions ? (
+        <div className="min-w-0" data-casino-back-actions>
+          {actions}
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+// The product chrome used by Arkade pages that remain part of the main app.
+// Exporting the wrapper lets route layouts such as Chess reuse the exact same
+// desktop sidebar and mobile navigation as Last Man without duplicating them.
+export function CasinoDashboardShell({ children }: { children: React.ReactNode }) {
+  const tSections = useTranslations("sections");
+  const nav = useMemo(() => buildNav(tSections), [tSections]);
+
+  return (
+    <AuthGuard>
+      <DashboardShell nav={nav} activeSection="casino">
+        {children}
+      </DashboardShell>
+    </AuthGuard>
   );
 }
 
@@ -70,6 +94,7 @@ export function CasinoPage({
   children,
   hideBackLink,
   immersive,
+  backActions,
 }: {
   children: React.ReactNode;
   // The chess lobby pins its layout to the viewport and the sidebar already
@@ -79,9 +104,8 @@ export function CasinoPage({
   // game from inheriting the portfolio rail and search header while every
   // other Arkade route keeps the normal product shell.
   immersive?: boolean;
+  backActions?: React.ReactNode;
 }) {
-  const tSections = useTranslations("sections");
-  const nav = useMemo(() => buildNav(loadInterest(), tSections), [tSections]);
   const pathname = usePathname();
   const isHub = pathname === "/casino";
   const isDraughts = pathname?.startsWith("/casino/checkers") ?? false;
@@ -111,13 +135,13 @@ export function CasinoPage({
   }
 
   return (
-    <AuthGuard>
-      <DashboardShell nav={nav} activeSection="casino">
-        <CasinoNavGuardProvider>
-          {isHub || hideBackLink || !pathname ? null : <BackLink pathname={pathname} />}
-          {children}
-        </CasinoNavGuardProvider>
-      </DashboardShell>
-    </AuthGuard>
+    <CasinoDashboardShell>
+      <CasinoNavGuardProvider>
+        {isHub || hideBackLink || !pathname ? null : (
+          <BackLink pathname={pathname} actions={backActions} />
+        )}
+        {children}
+      </CasinoNavGuardProvider>
+    </CasinoDashboardShell>
   );
 }

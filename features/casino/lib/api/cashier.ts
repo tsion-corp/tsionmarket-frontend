@@ -9,14 +9,16 @@
 // in exact base units, never floats.
 
 import { chessGet, chessPost } from "@/features/casino/lib/api/chess-client";
+import type { AuthIdentity } from "@/lib/auth-token";
 import type { GatewayApiError } from "@/lib/api/envelope";
 import { fromBaseUnits, toBaseUnits } from "@/lib/trade/math";
 
 export const USDC_DECIMALS = 6;
 export const COMPUTER_WAGER_FEE_BPS = 800;
-export const MIN_STAKED_CHESS_COMPUTER_LEVEL = 5;
+export const HUMAN_CHESS_WAGER_FEE_BPS = 1_000;
+export const MIN_STAKED_CHESS_COMPUTER_LEVEL = 1;
 export const MIN_STAKED_DRAUGHTS_COMPUTER_LEVEL = 4;
-export const COMPUTER_DRAW_RETURN_BPS = 5_000;
+export const COMPUTER_DRAW_RETURN_BPS = 0;
 export const CHESS_WIN_REWARD_BPS = 10_000;
 
 const COMPUTER_REWARD_BPS: Readonly<Record<number, number>> = {
@@ -67,18 +69,21 @@ export interface CashierDeposit {
 
 export interface CashierWithdrawal {
   status: string;
-  txHash: string;
+  txHash: string | null;
 }
 
 export async function fetchCashierConfig(): Promise<CashierConfig> {
   return chessGet<CashierConfig>("/cashier/config");
 }
 
-export async function fetchChessBalance(wallet: string): Promise<CashierBalance> {
+export async function fetchChessBalance(
+  wallet: string,
+  identity?: AuthIdentity
+): Promise<CashierBalance> {
   return chessGet<CashierBalance>(
     `/cashier/players/${encodeURIComponent(wallet)}/balance`,
     undefined,
-    { requireAuth: true }
+    { requireAuth: true, identity }
   );
 }
 
@@ -92,9 +97,14 @@ export async function confirmChessDeposit(wallet: string, txHash: string): Promi
 
 export async function createChessWithdrawal(
   wallet: string,
-  amountUsdc: string
+  amountUsdc: string,
+  identity?: AuthIdentity
 ): Promise<CashierWithdrawal> {
-  return chessPost<CashierWithdrawal>("/cashier/withdrawals", { player: wallet, amountUsdc });
+  return chessPost<CashierWithdrawal>(
+    "/cashier/withdrawals",
+    { player: wallet, amountUsdc },
+    { identity }
+  );
 }
 
 // True when a cashier failure means "not set up on this deployment" rather
@@ -114,6 +124,22 @@ export function isCashierAccessDenied(error: unknown): boolean {
   return code === "UNAUTHORIZED" || code === "NO_WALLET";
 }
 
+// Confirmation can race the chain indexer even after the wallet reports a
+// successful send. Retry only that narrow state; validation failures must be
+// surfaced immediately instead of being mislabeled as pending confirmation.
+export function isChessDepositPending(error: unknown): boolean {
+  const gatewayError = error as GatewayApiError | null;
+  if (!gatewayError) return false;
+  const message = gatewayError.message.toLowerCase();
+  const pendingMessage =
+    message.includes("receipt not found yet") ||
+    message.includes("no block number yet") ||
+    message.includes("confirmation(s); need");
+  return (
+    pendingMessage && (gatewayError.code === "CONFLICT" || gatewayError.code === "BAD_REQUEST")
+  );
+}
+
 function nonNegativeUsdc(value: string | undefined): string {
   if (!value?.trim()) return "0";
   const units = toBaseUnits(value, USDC_DECIMALS);
@@ -128,6 +154,15 @@ export function cashierLockBuckets(balance: CashierBalance | null | undefined): 
     pendingWithdrawalUsdc: nonNegativeUsdc(balance?.pendingWithdrawalUsdc),
     lockedOtherUsdc: nonNegativeUsdc(balance?.lockedOtherUsdc),
   };
+}
+
+// The in-play balance is everything still held by the Chess ledger. Derive it
+// from the authoritative buckets so an available balance cannot disappear
+// because an older response supplied an incorrect total field.
+export function cashierTotalUsdc(balance: CashierBalance | null | undefined): string {
+  const available = toBaseUnits(balance?.availableUsdc ?? "0", USDC_DECIMALS);
+  const locked = toBaseUnits(balance?.lockedUsdc ?? "0", USDC_DECIMALS);
+  return fromBaseUnits(available + locked, USDC_DECIMALS);
 }
 
 export function hasPositiveUsdc(value: string): boolean {
@@ -164,6 +199,35 @@ export function exceedsUsdcBalance(amount: string, balance: string): boolean {
   const units = parseUsdcAmount(amount);
   if (units === null) return false;
   return units > toBaseUnits(balance, USDC_DECIMALS);
+}
+
+export interface CashierFundingPlan {
+  depositUsdc: string;
+  totalAvailableUsdc: string;
+  sufficient: boolean;
+}
+
+// A wager consumes the existing cashier ledger before asking the wallet for
+// more. This prevents every wager from sending a second on-chain deposit and
+// leaves the chain involved only when the ledger has a real shortfall.
+export function cashierFundingPlan(
+  stakeUsdc: string,
+  ledgerUsdc: string,
+  walletUsdc: string
+): CashierFundingPlan | null {
+  const stake = parseUsdcAmount(stakeUsdc);
+  if (stake === null) return null;
+  const ledger = toBaseUnits(ledgerUsdc || "0", USDC_DECIMALS);
+  const wallet = toBaseUnits(walletUsdc || "0", USDC_DECIMALS);
+  const nonNegativeLedger = ledger > 0n ? ledger : 0n;
+  const nonNegativeWallet = wallet > 0n ? wallet : 0n;
+  const total = nonNegativeLedger + nonNegativeWallet;
+  const shortfall = stake > nonNegativeLedger ? stake - nonNegativeLedger : 0n;
+  return {
+    depositUsdc: fromBaseUnits(shortfall, USDC_DECIMALS),
+    totalAvailableUsdc: fromBaseUnits(total, USDC_DECIMALS),
+    sufficient: stake <= total,
+  };
 }
 
 export interface ComputerWagerBreakdown {
@@ -219,7 +283,7 @@ export function chessComputerWagerBreakdown(
   availableUsdc: string,
   level: number
 ): ComputerWagerBreakdown | null {
-  if (level < MIN_STAKED_CHESS_COMPUTER_LEVEL || level > 8) return null;
+  if (level < 1 || level > 8) return null;
   const stake = toBaseUnits(stakeUsdc, USDC_DECIMALS);
   if (stake <= 0n) return null;
   const reward = (stake * BigInt(CHESS_WIN_REWARD_BPS)) / 10_000n;

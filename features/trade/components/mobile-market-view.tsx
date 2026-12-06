@@ -8,18 +8,24 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { MarketLogo } from "@/components/ui/market-logo";
 import { AssetIcon } from "@/components/ui/asset-icon";
-import { ChevronLeftIcon } from "@/components/ui/icons";
+import { Disclosure } from "@/components/ui/disclosure";
+import { ChevronLeftIcon, TrendIcon } from "@/components/ui/icons";
 import { MemeCoin, PctChange, priceLabel } from "@/features/trade/components/meme-bits";
 import { parseBaseUnits } from "@/features/trade/components/meme-base-units";
 import { MemeTradeSheet } from "@/features/trade/components/meme-trade-sheet";
 import { PerpsSection } from "@/features/trade/components/perps-section";
+import { MemeRiskConsent } from "@/features/trade/components/meme-risk-consent";
 import { TradeTicket, USD_DECIMALS } from "@/features/trade/components/meme-trade-ticket";
+import { BoardChart } from "@/features/trade/components/meme-board-chart";
+import { BoardDisclosure } from "@/features/trade/components/meme-board-disclosure";
+import { useRiskConsent } from "@/features/trade/hooks/use-risk-consent";
 import {
   MemeMarketMetrics,
   type MemeMarketMetricsData,
@@ -29,9 +35,19 @@ import { SpotTicket } from "@/features/trade/components/spot-ticket";
 import { ListPagination } from "@/components/ui/list-pagination";
 import { SearchField } from "@/components/ui/search-field";
 import { useSpotMarkets, type SpotMarket } from "@/features/trade/hooks/use-spot-markets";
-import { useTrendingMemes } from "@/features/trade/hooks/use-meme-tokens";
+import { useMemeCatalog, useMemeSearch } from "@/features/trade/hooks/use-meme-tokens";
+import { MemeViewSwitch } from "@/features/trade/components/meme-catalog-controls";
+import { ChangeBar, formatMetric } from "@/features/trade/components/meme-gamified-bits";
+import { MemeScreenerToolbar } from "@/features/trade/components/meme-screener-toolbar";
+import { METRIC_KEYS } from "@/features/trade/components/meme-sort-menu";
+import {
+  MemeTrendingStrip,
+  TRENDING_PHONE_PAGE_SIZE,
+} from "@/features/trade/components/meme-trending-strip";
+import { useMemeScreener } from "@/features/trade/hooks/use-meme-screener";
 import { useFitRows } from "@/hooks/use-fit-rows";
 import {
+  memeOutcomeToast,
   useMemePreview,
   useMemeTrade,
   type MemeTradeInput,
@@ -44,6 +60,9 @@ import { displaySymbol } from "@/lib/buy";
 import { friendlyError } from "@/lib/errors";
 import { compactUsd, isValidTradeAmount, type MemeToken } from "@/lib/meme/api";
 import { SOLANA_CHAIN_ID, networkOf } from "@/lib/meme/chain";
+import { DEFAULT_DISCOVERY_VIEW, catalogKey, type DiscoveryView } from "@/lib/meme/catalog";
+import { changeFor, heatShares, topGainerKeys } from "@/lib/meme/momentum";
+import { metricValue, type ScreenerMetric } from "@/lib/meme/screener";
 import { scopeOf } from "@/lib/portfolio/fresh-scope";
 import { buyFunding } from "@/lib/meme/funding";
 import { exceedsHeld } from "@/lib/meme/sell-amount";
@@ -63,16 +82,17 @@ interface MobileMarketViewProps {
   onOpenDetail?: (detail: DetailPayload) => void;
   onOpenBuy?: (buy: BuyPayload) => void;
   /**
-   * The Prediction tab's content, supplied by the route. Prediction is its own
-   * feature, and features never import each other, so the route composes it.
-   */
-  predictionSlot: ReactNode;
-  /**
    * The Real assets tab's content, supplied by the route for the same reason:
    * real assets is its own feature. It carries its own search field, so this
    * view hands it no query.
    */
   rwaSlot: ReactNode;
+  /**
+   * Opens the deposit flow. The Spot and Memecoins tickets grow an "Add funds"
+   * button beside a disabled Buy when the balance can't cover it; the route
+   * supplies this from its own modal host.
+   */
+  onAddFunds?: () => void;
 }
 
 // The Market design's phone Spot page (Figma 173:42337): its own MARKET head on
@@ -81,9 +101,9 @@ interface MobileMarketViewProps {
 // opens the spot ticket for it (Figma 1:7825) in the list's place, the way the
 // Memecoins tab opens its trade sheet. The list is kept, not replaced.
 
-// All five categories render inline on this page: nothing here navigates, so
-// the strip is a tab control rather than a set of links. The order is the
-// rail's: Spot, Leverage, Memecoins, Real assets, Prediction.
+// Trading categories render inline on this page. Prediction keeps its seat in
+// the strip but opens its own full product route, where its navigation, market
+// detail and bet slip remain identical on desktop and mobile.
 //
 // Every tab carries its own search field, at the top of its own list. Spot and
 // Memecoins are the two this view filters itself; Real assets and Prediction
@@ -98,6 +118,29 @@ const TABS = [
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
+
+/**
+ * Tabs this build does not offer.
+ *
+ * A visibility switch, like HIDDEN_NAV_SECTIONS in lib/sections.ts, and it
+ * tracks it entry for entry. Prediction came off on 2026-09-16, went back on
+ * in #517, and came off again on 2026-09-25. Perpetuals came off on the same
+ * day, which empties the list: the desk was held back as a product decision
+ * while it was exercised on staging, and that decision is reversed.
+ *
+ * TABS above stays the full catalogue so TabId keeps naming every tab and the
+ * handoff routes below still typecheck; only the strip the reader is offered
+ * is filtered, and a ?tab= pointing at a hidden one falls back to Spot rather
+ * than opening a tab with nothing behind it. That fallback is why this list
+ * can be emptied without touching anything else.
+ *
+ * Put an id back to hide a tab again.
+ */
+const HIDDEN_TABS: readonly TabId[] = [];
+
+function isOfferedTab(id: string | null): id is TabId {
+  return TABS.some((tab) => tab.id === id) && !HIDDEN_TABS.includes(id as TabId);
+}
 
 // Each tab's standalone desktop screen. Spot goes to the desk (with the app
 // sidebar), and Leverage, Memecoins, Real assets and Prediction to their own
@@ -118,12 +161,38 @@ function changeLabel(chg: number): string {
 }
 
 // A coin-feed USD field as a market-metric value, the same mapping meme-board
-// makes: compactUsd's em dash (a zero or a missing figure) becomes the null the
-// metrics panel draws as "Unavailable" rather than as "$0".
+// makes: compactUsd's em dash (a figure it cannot read) becomes the null the
+// metrics panel draws as "Unavailable"; a published zero stays "$0".
 function usdMetric(value: string | null): MemeMetricValue {
   if (value === null) return { display: null };
   const shown = compactUsd(value);
   return { display: shown === "—" ? null : shown };
+}
+
+// The row's sorted metric shows an age against the wall clock, read as the
+// external system it is (the same store shape as meme-live-transactions.tsx).
+// Whole minutes, because the snapshot is compared by identity on every render
+// and an age is only ever shown in minutes. The clock only ticks while an age
+// is on screen; the server's snapshot is 0, which reads as no age yet.
+const MINUTE_MS = 60_000;
+
+function subscribeToMinute(onStoreChange: () => void): () => void {
+  const id = setInterval(onStoreChange, MINUTE_MS);
+  return () => clearInterval(id);
+}
+
+const subscribeToNothing = () => () => undefined;
+
+function readMinute(): number {
+  return Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS;
+}
+
+function useMinuteClock(ticking: boolean): number {
+  return useSyncExternalStore(
+    ticking ? subscribeToMinute : subscribeToNothing,
+    readMinute,
+    () => 0
+  );
 }
 
 /**
@@ -138,17 +207,38 @@ function PagedRows<T>({
   items,
   pageSize,
   renderRow,
+  more = false,
+  loadingMore = false,
+  stalled = false,
+  waiting = false,
+  onResume,
 }: {
   items: T[];
   pageSize: number;
-  renderRow: (item: T) => ReactNode;
+  /** Also handed the visible page, for a row that is judged against its neighbours. */
+  renderRow: (item: T, pageItems: T[]) => ReactNode;
+  /**
+   * The list behind `items` is still filling. The page count is over the rows
+   * in hand, so it grows as more land; this is what stops the bar reading as a
+   * final count while it does.
+   */
+  more?: boolean;
+  /** Of those rows, a batch is in flight right now. */
+  loadingMore?: boolean;
+  /** Filling stopped short of the whole list and will not start again alone. */
+  stalled?: boolean;
+  /** Filling is paused and will carry on by itself. */
+  waiting?: boolean;
+  /** Restarts a stalled fill. Drawn as a button in the pager only when given. */
+  onResume?: () => void;
 }) {
   const tCommon = useTranslations("common");
   const paged = usePaged(items, pageSize);
   if (items.length === 0) return null;
+  const { pageItems } = paged;
   return (
     <>
-      {paged.pageItems.map(renderRow)}
+      {pageItems.map((item) => renderRow(item, pageItems))}
       {/* The visible page text lives inside ListPagination; this is only the
           live region that announces a page change to a screen reader. */}
       <p aria-live="polite" className="sr-only">
@@ -158,6 +248,11 @@ function PagedRows<T>({
         page={paged.page + 1}
         pages={paged.pageCount}
         onPage={(target) => (target > paged.page + 1 ? paged.goNext() : paged.goPrev())}
+        more={more}
+        loadingMore={loadingMore}
+        stalled={stalled}
+        waiting={waiting}
+        onResume={onResume}
       />
     </>
   );
@@ -173,7 +268,7 @@ function PagedRows<T>({
  * into view; without that, choosing Prediction on a 390px screen left it
  * half-clipped at the right edge.
  *
- * This duplicates features/square/components/square-tabs.tsx, which solves the
+ * This duplicates components/ui/tabs.tsx, which solves the
  * same problem for the feed. The two should be merged into a shared primitive
  * under components/ui/ once the screens in flight have landed; features cannot
  * import each other, so neither can reuse the other where they sit today.
@@ -265,12 +360,14 @@ function MarketTabs({
   );
 }
 
-export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewProps) {
+export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps) {
   const router = useRouter();
   const t = useTranslations("markets");
   const tCommon = useTranslations("common");
   const tSpot = useTranslations("spot");
   const tMeme = useTranslations("meme");
+  const tScreener = useTranslations("memeScreener");
+  const tErr = useTranslations("tradeErrors");
   const { markets, loading, error } = useSpotMarkets();
   // A query per list. They were one field and one term until each tab grew
   // its own field; keeping them apart is what lets a tab hold what was typed
@@ -283,7 +380,7 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const wanted = searchParams.get("tab");
-    return TABS.some((tab) => tab.id === wanted) ? (wanted as TabId) : "spot";
+    return isOfferedTab(wanted) ? wanted : "spot";
   });
 
   // A tab with a desktop route hands off to it at md and up, so md gets the full
@@ -293,8 +390,12 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
   const isMobile = useIsMobile();
   const desktopRoute = DESKTOP_ROUTE[activeTab];
   useEffect(() => {
+    if (activeTab === "prediction") {
+      router.replace("/prediction");
+      return;
+    }
     if (!isMobile && desktopRoute) router.replace(desktopRoute);
-  }, [isMobile, desktopRoute, router]);
+  }, [isMobile, activeTab, desktopRoute, router]);
 
   // A market's own ticket opens in the list's place. The market is held by
   // symbol rather than by object, so a price tick that rebuilds the catalogue
@@ -325,23 +426,82 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
     }
   }, [ticketMarket]);
 
-  const { tokens: memes, isLoading: memeLoading, error: memeError } = useTrendingMemes();
+  // The Memecoins tab lists the catalogue, a server page of 500 at a time
+  // behind the same Curated / All switch as the desk and the grid
+  // (ADR-2026-09-14-memecoins-trade-contract, slice 4). A search replaces the
+  // list with its own results, in the same view: the cached rows matched here
+  // from the first character, plus the service's answer from the second.
+  //
+  // It also carries the desk's Trending strip and market screener
+  // (ADR-2026-09-15-meme-trending-screener, 1.1). While filters or a sort
+  // apply, the screener's list stands in for the catalogue. A search still
+  // wins over both, as on the desk.
+  const [memeView, setMemeView] = useState<DiscoveryView>(DEFAULT_DISCOVERY_VIEW);
+  const memeCatalog = useMemeCatalog({ view: memeView });
+  // Same two-source search as the desk: the cached catalogue answers an
+  // address, a figure or an age here in the browser, and the service is still
+  // asked about the coins the catalogue does not hold. It is handed the whole
+  // catalogue rather than the screener's cut, because a search wins over the
+  // filters.
+  const memeSearch = useMemeSearch(memeQuery, memeView, memeCatalog.tokens);
+  // The view renders every tab's hooks, so the screener only asks for data
+  // while its tab is open. Spot readers never pay for a trending poll.
+  const screener = useMemeScreener({
+    view: memeView,
+    trendingPageSize: TRENDING_PHONE_PAGE_SIZE,
+    enabled: activeTab === "memecoins",
+  });
+  const memeList = screener.active ? screener.list : memeCatalog;
+  const memeScreening = screener.active && !memeSearch.active;
+  const memes = memeSearch.active ? memeSearch.results : memeList.tokens;
+  const memeLoading = memeSearch.active ? memeSearch.searching : memeList.isLoading;
+  const memeError = memeSearch.active ? memeSearch.error : memeList.error;
+  const memeTimeframe = screener.timeframe;
+  // Heat compares a coin's volume with the busiest on the whole board, not
+  // just the page on screen, so a card's bar does not change with the page.
+  const trendingTokens = screener.trending.tokens;
+  const trendingHeat = useMemo(
+    () => heatShares(trendingTokens, memeTimeframe),
+    [trendingTokens, memeTimeframe]
+  );
+  // The metric the rows are sorted by joins each row's name line, so the order
+  // explains itself. Price and market cap are left out: the row already shows
+  // the price, and the name line has no room for a second money figure. A
+  // search is not in that order, so it shows none.
+  const sortMetric = screener.filters.sort?.by ?? null;
+  const rowMetric: ScreenerMetric | null =
+    memeScreening && sortMetric !== null && sortMetric !== "price" && sortMetric !== "marketCap"
+      ? sortMetric
+      : null;
+  const memeNow = useMinuteClock(rowMetric === "age");
 
   // A memecoin's own ticket opens in the list's place, the same hide-not-
-  // unmount and scroll-restore pattern the Spot tab uses above. Held by
-  // address rather than by object for the same reason ticketSymbol is: a
-  // trending-list refresh must not leave the ticket pointed at a stale copy.
-  const [memeTicketAddress, setMemeTicketAddress] = useState<string | null>(null);
-  const ticketMeme = useMemo(
-    () => (memeTicketAddress ? (memes.find((m) => m.address === memeTicketAddress) ?? null) : null),
-    [memes, memeTicketAddress]
-  );
+  // unmount and scroll-restore pattern the Spot tab uses above. The ticket
+  // takes the fresher row whenever the list still carries the coin, matched by
+  // chainId:address (the same address on two chains is two coins), so a
+  // catalogue refresh does not leave it pointed at a stale copy. A coin opened
+  // from Trending that the list does not carry follows the trending board.
+  const [memeTicketToken, setMemeTicketToken] = useState<MemeToken | null>(null);
+  const ticketMeme = useMemo(() => {
+    if (!memeTicketToken) return null;
+    const key = catalogKey(memeTicketToken);
+    return (
+      memes.find((m) => catalogKey(m) === key) ??
+      trendingTokens.find((m) => catalogKey(m) === key) ??
+      memeTicketToken
+    );
+  }, [memes, trendingTokens, memeTicketToken]);
   // The market-metrics disclosure on the meme ticket. Closed by default, like
   // the desk board and the meme page: the comp draws it open, but the ticket
   // leads with the trade, and the reader opens the figures if they want them.
   // Age and the buy/sell split are not in the feed, so they draw as
   // Unavailable rather than invented.
   const [metricsOpen, setMetricsOpen] = useState(false);
+  // The coin's chart, above the side switch as on the desk's rail. Open by
+  // default on every trade ticket: the price is in view before a trade.
+  // Closing it unmounts the chart, so a folded row resolves no chart id.
+  const [memeChartOpen, setMemeChartOpen] = useState(true);
+  const memeChartPanelId = useId();
   const memeMetrics: MemeMarketMetricsData | null = ticketMeme
     ? {
         marketCap: usdMetric(ticketMeme.marketCapUsd),
@@ -357,10 +517,10 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
 
   const openMemeTicket = useCallback((token: MemeToken) => {
     memeListScrollTop.current = memeListRef.current?.scrollTop ?? 0;
-    setMemeTicketAddress(token.address);
+    setMemeTicketToken(token);
   }, []);
 
-  const closeMemeTicket = useCallback(() => setMemeTicketAddress(null), []);
+  const closeMemeTicket = useCallback(() => setMemeTicketToken(null), []);
 
   useLayoutEffect(() => {
     if (ticketMeme === null && memeListRef.current) {
@@ -379,15 +539,29 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
   const panelId = useId();
   const tabDomId = useCallback((id: TabId) => `${panelId}-tab-${id}`, [panelId]);
 
-  const tabs = useMemo(() => TABS.map((tab) => ({ id: tab.id, label: t(tab.labelKey) })), [t]);
+  const tabs = useMemo(
+    () =>
+      TABS.filter((tab) => !HIDDEN_TABS.includes(tab.id)).map((tab) => ({
+        id: tab.id,
+        label: t(tab.labelKey),
+      })),
+    [t]
+  );
 
   // A category change puts both tickets away. The queries stay: each belongs to
   // one list, and the reader gets that list back as they left it.
-  const selectTab = useCallback((id: TabId) => {
-    setActiveTab(id);
-    setTicketSymbol(null);
-    setMemeTicketAddress(null);
-  }, []);
+  const selectTab = useCallback(
+    (id: TabId) => {
+      if (id === "prediction") {
+        router.push("/prediction");
+        return;
+      }
+      setActiveTab(id);
+      setTicketSymbol(null);
+      setMemeTicketToken(null);
+    },
+    [router]
+  );
 
   // The ticket's own trade state: which side, how much, and the trade
   // machine's phase/error. Mirrors the wiring meme-board.tsx does for the
@@ -474,7 +648,10 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
           chainId: ticketMeme.chainId,
         }
       : null;
-  const memePreview = useMemePreview(memePreviewInput);
+  // A LOW_LIQUIDITY coin is confirmed before any preview goes out: the dialog
+  // opens the first time an amount is typed for it, and Cancel clears it.
+  const memeConsent = useRiskConsent(ticketMeme, memeAmount);
+  const memePreview = useMemePreview(memePreviewInput, memeConsent.consented);
 
   // Base executes here in full. A Solana order does not: buying one may need
   // the USDC moved to the Solana wallet first, and selling one has to record
@@ -485,7 +662,8 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
   // The tap-to-screen fix stands either way: the sheet only ever appears from
   // a submit, never from the row tap that used to open it directly.
   async function submitMemeTrade(input: MemeTradeInput) {
-    if (!ticketMeme) return;
+    // No quote for a LOW_LIQUIDITY coin the user has not confirmed.
+    if (!ticketMeme || !memeConsent.consented) return;
     if (input.chainId === SOLANA_CHAIN_ID) {
       setMemeSheetToken(ticketMeme);
       return;
@@ -498,15 +676,12 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
       input.side === "BUY" ? tMeme("buyingToast", { symbol }) : tMeme("sellingToast", { symbol })
     );
     try {
-      await runMemeTrade(input);
-      toast.success(
-        input.side === "BUY" ? tMeme("toastBought", { symbol }) : tMeme("toastSold", { symbol }),
-        { id: toastId }
-      );
+      const result = await runMemeTrade(input);
+      toast.success(memeOutcomeToast(tMeme, result, input.side, symbol), { id: toastId });
       setMemeAmount("");
       void memePortfolio.refetchUntilChanged(tradedNetworks);
     } catch (e) {
-      toast.error(friendlyError(e, tMeme("orderFailed")), { id: toastId });
+      toast.error(friendlyError(e, tMeme("orderFailed"), tErr), { id: toastId });
       void memePortfolio.refetchFresh(tradedNetworks);
     }
   }
@@ -516,16 +691,14 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
     return q ? markets.filter((m) => `${m.symbol} ${m.name}`.toLowerCase().includes(q)) : markets;
   }, [markets, spotQuery]);
 
-  const memeRows = useMemo(() => {
-    const q = memeQuery.trim().toLowerCase();
-    return q
-      ? memes.filter((m) => `${m.symbol ?? ""} ${m.name ?? ""}`.toLowerCase().includes(q))
-      : memes;
-  }, [memes, memeQuery]);
+  // A search builds its own list, from the cached catalogue and the service
+  // together, so the list is either the catalogue or that result, never a
+  // filter laid over the rows on screen.
+  const memeRows = memes;
 
   // While a tab is handing off to its desktop screen, render nothing rather than
   // flash this phone column at desktop width until the target route paints.
-  if (!isMobile && desktopRoute) return null;
+  if (activeTab === "prediction" || (!isMobile && desktopRoute)) return null;
 
   // A phone design: full-bleed on a phone, but capped to a phone-width column on
   // desktop (centered, framed) instead of stretching edge to edge.
@@ -540,12 +713,19 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
           type="button"
           // Inside either ticket, Back is the way out of the ticket. Only
           // from a list does it leave the page.
+          //
+          // The Real assets tab is not handled here on purpose. Its ticket
+          // lives inside the opaque rwaSlot, and this view cannot reach into
+          // it: features never import each other, and the slot is a ReactNode
+          // the route builds, so there is no handle to call. That ticket's own
+          // asset pill is the way back to its list. A tab change still clears
+          // it, because the slot is unmounted when its tab is not selected.
           onClick={() => {
             if (ticketSymbol !== null) {
               closeTicket();
               return;
             }
-            if (memeTicketAddress !== null) {
+            if (memeTicketToken !== null) {
               closeMemeTicket();
               return;
             }
@@ -592,13 +772,16 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
               data-testid="perps-panel-scroll"
               className="mt-3 min-h-0 flex-1 [scrollbar-width:none] overflow-y-auto [&::-webkit-scrollbar]:hidden"
             >
-              <PerpsSection />
+              {/* The scroller above already provides the side gutter; a second
+                  one here cost 16px a side on a phone. */}
+              <PerpsSection gutter={false} />
             </div>
           ) : activeTab === "rwa" ? (
-            // The real assets slot is the desk's own section: category tabs,
-            // search and the asset table, with its detail and trade sheets.
-            // Mounted only while this tab is selected, so its registry read is
-            // not made for someone who never opens it.
+            // The real assets slot is that feature's own phone tab: its list,
+            // its search field, and the order ticket a tapped row swaps the
+            // list for, all inside the slot. Mounted only while this tab is
+            // selected, so its registry read is not made for someone who never
+            // opens it, and so leaving the tab puts its ticket away.
             <div data-testid="rwa-panel-scroll" className="flex min-h-0 flex-1 flex-col">
               {rwaSlot}
             </div>
@@ -629,6 +812,29 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
                           <PctChange value={ticketMeme.priceChange24hPercent} />
                         </span>
                       </span>
+                    </div>
+
+                    {/* Row and panel in one gapless box, as on the board: the
+                        panel stays mounted while shut so it can fold, and the
+                        12px lead rides on the gated wrapper where the clip cuts
+                        it away, not on the Disclosure, where a shut panel would
+                        keep it. The chart itself is gated so a closed row holds
+                        no chart open. */}
+                    <div className="flex flex-col">
+                      <BoardDisclosure
+                        icon={<TrendIcon size={11} />}
+                        label={memeChartOpen ? tMeme("mobileCloseChart") : tMeme("mobileViewChart")}
+                        open={memeChartOpen}
+                        onToggle={() => setMemeChartOpen((open) => !open)}
+                        controls={memeChartPanelId}
+                      />
+                      <Disclosure open={memeChartOpen} id={memeChartPanelId}>
+                        {memeChartOpen ? (
+                          <div className="pt-3">
+                            <BoardChart token={ticketMeme} />
+                          </div>
+                        ) : null}
+                      </Disclosure>
                     </div>
 
                     <div
@@ -672,12 +878,21 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
                       funding={memeFunding}
                       heldRaw={memeHeldRaw}
                       heldDecimals={memeHeldDecimals}
-                      preview={memePreview.data ?? null}
+                      preview={memePreview.quote}
                       previewLoading={memePreview.isFetching}
                       previewError={memePreview.error}
+                      quoteExpired={memePreview.expired}
+                      onRefreshQuote={() => void memePreview.refetch()}
                       onSubmit={submitMemeTrade}
                       phase={memePhase}
                       error={memeTradeError}
+                      onAddFunds={onAddFunds}
+                    />
+                    <MemeRiskConsent
+                      open={memeConsent.prompting}
+                      token={ticketMeme}
+                      onContinue={memeConsent.accept}
+                      onCancel={() => setMemeAmount("")}
                     />
                   </div>
                 </div>
@@ -696,8 +911,48 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
                   <SearchField
                     value={memeQuery}
                     onChange={setMemeQuery}
-                    label={tMeme("searchTrendingLabel")}
-                    placeholder={tMeme("searchTrendingLabel")}
+                    label={tMeme("searchAllLabel")}
+                    placeholder={tMeme("searchAllLabel")}
+                  />
+                </div>
+                <div className="px-1 pb-2">
+                  <MemeViewSwitch value={memeView} onChange={setMemeView} />
+                </div>
+                {/* Trending follows the applied filters, not the search, so it
+                    stays up while a search holds the list. The list is hidden
+                    while a ticket is open, so no card is ever marked selected. */}
+                <div className="px-1 pb-2">
+                  <MemeTrendingStrip
+                    variant="phone"
+                    tokens={screener.trending.pageTokens}
+                    rankOffset={(screener.trending.page - 1) * TRENDING_PHONE_PAGE_SIZE}
+                    heat={trendingHeat}
+                    timeframe={memeTimeframe}
+                    page={screener.trending.page}
+                    pages={screener.trending.pages}
+                    onPageChange={screener.trending.setPage}
+                    filtered={screener.trending.filtered}
+                    isLoading={screener.trending.isLoading}
+                    error={screener.trending.error}
+                    onRetry={screener.trending.refetch}
+                    selectedKey={null}
+                    onSelect={openMemeTicket}
+                  />
+                </div>
+                <div className="px-1 pb-2">
+                  <MemeScreenerToolbar
+                    variant="phone"
+                    timeframe={memeTimeframe}
+                    onTimeframeChange={screener.setTimeframe}
+                    filters={screener.filters}
+                    count={screener.count}
+                    preset={screener.preset}
+                    onApply={screener.apply}
+                    onSortChange={screener.setSort}
+                    onPreset={screener.applyPreset}
+                    onClearBound={screener.clearBound}
+                    onClearAll={screener.clearAll}
+                    paused={memeSearch.active}
                   />
                 </div>
                 {memeLoading && memeRows.length === 0 ? (
@@ -709,67 +964,128 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
                   ))
                 ) : (
                   <PagedRows
-                    key={memeQuery}
+                    // A search resets to page 1 as the query changes. Outside
+                    // one, so does a change to the applied filters, which
+                    // changes the rows under the reader.
+                    key={
+                      memeSearch.active
+                        ? `search:${memeQuery}`
+                        : `list:${memeQuery}:${screener.resetKey}`
+                    }
                     items={memeRows}
                     pageSize={memePageSize}
-                    renderRow={(token) => (
-                      <button
-                        key={token.address}
-                        type="button"
-                        onClick={() => openMemeTicket(token)}
-                        className="flex h-[60px] w-full items-center gap-3 border-b border-white/6 px-1 text-left transition-colors active:bg-white/5"
-                      >
-                        <span className="shrink-0">
-                          <MemeCoin token={token} size={36} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-serif text-[14px] font-semibold text-white">
-                            {token.symbol ?? "?"}
+                    // The catalogue runs past a hundred thousand coins and
+                    // arrives a server page at a time, so the bar below pages
+                    // over whatever is in hand and grows with it. Without this
+                    // a list 3% loaded would read as a complete three pages.
+                    // A search is its own finished list, so it says nothing.
+                    more={!memeSearch.active && memeList.hasMore}
+                    // The walk's own status, not isLoadingMore: the walk paces
+                    // itself between server pages, and a flag that went false
+                    // in each gap would flicker the hint on and off all the way
+                    // through. It also tells the truth when the walk has
+                    // stalled or been rate limited, where nothing is arriving.
+                    loadingMore={!memeSearch.active && memeList.progress.status === "walking"}
+                    // The walk gives up after a run of refusals and nothing
+                    // restarts it, so the reader was left holding part of the
+                    // catalogue with the bar gone quiet and the list reading as
+                    // finished. This is the way back.
+                    stalled={!memeSearch.active && memeList.progress.status === "stalled"}
+                    // A 429 is a pause, not a stop: the walk resumes itself at
+                    // progress.resumesAt, so it says so and offers no button.
+                    waiting={!memeSearch.active && memeList.progress.status === "rate-limited"}
+                    onResume={memeList.progress.retry}
+                    renderRow={(token, pageItems) => {
+                      const key = catalogKey(token);
+                      const change = changeFor(token, memeTimeframe);
+                      // A page is a dozen rows at most, so ranking it again
+                      // per row costs nothing worth caching.
+                      const topGainer = topGainerKeys(pageItems, memeTimeframe).has(key);
+                      const metricText =
+                        rowMetric === null
+                          ? null
+                          : formatMetric(
+                              metricValue(token, rowMetric, memeTimeframe, memeNow),
+                              tScreener
+                            );
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => openMemeTicket(token)}
+                          className="flex h-[60px] w-full items-center gap-3 border-b border-white/6 px-1 text-left transition-colors active:bg-white/5"
+                        >
+                          <span className="shrink-0">
+                            <MemeCoin token={token} size={36} />
                           </span>
-                          <span className="block truncate text-[11.5px] font-normal text-white/50">
-                            {token.name ?? "—"}
+                          <span className="min-w-0 flex-1">
+                            <span className="flex min-w-0 items-center gap-1">
+                              <span className="truncate font-serif text-[14px] font-semibold text-white">
+                                {token.symbol ?? "?"}
+                              </span>
+                              {topGainer ? (
+                                <span
+                                  role="img"
+                                  aria-label={tScreener("topGainer")}
+                                  className="shrink-0 text-[11px] leading-none"
+                                >
+                                  🔥
+                                </span>
+                              ) : null}
+                            </span>
+                            {/* The name gives way before the metric does. */}
+                            <span className="flex min-w-0 items-baseline gap-1 text-[11.5px] font-normal text-white/50">
+                              <span className="truncate">{token.name ?? "—"}</span>
+                              {rowMetric !== null && metricText !== null ? (
+                                <span
+                                  data-row-metric={rowMetric}
+                                  className="tnum shrink-0 text-white/70"
+                                >
+                                  <span aria-hidden="true">· </span>
+                                  <span className="sr-only">
+                                    {tScreener(METRIC_KEYS[rowMetric])}{" "}
+                                  </span>
+                                  {metricText}
+                                </span>
+                              ) : null}
+                            </span>
                           </span>
-                        </span>
-                        <span className="shrink-0 text-right">
-                          <span className="tnum block font-serif text-[13.5px] font-semibold text-white">
-                            {priceLabel(token.priceUsd)}
+                          <span className="shrink-0 text-right">
+                            <span className="tnum block font-serif text-[13.5px] font-semibold text-white">
+                              {priceLabel(token.priceUsd)}
+                            </span>
+                            <span className="block text-[12px] font-semibold">
+                              <PctChange value={change} />
+                            </span>
+                            <ChangeBar change={change} className="mt-0.5 ml-auto max-w-10" />
                           </span>
-                          <span className="block text-[12px] font-semibold">
-                            <PctChange value={token.priceChange24hPercent} />
-                          </span>
-                        </span>
-                      </button>
-                    )}
+                        </button>
+                      );
+                    }}
                   />
                 )}
                 {!memeLoading && (memeError || memeRows.length === 0) ? (
                   <p className="mt-8 text-center text-[13px] font-normal text-white/45">
-                    {memeError ? tMeme("unavailable") : tMeme("noResults")}
+                    {memeError
+                      ? memeScreening
+                        ? tScreener("listUnavailable")
+                        : tMeme("unavailable")
+                      : memeScreening
+                        ? tScreener("noMatches")
+                        : tMeme("noResults")}
                   </p>
                 ) : null}
               </div>
             </>
-          ) : activeTab === "prediction" ? (
-            // The prediction slot is the phone market list
-            // (features/prediction/components/prediction-market-list.tsx). It is
-            // mounted only while this tab is selected, so its feed is not
-            // fetched for someone who never opens it.
-            //
-            // Geometry from the comp (Figma 1:16194): the card stack sits 24px
-            // under the strip and in 16px gutters, four narrower than this
-            // page's own 20px, which is the same bleed the spot and memecoin
-            // lists take.
-            <div
-              data-testid="prediction-panel-scroll"
-              className="-mx-1 mt-2 min-h-0 flex-1 [scrollbar-width:none] overflow-y-auto [&::-webkit-scrollbar]:hidden"
-            >
-              {predictionSlot}
-            </div>
           ) : (
             <>
               {ticketMarket ? (
                 <div className="min-h-0 flex-1 [scrollbar-width:none] overflow-y-auto [&::-webkit-scrollbar]:hidden">
-                  <SpotTicket market={ticketMarket} onChangeMarket={closeTicket} />
+                  <SpotTicket
+                    market={ticketMarket}
+                    onChangeMarket={closeTicket}
+                    onAddFunds={onAddFunds}
+                  />
                 </div>
               ) : null}
               <div
@@ -859,6 +1175,7 @@ export function MobileMarketView({ predictionSlot, rwaSlot }: MobileMarketViewPr
           token={memeSheetToken}
           defaultSide={memeSide}
           onClose={() => setMemeSheetToken(null)}
+          onTopUp={onAddFunds}
         />
       ) : null}
     </div>

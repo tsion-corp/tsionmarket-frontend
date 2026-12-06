@@ -32,12 +32,7 @@ export function useHoldingsLauncher(): {
           symbol, a network line and a value, and at the default width the
           three were fighting for the same inches. On a phone the shell is
           full width regardless. */}
-      <ModalShell
-        open={open}
-        onClose={close}
-        dialogRole={false}
-        panelClassName="md:w-[min(760px,100%)]"
-      >
+      <ModalShell open={open} onClose={close} panelClassName="md:w-[min(760px,100%)]">
         <HoldingsModal
           onClose={close}
           onOpenDetail={modals.openDetail}
@@ -52,7 +47,12 @@ export function useHoldingsLauncher(): {
         />
       </ModalShell>
 
-      <AppModalHost active={modals.modal} onClose={modals.close} onConfirmed={modals.showDone} />
+      <AppModalHost
+        active={modals.modal}
+        onClose={modals.close}
+        onConfirmed={modals.showDone}
+        onOpenFunds={modals.openFunds}
+      />
     </>
   ) : null;
 

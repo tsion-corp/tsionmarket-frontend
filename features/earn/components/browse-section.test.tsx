@@ -60,6 +60,7 @@ const imagesApi = vi.hoisted(() => ({
   completeImageUpload: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-require-session", () => ({ useRequireSession: () => () => true }));
 vi.mock("@/features/earn/lib/api/listings", () => listingsApi);
 vi.mock("@/features/earn/lib/api/sponsors", () => sponsorsApi);
 vi.mock("@/features/earn/lib/api/submissions", () => submissionsApi);
@@ -72,6 +73,19 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace: vi.fn() }),
   usePathname: () => "/earn",
   useSearchParams: () => new URLSearchParams(),
+}));
+
+// The sheets read the wallet address off the auth session; there is no
+// DecaneKit provider in tests, so the seam is mocked with a signed-in session.
+vi.mock("@/hooks/use-auth-session", () => ({
+  useAuthSession: () => ({
+    ready: true,
+    authenticated: true,
+    evmAddress: "0xabc",
+    solanaAddress: null,
+    profile: { name: "", email: "", avatarSeed: "0xabc" },
+    logout: async () => {},
+  }),
 }));
 
 vi.mock("@/lib/toast", () => ({

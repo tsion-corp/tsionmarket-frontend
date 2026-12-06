@@ -25,9 +25,9 @@ import { tokenBg } from "@/lib/trade/assets";
 import { formatUsd, fromBaseUnits, toBaseUnits } from "@/lib/trade/math";
 import type { SellPayload } from "@/lib/modal-types";
 
-// Dynamic: the chart pulls lightweight-charts and the panel starts collapsed,
-// so those bytes only arrive once someone opens "View Chart". The desktop desk
-// loads it the same way.
+// Dynamic: the chart pulls lightweight-charts, which stays out of the page's
+// first bundle and arrives with the ticket instead. The desktop desk loads it
+// the same way.
 const AssetChart = dynamic(() => import("@/components/ui/asset-chart").then((m) => m.AssetChart), {
   ssr: false,
 });
@@ -101,6 +101,10 @@ export interface SpotTicketProps {
   // The caret on the pair pill. The market list is this screen's picker, so
   // changing market means going back to it rather than opening a second one.
   onChangeMarket: () => void;
+  // Opens the deposit flow. A buy the USDC balance cannot cover grows an
+  // "Add funds" button beside a disabled Buy; omit it and the button never
+  // appears (the surfaces without a modal host to open leave it out).
+  onAddFunds?: () => void;
 }
 
 // The phone spot order ticket (Figma 1:7825): which market, its 24h move, the
@@ -123,13 +127,14 @@ export interface SpotTicketProps {
 // to show and any figure printed there would be invented. The row above it,
 // "Entry price", is the market price this ticket already shows in its own
 // field, which leaves the two rows SpotOrderSummary draws.
-export function SpotTicket({ market, onChangeMarket }: SpotTicketProps) {
+export function SpotTicket({ market, onChangeMarket, onAddFunds }: SpotTicketProps) {
   const t = useTranslations("spot");
   const portfolio = usePortfolio();
 
   const [amount, setAmount] = useState("");
   const [side, setSide] = useState<SpotSide>("buy");
-  const [chartExpanded, setChartExpanded] = useState(false);
+  // Open on arrival, as on every ticket: the price is in view before a trade.
+  const [chartExpanded, setChartExpanded] = useState(true);
   // True when the amount came from the Max shortcut, so a chain that has moved
   // under us can preserve that intent while still asking for another look.
   const [maxRequested, setMaxRequested] = useState(false);
@@ -400,6 +405,7 @@ export function SpotTicket({ market, onChangeMarket }: SpotTicketProps) {
           // leg the reader chose, so a second screen asking for it again was
           // the ticket refusing to do what its button says.
           onSell={(entered) => void sell.submit(entered)}
+          onAddFunds={onAddFunds}
           pending={buy.pending ? "buy" : sell.pending ? "sell" : null}
         />
       )}

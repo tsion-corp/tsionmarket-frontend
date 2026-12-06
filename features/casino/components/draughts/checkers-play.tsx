@@ -13,8 +13,7 @@ import {
 import { MatchChat } from "@/features/casino/components/draughts/match-chat";
 import { MatchComments } from "@/features/casino/components/draughts/match-comments";
 import { SpectatorBetting } from "@/features/casino/components/draughts/spectator-betting";
-import { ChessCashierLauncher } from "@/features/casino/components/chess/chess-cashier-launcher";
-import { GameGoLive } from "@/features/casino/components/broadcast";
+import { ChessCashierLauncher } from "@/features/casino/components/chess-app/chess-cashier-launcher";
 import { armAudioUnlock, playGameEndSound, playMoveSound } from "@/features/casino/lib/chess/sound";
 import {
   remainingSeconds,
@@ -66,12 +65,11 @@ import type {
   DraughtsMatch,
   DraughtsPlayerRating,
 } from "@/features/casino/lib/draughts/types";
-import { computerGamePayout, gamePayout } from "@/lib/analytics/game-result";
-import { track } from "@/lib/analytics/mixpanel";
 import { copyText } from "@/lib/clipboard";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { shareOrigin } from "@/lib/site-url";
+import { useShareLink } from "@/hooks/use-share-link";
 
 const OTHER: Record<DraughtsSide, DraughtsSide> = { white: "black", black: "white" };
 const EMPTY_PATH: number[] = [];
@@ -297,6 +295,7 @@ function TabButton({
 
 export function CheckersPlay({ matchId }: { matchId: string }) {
   const router = useRouter();
+  const shareLink = useShareLink();
   const { address } = useCasinoWallet();
   const wallet = address ?? null;
   const { match, loading, error, now, live, refresh, apply } = useDraughtsMatch(matchId);
@@ -330,34 +329,6 @@ export function CheckersPlay({ matchId }: { matchId: string }) {
       match.result.kind === "draw" ? "draw" : match.result.winner === seat ? "win" : "loss";
     playGameEndSound(outcome);
   }, [match?.id, match?.result, match?.state, seat]);
-
-  const reportedResult = useRef<string | null>(null);
-  useEffect(() => {
-    if (!match?.result || !seat) return;
-    if (match.state !== "settled" && match.state !== "cancelled") return;
-    if (reportedResult.current === match.id) return;
-    reportedResult.current = match.id;
-    const outcome =
-      match.result.kind === "draw" ? "draw" : match.result.winner === seat ? "win" : "loss";
-    const reason =
-      match.result.kind === "draw"
-        ? ("draw" as const)
-        : match.result.reason === "resignation"
-          ? ("resign" as const)
-          : match.result.reason === "timeout"
-            ? ("timeout" as const)
-            : match.result.reason === "abandoned"
-              ? ("abandoned" as const)
-              : ("no_moves" as const);
-    track("game_result", {
-      game: "checkers",
-      result: outcome,
-      reason,
-      ...(match.computer?.wager
-        ? computerGamePayout(match.computer.wager, outcome)
-        : gamePayout(match.wager?.stakeUsdc, outcome, match.wager?.feeBps ?? 500)),
-    });
-  }, [seat, match?.id, match?.state, match?.result, match?.wager, match?.computer?.wager]);
 
   const [busy, setBusy] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab>("game");
@@ -672,7 +643,9 @@ export function CheckersPlay({ matchId }: { matchId: string }) {
               <button
                 type="button"
                 onClick={async () => {
-                  await copyText(`${shareOrigin()}/casino/checkers/play?match=${match.id}`);
+                  await copyText(
+                    shareLink(`${shareOrigin()}/casino/checkers/play?match=${match.id}`)
+                  );
                   toast.success("Invite link copied.");
                 }}
                 className={DRAUGHTS_PANEL_BUTTON_CLASS}
@@ -907,28 +880,6 @@ export function CheckersPlay({ matchId }: { matchId: string }) {
           </div>
           {match.wager || match.computer?.wager ? (
             <ChessCashierLauncher compact productName="Checkers" />
-          ) : null}
-          {/* Participants only, and never against the computer: there is no
-              second player and nothing worth spectating. Both players may
-              broadcast at once, each owning their own Market Square stream. */}
-          {seat && !match.computer ? (
-            <GameGoLive
-              target={{
-                game: "checkers",
-                ref: match.id,
-                title: `Checkers: ${whiteName} vs ${blackName}`,
-                watchPath: `/casino/checkers/play?match=${encodeURIComponent(match.id)}`,
-                descriptionLead: "Live checkers on Ark. Watch the match:",
-                content: "detail",
-                creatorApplicationNote: "I play checkers on Ark and want to broadcast my matches.",
-              }}
-              copy={{
-                subject: "the board",
-                finishedNotice:
-                  "The game is over. End the broadcast so you are not streaming a finished board.",
-              }}
-              activityOver={settled}
-            />
           ) : null}
         </div>
       }

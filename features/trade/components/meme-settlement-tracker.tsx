@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { useMemeTrade } from "@/features/trade/hooks/use-meme-trade";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useSettlementReconciler } from "@/hooks/use-settlement-reconciler";
-import { track } from "@/lib/analytics/mixpanel";
 import { SOLANA_CHAIN_ID } from "@/lib/meme/chain";
 import { usdcFromRaw } from "@/lib/meme/funding";
 import { toast } from "@/lib/toast";
@@ -52,13 +51,6 @@ export function MemeSettlementTracker() {
         clearPendingRwaSettlement(settlement.requestId);
         await refetchFresh(CROSS_CHAIN);
         void refetchUntilChanged(CROSS_CHAIN);
-        track("trade_completed", {
-          vertical: "memecoin",
-          token: purchase.assetSymbol,
-          side: "buy",
-          amount_usd: Number(spendRaw) / 1_000_000,
-          network: "solana",
-        });
         toast.success(t("purchaseBackgroundComplete", { symbol: purchase.assetSymbol }));
       } catch (error) {
         // The move has already finished. Never recreate or resend it. The USD
@@ -67,11 +59,6 @@ export function MemeSettlementTracker() {
         clearPendingRwaSettlement(settlement.requestId);
         await refetchFresh(CROSS_CHAIN);
         console.error("Background memecoin purchase failed", error);
-        track("trade_failed", {
-          vertical: "memecoin",
-          asset: purchase.assetSymbol,
-          reason: "background_purchase_failed",
-        });
         toast.error(t("purchaseBackgroundFailed", { symbol: purchase.assetSymbol }));
       }
       return true;

@@ -5,6 +5,16 @@ import { WSAPI_BASE } from "@/lib/wsapi-base";
 // envelope. RWA endpoints live under /v1/rwa/*, perp endpoints under /v1/perp/*.
 const BASE = WSAPI_BASE;
 
+// The perp service can be pointed at its own deployment while the rest of the
+// app rides the shared gateway. Staging needs exactly that: perps, chess and
+// arkjet run against the staging gateway while every other service reads
+// production, so without this the base URL drags perps along with them.
+// Trimmed and checked for emptiness, not just for undefined: an env var set to
+// the empty string is a real deployment state, and `??` would keep it and build
+// an unparseable URL.
+const PERP_OVERRIDE = process.env.PERP_API_BASE_URL?.trim();
+const PERP_BASE = PERP_OVERRIDE ? PERP_OVERRIDE : BASE;
+
 const ALLOWED = /^(health|categories|assets|assets\/[^/]+|quote|build)$/;
 
 export function isAllowedRwaPath(path: string): boolean {
@@ -21,12 +31,14 @@ export function rwaRevalidate(path: string): number | undefined {
   return undefined;
 }
 
-// The perp surface: funding (Base -> Arbitrum) plus Ark's own reads and
-// prepare/submit write pairs (see apps/perp's own README for the signing
-// model: every write is signed client-side, this backend never forwards a
-// private key).
+// The perp surface: Ark's own reads and prepare/submit write pairs (see
+// apps/perp's own README for the signing model: every write is signed
+// client-side, this backend never forwards a private key), and the CCTP
+// deposit rail (Base -> HyperCore, llms.txt §6a). The Dextopus funding paths
+// it replaced are deliberately absent: the backend keeps them only as its own
+// fallback, and nothing in this app calls them.
 const PERP_ALLOWED =
-  /^(health|funding\/deposit-address\/[^/]+|funding\/deposit-status\/[^/]+|ark\/wallet\/[^/]+|ark\/assets|ark\/prices|ark\/market-contexts|ark\/order-book\/[^/]+|ark\/funding-history\/[^/]+|ark\/candles\/[^/]+|ark\/account-state\/[^/]+|ark\/arbitrum-balance\/[^/]+|ark\/wallets\/[^/]+\/(positions|positions\/closed|orders|builder-fee|abstraction-mode|withdrawals\/pending)|ark\/orders\/(prepare|submit|cancel\/(prepare|submit)|trigger\/(prepare|submit))|ark\/leverage\/(prepare|submit)|ark\/bridge\/(prepare|confirm)|ark\/dex-transfer\/(prepare|submit)|ark\/withdrawals\/(prepare|submit)|ark\/positions\/close\/(prepare|submit)|ark\/builder-fee\/(prepare|submit)|ark\/abstraction-mode\/(prepare|submit))$/;
+  /^(health|ark\/wallet\/[^/]+|ark\/assets|ark\/prices|ark\/market-contexts|ark\/funding-history\/[^/]+|ark\/candles\/[^/]+|ark\/account-state\/[^/]+|ark\/arbitrum-balance\/[^/]+|ark\/wallets\/[^/]+\/(positions|positions\/closed|orders|builder-fee|abstraction-mode|withdrawals\/pending)|ark\/orders\/(prepare|submit|cancel\/(prepare|submit)|trigger\/(prepare|submit))|ark\/leverage\/(prepare|submit)|ark\/bridge\/(prepare|confirm)|ark\/dex-transfer\/(prepare|submit)|ark\/withdrawals\/(prepare|submit)|ark\/deposit\/cctp\/(config|record|status\/[^/]+)|ark\/positions\/close\/(prepare|submit)|ark\/builder-fee\/(prepare|submit)|ark\/abstraction-mode\/(prepare|submit))$/;
 
 export function isAllowedPerpPath(path: string): boolean {
   // Same traversal guard as the RWA allowlist: a raw ".." or encoded segment
@@ -105,5 +117,5 @@ export async function wsapiRwaRequest(path: string, init: GatewayInit): Promise<
 }
 
 export async function wsapiPerpRequest(path: string, init: GatewayInit): Promise<Response> {
-  return gatewayRequest(new URL(`${BASE}/v1/perp/${path}`), init);
+  return gatewayRequest(new URL(`${PERP_BASE}/v1/perp/${path}`), init);
 }

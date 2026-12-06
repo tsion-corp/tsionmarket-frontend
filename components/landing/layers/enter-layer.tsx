@@ -4,6 +4,9 @@ import { ArrowUpRightIcon } from "@/components/ui/icons";
 import { CopyLayer, RevealItem } from "@/components/landing/layers/reveal-item";
 import { LaunchCta } from "@/components/landing/launch-cta";
 
+const CTA_CLASS =
+  "inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/16 bg-white/8 px-6 py-[13px] text-[15px] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] backdrop-blur-[50px] hover:bg-white/12";
+
 // Waypoint 0 — Enter. A held composition (the engine shows it whole from the
 // first paint): the Ark lockup over the single point of light, a ghost CTA,
 // and the scroll cue that starts the journey.
@@ -18,8 +21,11 @@ export function EnterLayer() {
           {t("poweredBy", { name: "Tsion" })}
         </div>
       </RevealItem>
-      <RevealItem className="pointer-events-auto mt-11">
-        <LaunchCta className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/16 bg-white/8 px-6 py-[13px] text-[15px] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] backdrop-blur-[50px] hover:bg-white/12">
+      {/* The app-store CTA lived here too; the ArkStore listing is paused, so
+          it is not rendered rather than linking somewhere that doesn't work.
+          Restoring it is this block plus the import, nothing else. */}
+      <RevealItem className="pointer-events-auto mt-11 flex flex-wrap items-center justify-center gap-3">
+        <LaunchCta className={CTA_CLASS}>
           {tNav("getStarted")}
           <ArrowUpRightIcon className="text-[#d4d4d8]" />
         </LaunchCta>

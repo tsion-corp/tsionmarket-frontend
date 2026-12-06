@@ -1,23 +1,12 @@
 "use client";
 
 import { useCallback } from "react";
-import { useWallets } from "@privy-io/react-auth/solana";
 import { awaitReceipt, isReceiptChain, publicClientForChain } from "@/lib/trade/receipt";
 import { confirmSolanaSignature } from "@/lib/trade/solana-confirm";
 import { useSponsoredSolanaSend } from "@/hooks/use-sponsored-solana";
 import { useEvmSend } from "@/hooks/use-evm-send";
+import { RWA_EVM_CHAIN_ID as EVM_CHAIN_ID } from "@/features/rwa/lib/chains";
 import type { RwaAction, RwaChain, RwaStep } from "@/features/rwa/lib/api";
-
-// EVM chain ids per RWA chain. Without an explicit chainId, Privy defaults to
-// Ethereum mainnet (1), so a non-Ethereum RWA buy would be signed on the wrong
-// chain and fail with "insufficient funds for gas".
-const EVM_CHAIN_ID: Partial<Record<RwaChain, number>> = {
-  ethereum: 1,
-  base: 8453,
-  arbitrum: 42161,
-  bsc: 56,
-  polygon: 137,
-};
 
 // Executes each step of a built RWA action with the embedded wallet. Solana
 // steps go through gas sponsorship: the sponsor takes the fee-payer seat, the
@@ -26,7 +15,6 @@ const EVM_CHAIN_ID: Partial<Record<RwaChain, number>> = {
 export function useExecuteRwa() {
   const evmSend = useEvmSend();
   const sendSponsored = useSponsoredSolanaSend();
-  const { wallets: solanaWallets } = useWallets();
 
   return useCallback(
     async (
@@ -60,12 +48,9 @@ export function useExecuteRwa() {
         }
 
         if (action.chain === "solana") {
-          const wallet = solanaWallets[0];
-          if (!wallet) throw new Error("No Solana wallet is connected.");
           if (!step.tx.base64) throw new Error("The transaction is missing.");
           lastSolanaSig = await sendSponsored({
             transaction: step.tx.base64,
-            wallet,
             prefundRent: true,
           });
         } else {
@@ -96,6 +81,6 @@ export function useExecuteRwa() {
         await confirmSolanaSignature(lastSolanaSig);
       }
     },
-    [evmSend, sendSponsored, solanaWallets]
+    [evmSend, sendSponsored]
   );
 }

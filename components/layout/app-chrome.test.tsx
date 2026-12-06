@@ -43,7 +43,7 @@ describe("AppChromeProvider", () => {
     expect(screen.getByTestId("active")).toHaveTextContent("prediction");
   });
 
-  it("builds the nav once, with overview leading", () => {
+  it("builds the nav once, with portfolio leading", () => {
     function Nav() {
       const { nav } = useAppChrome();
       return <output data-testid="nav">{nav.map((n) => n.id).join(",")}</output>;
@@ -53,7 +53,7 @@ describe("AppChromeProvider", () => {
         <Nav />
       </AppChromeProvider>
     );
-    expect(screen.getByTestId("nav").textContent?.startsWith("overview,")).toBe(true);
+    expect(screen.getByTestId("nav").textContent?.startsWith("portfolio,")).toBe(true);
   });
 
   it("lets a mounted page override the highlight, and gives it back on unmount", () => {
@@ -70,7 +70,7 @@ describe("AppChromeProvider", () => {
         <Highlight />
       </AppChromeProvider>
     );
-    expect(screen.getByTestId("active")).toHaveTextContent("overview");
+    expect(screen.getByTestId("active")).toHaveTextContent("portfolio");
   });
 
   it("follows the reported section as it changes", () => {

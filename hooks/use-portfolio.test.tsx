@@ -1,5 +1,5 @@
-import { act, renderHook } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { pad, toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -11,16 +11,25 @@ const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523
 
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ apiFetch }));
-vi.mock("@privy-io/react-auth", () => ({
-  usePrivy: () => ({ ready: true, authenticated: true, user: null }),
+vi.mock("@/hooks/use-auth-session", () => ({
+  useAuthSession: () => ({
+    ready: true,
+    authenticated: true,
+    evmAddress: null,
+    solanaAddress: null,
+    profile: { name: "", email: "", avatarSeed: "" },
+    logout: vi.fn(),
+  }),
 }));
+const session = vi.hoisted(() => ({ evm: null as string | null }));
 vi.mock("@/components/providers/server-session", () => ({
-  useSessionWallet: (chain: string) => (chain === "ethereum" ? EVM : null),
+  useSessionWallet: (chain: string) => (chain === "ethereum" ? session.evm : null),
 }));
 const location = vi.hoisted(() => ({ pathname: "/dashboard" }));
 vi.mock("next/navigation", () => ({ usePathname: () => location.pathname }));
 
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { queryKeys } from "@/lib/query-keys";
 
 const snapshot: Portfolio = {
   totalUsd: 10,
@@ -58,7 +67,9 @@ describe("usePortfolio fresh reads", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    location.pathname = "/dashboard";
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    session.evm = EVM;
     apiFetch.mockReset();
     apiFetch.mockImplementation(async () => answer(snapshot));
   });
@@ -73,17 +84,60 @@ describe("usePortfolio fresh reads", () => {
     expect(requestedUrls()[0]).toBe(`/api/portfolio?evm=${EVM}`);
   });
 
-  // A trade on Base names Base: the server re-reads that network and answers
-  // the other 27 from cache (ADR-2026-09-09-portfolio-refresh-scope).
-  // A snapshot that says a network did not answer is a floor, not the
-  // balance. Ask again in seconds, not in a minute.
-  it("polls again quickly while the snapshot is missing a network", async () => {
+  it("uses an isolated query and endpoint for Base-only balances", async () => {
+    renderHook(() => usePortfolio({ scope: "base" }), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(requestedUrls()[0]).toBe(`/api/portfolio?evm=${EVM}&scope=base`);
+    expect(client.getQueryData<Portfolio>(["portfolio", "base", EVM])).toEqual(snapshot);
+    expect(client.getQueryData(["portfolio", EVM, null])).toBeUndefined();
+  });
+
+  it("reuses a fresh full-portfolio snapshot for Base without another request", async () => {
+    client.setQueryData(["portfolio", EVM, null], snapshot);
+    const { result } = renderHook(() => usePortfolio({ scope: "base" }), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current.tokens).toEqual(snapshot.tokens);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("does not reuse a portfolio whose Base source failed", async () => {
+    client.setQueryData(["portfolio", EVM, null], {
+      ...snapshot,
+      missing: ["base-mainnet"],
+    });
+    renderHook(() => usePortfolio({ scope: "base" }), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(requestedUrls()).toEqual([`/api/portfolio?evm=${EVM}&scope=base`]);
+  });
+
+  it("serves a stale Base snapshot from cache without refetching on mount", async () => {
+    // Cache-first: an old snapshot is shown as-is. It is refreshed by a
+    // transaction, a detected deposit, or a manual refresh — never by the mere
+    // act of mounting a balance chip, which used to poll every minute.
+    client.setQueryData(["portfolio", EVM, null], snapshot, {
+      updatedAt: Date.now() - 4 * 60_000,
+    });
+    location.pathname = "/casino/arkjet";
+    const { result } = renderHook(() => usePortfolio({ scope: "base" }), { wrapper });
+    renderHook(() => usePortfolio({ scope: "base" }), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current.tokens).toEqual(snapshot.tokens);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  // Balance pages recover partial snapshots without the old five-second RPC
+  // loop. A trade still gets an immediate scoped read through refetchFresh.
+  it("backs off partial balance-page snapshots to thirty seconds", async () => {
     apiFetch.mockImplementationOnce(async () => answer({ ...snapshot, missing: ["base-mainnet"] }));
     renderHook(() => usePortfolio(), { wrapper });
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(apiFetch).toHaveBeenCalledTimes(1);
 
     await act(() => vi.advanceTimersByTimeAsync(5_100));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(25_000));
     expect(apiFetch).toHaveBeenCalledTimes(2);
 
     // Whole again: back to the minute.
@@ -144,6 +198,7 @@ describe("usePortfolio.applyReceipt", () => {
 
   beforeEach(() => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    session.evm = EVM;
     apiFetch.mockReset();
     apiFetch.mockImplementation(async () => answer(snapshot));
   });
@@ -216,10 +271,13 @@ describe("usePortfolio.applyReceipt", () => {
   });
 });
 
-// The balance is the page on /portfolio and /dashboard and a chip in the
-// shell everywhere else. The poll follows: a minute where it is watched,
-// three minutes where it is glanced at (ADR-2026-09-09-portfolio-polling-at-scale).
-describe("usePortfolio poll cadence by page", () => {
+// The balance is cache-first and event-driven: after the first load it is not
+// re-read on a timer. It refreshes only when it can have changed — a
+// transaction (refetchFresh), a detected deposit, or a manual refresh. The one
+// exception is an incomplete snapshot on a balance page, which heals at 30s
+// until whole (covered above). Supersedes the poll cadence of
+// ADR-2026-09-09-portfolio-polling-at-scale.
+describe("usePortfolio does not poll", () => {
   let client: QueryClient;
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -228,6 +286,7 @@ describe("usePortfolio poll cadence by page", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    session.evm = EVM;
     apiFetch.mockReset();
     apiFetch.mockImplementation(async () => answer(snapshot));
   });
@@ -237,21 +296,184 @@ describe("usePortfolio poll cadence by page", () => {
     location.pathname = "/dashboard";
   });
 
-  it("polls every minute on the portfolio page", async () => {
+  it("does not re-read a complete snapshot on the portfolio page over time", async () => {
     location.pathname = "/portfolio";
     renderHook(() => usePortfolio(), { wrapper });
     await act(() => vi.advanceTimersByTimeAsync(0));
-    await act(() => vi.advanceTimersByTimeAsync(61_000));
-    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    // Minutes pass; a whole snapshot is fresh forever, so nothing refetches.
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 
-  it("polls every three minutes elsewhere", async () => {
-    location.pathname = "/meme";
+  it("does not heal an incomplete snapshot off a balance page", async () => {
+    // Only a page devoted to balances accelerates recovery; a chip on a game
+    // page must not turn one failed optional network into a polling loop.
+    location.pathname = "/casino/chess";
+    apiFetch.mockImplementation(async () =>
+      answer({ ...snapshot, missing: ["worldchain-mainnet"] })
+    );
     renderHook(() => usePortfolio(), { wrapper });
     await act(() => vi.advanceTimersByTimeAsync(0));
-    await act(() => vi.advanceTimersByTimeAsync(61_000));
     expect(apiFetch).toHaveBeenCalledTimes(1);
-    await act(() => vi.advanceTimersByTimeAsync(120_000));
-    expect(apiFetch).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Balances vanished for users whose read failed or went stale: nothing asked
+// again until they found the refresh icon. A balance heals itself.
+describe("usePortfolio recovery", () => {
+  let client: QueryClient;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    location.pathname = "/dashboard";
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    session.evm = EVM;
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async () => answer(snapshot));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    onlineManager.setOnline(true);
+    client.clear();
+  });
+
+  const seed = (ageMs: number) =>
+    client.setQueryData(queryKeys.portfolio.byWallet(EVM, null), snapshot, {
+      updatedAt: Date.now() - ageMs,
+    });
+
+  it("re-reads a balance stored hours ago when a screen mounts", async () => {
+    seed(6 * 60 * 60_000);
+    renderHook(() => usePortfolio(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a balance read moments ago without asking again", async () => {
+    seed(1_000);
+    renderHook(() => usePortfolio(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  // A rate-limited read is never retried, so before this it ended there: no
+  // balance, and no further attempt until the user found the refresh icon.
+  it("keeps trying after a rate-limited read, without the user pressing refresh", async () => {
+    apiFetch.mockImplementation(async () => new Response("no", { status: 429 }));
+    const { result } = renderHook(() => usePortfolio(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(result.current.tokens).toHaveLength(0);
+
+    apiFetch.mockImplementation(async () => answer(snapshot));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(apiFetch.mock.calls.length).toBeGreaterThan(1);
+    expect(result.current.tokens).toHaveLength(1);
+  });
+
+  // Base is where the balance people talk about lives, and its reads go to our
+  // own node, so a snapshot without it heals wherever the user happens to be.
+  it("heals a snapshot missing Base even away from a balance page", async () => {
+    location.pathname = "/casino/chess";
+    apiFetch.mockImplementation(async () => answer({ ...snapshot, missing: ["base-mainnet"] }));
+    renderHook(() => usePortfolio(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(35_000));
+    expect(apiFetch.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("re-reads once the device is back online", async () => {
+    apiFetch.mockImplementation(async () => new Response("no", { status: 429 }));
+    renderHook(() => usePortfolio(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    apiFetch.mockImplementation(async () => answer(snapshot));
+
+    await act(async () => {
+      onlineManager.setOnline(false);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(apiFetch.mock.calls.length).toBeGreaterThan(1);
+  });
+});
+
+// Signed in, but Privy has not handed over the embedded wallet yet. There is
+// no balance to read and none to show: reporting zero tells the user their
+// money is gone.
+describe("usePortfolio before the wallet is known", () => {
+  let client: QueryClient;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+
+  beforeEach(() => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async () => answer(snapshot));
+    session.evm = null;
+  });
+  afterEach(() => {
+    session.evm = EVM;
+    client.clear();
+  });
+
+  it("stays loading rather than reporting an empty balance", () => {
+    const { result } = renderHook(() => usePortfolio(), { wrapper });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.error).toBe(false);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+});
+
+// Reported on production: wallets that have only ever been sent unsolicited
+// tokens read "<$0.01" instead of "$0.00", new accounts included. The balance
+// is what the app can show as a figure, so dust is not part of it.
+describe("usePortfolio total", () => {
+  let client: QueryClient;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const dust = (symbol: string, valueUsd: number) => ({
+    ...snapshot.tokens[0]!,
+    symbol,
+    name: symbol,
+    address: `0x${symbol.padEnd(40, "0")}`,
+    priceUsd: 0.000001,
+    valueUsd,
+  });
+
+  beforeEach(() => {
+    session.evm = EVM;
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    apiFetch.mockReset();
+  });
+  afterEach(() => client.clear());
+
+  it("ignores dust, so a wallet of unsolicited tokens totals zero", async () => {
+    apiFetch.mockImplementation(async () =>
+      answer({ totalUsd: 0.0034, tokens: [dust("OMI", 0.0004), dust("GOD", 0.003)] })
+    );
+    const { result } = renderHook(() => usePortfolio(), { wrapper });
+    await waitFor(() => expect(result.current.tokens).toHaveLength(2));
+    expect(result.current.totalUsd).toBe(0);
+  });
+
+  it("keeps everything worth a cent or more", async () => {
+    apiFetch.mockImplementation(async () =>
+      answer({ totalUsd: 10.0004, tokens: [snapshot.tokens[0]!, dust("OMI", 0.0004)] })
+    );
+    const { result } = renderHook(() => usePortfolio(), { wrapper });
+    await waitFor(() => expect(result.current.tokens).toHaveLength(2));
+    expect(result.current.totalUsd).toBe(10);
   });
 });
