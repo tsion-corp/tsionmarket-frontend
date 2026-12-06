@@ -1,11 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import messages from "@/messages/en.json";
-import { memeToken } from "@/lib/meme/fixture";
-import { TradeApiError, type MemeToken, type SwapPreview } from "@/lib/meme/api";
-import type { DiscoveryView } from "@/lib/meme/catalog";
+import { memeToken } from "@/features/trade/lib/meme-fixture";
+import type { MemeToken } from "@/lib/meme/api";
 
 // The desk is the whole memecoin route on a desktop, so this covers the wiring
 // the route owns: which coin the rail is trading, which side the ticket is on,
@@ -14,167 +12,32 @@ import type { DiscoveryView } from "@/lib/meme/catalog";
 
 const catalog = vi.hoisted(() => ({
   tokens: [] as MemeToken[],
-  // What the All view keeps, when a test gives the two views different rows.
-  allTokens: null as MemeToken[] | null,
-  total: null as number | null,
-  loaded: 0,
-  shownCount: 0,
-  hasMore: false,
-  isLoadingMore: false,
-  loadMore: vi.fn(),
+  pageCount: 1,
   isLoading: false,
   isFetching: false,
   error: null as unknown,
   refetch: vi.fn(),
 }));
-// The view each hook was last asked for.
-const views = vi.hoisted(() => ({ catalog: [] as unknown[], search: [] as unknown[] }));
 const search = vi.hoisted(() => ({
   results: [] as MemeToken[],
   searching: false,
   active: false,
   error: null as unknown,
-  // Most of this suite drives the search hook by hand. The search cases at the
-  // foot set this and get the real hook instead, running over the catalogue the
-  // desk hands it, which is the only way to prove that wiring exists.
-  real: false,
-  catalogues: [] as (MemeToken[] | undefined)[],
 }));
-// The desk re-reads the selected coin before trading on it, as the sheet does.
-const fresh = vi.hoisted(() => ({
-  token: null as MemeToken | null,
-  identities: [] as ({ address: string; chainId: number } | null)[],
-}));
-vi.mock("@/hooks/use-signed-in", () => ({ useSignedIn: () => "yes" }));
-vi.mock("@/hooks/use-require-session", () => ({
-  useRequireSession: () => () => true,
-  useSignInPrompt: () => () => {},
-}));
-
-vi.mock("@/features/trade/hooks/use-meme-tokens", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/features/trade/hooks/use-meme-tokens")>();
-  return {
-    ...real,
-    useMemeCatalog: (opts?: { view?: string }) => {
-      views.catalog.push(opts?.view);
-      return opts?.view === "all" && catalog.allTokens
-        ? { ...catalog, tokens: catalog.allTokens }
-        : catalog;
-    },
-    // The real hook runs either way, so this is never a hook called
-    // conditionally; which of the two answers the desk sees is the flag.
-    useMemeSearch: (raw: string, view?: DiscoveryView, catalogue?: MemeToken[]) => {
-      views.search.push(view);
-      search.catalogues.push(catalogue);
-      const live = real.useMemeSearch(raw, view, catalogue);
-      return search.real ? live : search;
-    },
-    useMemeToken: (identity: { address: string; chainId: number } | null) => {
-      fresh.identities.push(identity);
-      return { token: fresh.token, isLoading: false, unavailable: null };
-    },
-  };
-});
-
-// The desk never calls the service in this suite: the search cases below are
-// about what the cached catalogue answers, so the provider returns nothing.
-const searchTokens = vi.hoisted(() => vi.fn(async () => [] as MemeToken[]));
-vi.mock("@/lib/meme/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/meme/api")>()),
-  searchTokens,
-}));
-
-// The screener controller. Inactive by default, so the desk reads the
-// catalogue exactly as it did before the screener existed.
-const screenerList = vi.hoisted(() => ({
-  tokens: [] as MemeToken[],
-  total: null as number | null,
-  loaded: 0,
-  shownCount: 0,
-  hasMore: false,
-  loadMore: vi.fn(),
-  isLoadingMore: false,
-  loadMoreFailed: false,
-  isLoading: false,
-  isFetching: false,
-  error: null as unknown,
-  refetch: vi.fn(),
-}));
-const screener = vi.hoisted(() => ({
-  active: false,
-  resetKey: "",
-  timeframe: "24h" as "5m" | "1h" | "6h" | "12h" | "24h",
-  sort: null as { by: "volume" | "price"; order: "asc" | "desc" } | null,
-  trending: [] as MemeToken[],
-  refreshTrending: vi.fn(),
-  trendingRefreshing: false,
-  calls: [] as unknown[],
-}));
-vi.mock("@/features/trade/hooks/use-meme-screener", () => ({
-  useMemeScreener: (opts: unknown) => {
-    screener.calls.push(opts);
-    return {
-      timeframe: screener.timeframe,
-      setTimeframe: vi.fn(),
-      filters: { bounds: {}, sort: screener.sort },
-      active: screener.active,
-      count: screener.sort === null ? 0 : 1,
-      preset: null,
-      apply: vi.fn(),
-      setSort: vi.fn(),
-      applyPreset: vi.fn(),
-      clearBound: vi.fn(),
-      clearAll: vi.fn(),
-      listQuery: screener.resetKey,
-      list: screenerList,
-      refreshTrending: screener.refreshTrending,
-      trendingRefreshing: screener.trendingRefreshing,
-      trending: {
-        tokens: screener.trending,
-        pageTokens: screener.trending,
-        page: 1,
-        pages: 1,
-        setPage: vi.fn(),
-        filtered: false,
-        isLoading: false,
-        isFetching: false,
-        error: null,
-        refetch: vi.fn(),
-      },
-      resetKey: screener.resetKey,
-    };
-  },
+vi.mock("@/features/trade/hooks/use-meme-tokens", () => ({
+  useMemeCatalog: () => catalog,
+  useMemeSearch: () => search,
 }));
 
 const trade = vi.hoisted(() => vi.fn());
-const linkForPreview = vi.hoisted(() => vi.fn(async () => {}));
-// What useMemePreview hands back, and what each render asked it: the input and
-// whether the risk consent let a preview go out.
-const preview = vi.hoisted(() => ({
-  state: {
-    quote: null as unknown,
-    expired: false,
-    isFetching: false,
-    error: null as unknown,
-    refetch: vi.fn(),
-  },
-  calls: [] as { input: unknown; consented: boolean }[],
-}));
-vi.mock("@/features/trade/hooks/use-meme-trade", async (importOriginal) => ({
-  // The surfaces also read pure helpers (memeOutcomeToast, usePreviewRelink)
-  // off this module.
-  ...(await importOriginal<typeof import("@/features/trade/hooks/use-meme-trade")>()),
+vi.mock("@/features/trade/hooks/use-meme-trade", () => ({
   useMemeTrade: () => ({
     walletFor: () => "0xwallet",
     phase: "idle",
     error: null,
     trade,
-    linkForPreview,
   }),
-  useMemePreview: (input: unknown, consented: boolean) => {
-    preview.calls.push({ input, consented });
-    return preview.state;
-  },
+  useMemePreview: () => ({ data: null, isFetching: false, error: null }),
 }));
 
 vi.mock("@/hooks/use-portfolio", () => ({
@@ -231,97 +94,20 @@ const bbb = memeToken({
 });
 
 function renderDesk() {
-  // The search hook is the real one here, so the desk needs a query client even
-  // when no test lets it reach the service.
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={client}>
-      <NextIntlClientProvider locale="en" messages={messages}>
-        <MemePage />
-      </NextIntlClientProvider>
-    </QueryClientProvider>
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <MemePage />
+    </NextIntlClientProvider>
   );
 }
 
-function swapPreview(overrides: Partial<SwapPreview> = {}): SwapPreview {
-  return {
-    side: "BUY",
-    chainId: 8453,
-    walletAddress: "0xwallet",
-    sellToken: { address: "0xusdc", symbol: "USDC" },
-    buyToken: { address: "0xaaa", symbol: "AAA" },
-    sellAmountAtomic: "5000000",
-    sellAmountFormatted: "5",
-    expectedBuyAmountAtomic: "4065000000000000000",
-    expectedBuyAmountFormatted: "4.065",
-    minimumBuyAmountAtomic: "3983000000000000000",
-    minimumBuyAmountFormatted: "3.983",
-    priceImpactBps: 20,
-    slippageBps: 100,
-    platformFeeAmountAtomic: "25000",
-    platformFeeAmountFormatted: "0.025",
-    riskLevel: "LOW",
-    warnings: [],
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    ...overrides,
-  };
-}
-
-const LOW = {
-  code: "LOW_LIQUIDITY",
-  message: "Liquidity is below $50,000. Proceed at your own risk.",
-};
-const lastConsented = () => preview.calls.at(-1)?.consented;
-
 beforeEach(() => {
-  preview.state = {
-    quote: null,
-    expired: false,
-    isFetching: false,
-    error: null,
-    refetch: vi.fn(),
-  };
-  preview.calls = [];
-  fresh.token = null;
-  fresh.identities = [];
-  linkForPreview.mockClear();
   catalog.tokens = [aaa, bbb];
-  catalog.allTokens = null;
-  catalog.total = null;
-  catalog.loaded = 0;
-  catalog.shownCount = 0;
-  catalog.hasMore = false;
-  catalog.isLoadingMore = false;
-  catalog.loadMore.mockClear();
-  views.catalog = [];
-  views.search = [];
   catalog.error = null;
   catalog.isLoading = false;
   search.active = false;
   search.results = [];
   search.error = null;
-  search.real = false;
-  search.catalogues = [];
-  searchTokens.mockClear();
-  screener.active = false;
-  screener.resetKey = "";
-  screener.timeframe = "24h";
-  screener.sort = null;
-  screener.trending = [];
-  screener.refreshTrending.mockClear();
-  screener.trendingRefreshing = false;
-  screener.calls = [];
-  screenerList.tokens = [];
-  screenerList.total = null;
-  screenerList.loaded = 0;
-  screenerList.shownCount = 0;
-  screenerList.hasMore = false;
-  screenerList.isLoadingMore = false;
-  screenerList.loadMoreFailed = false;
-  screenerList.isLoading = false;
-  screenerList.error = null;
-  screenerList.loadMore.mockClear();
-  screenerList.refetch.mockClear();
 });
 
 describe("the memecoin desk", () => {
@@ -349,15 +135,13 @@ describe("the memecoin desk", () => {
     expect(screen.getByText("Balance 12,345.6789 AAA")).toBeInTheDocument();
   });
 
-  // The rail opens on the chart. Closing it unmounts the chart, so a folded
-  // chart resolves no id and subscribes to no series.
-  it("opens with the chart showing, and unmounts it when the row is closed", () => {
+  it("mounts the chart only once the rail's chart row is opened", () => {
     renderDesk();
-    expect(document.querySelector('[data-region="meme-chart"]')).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Close Chart" }));
     expect(document.querySelector('[data-region="meme-chart"]')).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "View Chart" }));
     expect(document.querySelector('[data-region="meme-chart"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close Chart" }));
+    expect(document.querySelector('[data-region="meme-chart"]')).toBeNull();
   });
 
   // The rail is already a bordered panel, so a bordered chart frame inside it
@@ -365,6 +149,7 @@ describe("the memecoin desk", () => {
   // draws it, and this is what stops a shell creeping back in.
   it("draws the chart area with no card around it", () => {
     renderDesk();
+    fireEvent.click(screen.getByRole("button", { name: "View Chart" }));
     const area = document.querySelector('[data-region="meme-chart"]') as HTMLElement;
     // ChartPanelShell's frame is that card: a surface fill, a hairline border
     // and a rounded corner. Nothing in the chart area may be one.
@@ -437,7 +222,7 @@ describe("the memecoin desk", () => {
   it("gives the desk the height of the window under the topbar", () => {
     renderDesk();
     const desk = document.querySelector('[data-region="meme-desk"]') as HTMLElement;
-    expect(desk).toHaveClass("md:min-h-[calc(100dvh-79px)]");
+    expect(desk).toHaveClass("md:min-h-[calc(100dvh-79px-var(--ws-live-bar,0px))]");
     expect(desk).toHaveClass("flex", "flex-col");
   });
 
@@ -460,467 +245,5 @@ describe("the memecoin desk", () => {
     expect(screen.queryByLabelText("Search all memecoins")).toBeNull();
     expect(router.replace).toHaveBeenCalledWith("/market?tab=memecoins");
     viewport.mobile = false;
-  });
-});
-
-// The contract's trade-surface rules, on the desk: the risk and warnings are on
-// both halves of the ticket, the fee is the preview's, a lapsed quote is
-// blanked, the coin is re-read before trading, and a LOW_LIQUIDITY coin is
-// confirmed before any preview goes out.
-// Slice 4: the desk reads the catalogue behind a Curated / All switch and
-// pulls the next page itself. It does not report how much has loaded: the
-// catalogue is cached whole, so a loaded-so-far count says nothing.
-describe("the memecoin desk's catalogue", () => {
-  const switchGroup = () => screen.getByRole("group", { name: "Which memecoins to list" });
-
-  it("opens on All, and Curated narrows the catalogue and the search", () => {
-    const wild = memeToken({ symbol: "WILD", riskLevel: "HIGH" });
-    catalog.allTokens = [aaa, bbb, wild];
-    renderDesk();
-    expect(views.catalog.at(-1)).toBe("all");
-    expect(screen.getByRole("button", { name: /WILD/ })).toBeInTheDocument();
-
-    fireEvent.click(within(switchGroup()).getByRole("button", { name: "Curated" }));
-    expect(screen.queryByRole("button", { name: /WILD/ })).toBeNull();
-    expect(views.catalog.at(-1)).toBe("curated");
-    expect(views.search.at(-1)).toBe("curated");
-  });
-
-  it("never reports how much of the catalogue has loaded", () => {
-    catalog.total = 11_502;
-    catalog.loaded = 500;
-    catalog.shownCount = 156;
-    renderDesk();
-    expect(screen.queryByText("500 of 11,502")).toBeNull();
-    expect(screen.queryByText("156 shown")).toBeNull();
-    expect(document.querySelector('[data-region="catalog-status"]')).toBeNull();
-  });
-
-  // The catalogue runs to thousands of coins. Rather than stopping at a "Load
-  // more", the desk fetches the next server page itself while the reader is
-  // near the end of what has loaded, and numbers the pages it has.
-  it("loads the pages ahead on its own, with no Load more to press", () => {
-    catalog.total = 1_200;
-    catalog.loaded = 500;
-    catalog.hasMore = true;
-    renderDesk();
-    expect(catalog.loadMore).toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-  });
-
-  it("numbers the pages, and says more are coming while the server has them", () => {
-    catalog.tokens = Array.from({ length: 25 }, (_, i) =>
-      memeToken({ symbol: `C${String(i).padStart(2, "0")}` })
-    );
-    catalog.total = 1_200;
-    catalog.loaded = 500;
-    catalog.hasMore = true;
-    renderDesk();
-    expect(screen.getByRole("button", { name: "Page 1" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("button", { name: "Page 3" })).toBeInTheDocument();
-    expect(screen.getByText("More pages")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Page 3" }));
-    expect(screen.getAllByRole("button", { name: /coin/ })).toHaveLength(5);
-  });
-
-  it("asks for the next server page when Next is pressed on the last loaded page", () => {
-    catalog.tokens = Array.from({ length: 12 }, (_, i) =>
-      memeToken({ symbol: `C${String(i).padStart(2, "0")}` })
-    );
-    catalog.total = 1_200;
-    catalog.loaded = 500;
-    catalog.hasMore = true;
-    renderDesk();
-    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
-    const before = catalog.loadMore.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(catalog.loadMore.mock.calls.length).toBeGreaterThan(before);
-    // The page it asked for is not here yet, so the last loaded one stays.
-    expect(screen.getByRole("button", { name: "Page 2" })).toHaveAttribute("aria-current", "page");
-  });
-
-  it("leaves the catalogue alone while a search fills the list", () => {
-    catalog.total = 1_200;
-    catalog.loaded = 500;
-    catalog.hasMore = true;
-    search.active = true;
-    search.results = [aaa];
-    renderDesk();
-    expect(catalog.loadMore).not.toHaveBeenCalled();
-    expect(screen.queryByText("More pages")).toBeNull();
-  });
-
-  // The catalogue the service holds runs past a hundred thousand coins, which
-  // at ten rows a page is ten thousand pages. The bar has to cover all of them
-  // without drawing ten thousand buttons, and both ends have to stay reachable.
-  it("pages the whole catalogue without a row of ten thousand buttons", () => {
-    catalog.tokens = Array.from({ length: 100_000 }, (_, i) =>
-      memeToken({ symbol: `C${String(i).padStart(6, "0")}`, address: `0x${i.toString(16)}` })
-    );
-    catalog.total = 100_000;
-    catalog.loaded = 100_000;
-    catalog.hasMore = false;
-    renderDesk();
-
-    expect(screen.getByText("Page 1 of 10,000")).toBeInTheDocument();
-    // Seven slots: 1, the current page's neighbourhood, a gap, and the last.
-    const numbered = screen.getAllByRole("button", { name: /^Page [\d,]+$/ });
-    expect(numbered.map((b) => b.textContent)).toEqual(["1", "2", "3", "4", "10000"]);
-    // Only the page showing is rendered as rows, however long the list is.
-    expect(screen.getAllByRole("button", { name: /coin/ })).toHaveLength(10);
-
-    fireEvent.click(screen.getByRole("button", { name: "Page 10000" }));
-    expect(screen.getByText("Page 10,000 of 10,000")).toBeInTheDocument();
-    // The hundred-thousandth coin, on the last page, reached in one press.
-    expect(screen.getByText("C099999")).toBeInTheDocument();
-  });
-
-  it("stops at the last page once the pages cover the total", () => {
-    catalog.total = 2;
-    catalog.loaded = 2;
-    catalog.hasMore = false;
-    renderDesk();
-    expect(catalog.loadMore).not.toHaveBeenCalled();
-    expect(screen.queryByText("More pages")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-  });
-});
-
-describe("the memecoin desk against the trade contract", () => {
-  const risky = memeToken({
-    symbol: "RISKY",
-    riskLevel: "HIGH",
-    warnings: [{ code: "HOLDER_CONCENTRATION", message: "Top holders own 60% of supply." }],
-  });
-
-  it("shows the risk badge and the warnings on the buy ticket and the sell panel", () => {
-    catalog.tokens = [risky];
-    renderDesk();
-    expect(screen.getByText("High risk")).toBeInTheDocument();
-    expect(screen.getByText("Top holders own 60% of supply.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Sell" }));
-    expect(screen.getByText("High risk")).toBeInTheDocument();
-    expect(screen.getByText("Top holders own 60% of supply.")).toBeInTheDocument();
-  });
-
-  it("shows the preview's platform fee in USDC on the buy ticket", () => {
-    preview.state.quote = swapPreview({ platformFeeAmountFormatted: "0.025" });
-    renderDesk();
-    const row = screen.getByText("Platform fee").parentElement as HTMLElement;
-    expect(row).toHaveTextContent("0.025 USDC");
-  });
-
-  it("blanks a lapsed quote and asks for a fresh one", () => {
-    preview.state.expired = true;
-    renderDesk();
-    expect(screen.getByText(messages.meme.quoteExpired)).toBeInTheDocument();
-    expect(screen.queryByText(/4\.065/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: messages.meme.retry }));
-    expect(preview.state.refetch).toHaveBeenCalled();
-  });
-
-  it("re-reads the selected coin and trades on the fresh read, not the catalogue row", () => {
-    fresh.token = { ...aaa, buyEnabled: false, riskLevel: "CRITICAL" };
-    renderDesk();
-    expect(fresh.identities).toContainEqual(
-      expect.objectContaining({ address: aaa.address, chainId: aaa.chainId })
-    );
-    // The catalogue row says it can be bought; the fresh read says it cannot.
-    expect(screen.getByRole("button", { name: messages.meme.sideDisabled })).toBeDisabled();
-    expect(screen.getByText(messages.meme.riskCritical)).toBeInTheDocument();
-  });
-
-  it("links the wallet and asks again when the preview is refused for an unlinked wallet", async () => {
-    preview.state.error = new TradeApiError("WALLET_OWNERSHIP_MISMATCH", "not linked", 403);
-    renderDesk();
-    await waitFor(() => expect(linkForPreview).toHaveBeenCalledWith(aaa.chainId));
-    await waitFor(() => expect(preview.state.refetch).toHaveBeenCalled());
-    expect(linkForPreview).toHaveBeenCalledTimes(1);
-  });
-
-  it("holds every preview for a LOW_LIQUIDITY coin behind the consent, and continues on it", () => {
-    catalog.tokens = [memeToken({ symbol: "THINDESK", riskLevel: "HIGH", warnings: [LOW] })];
-    renderDesk();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(lastConsented()).toBe(false);
-
-    fireEvent.change(screen.getByLabelText("You pay"), { target: { value: "5" } });
-    const dialog = screen.getByRole("alertdialog");
-    expect(within(dialog).getByText(LOW.message)).toBeInTheDocument();
-    expect(lastConsented()).toBe(false);
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "I understand, continue" }));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(lastConsented()).toBe(true);
-  });
-
-  it("cancels the consent by clearing the amount, and still sends nothing", () => {
-    catalog.tokens = [memeToken({ symbol: "THINCANCEL", warnings: [LOW] })];
-    renderDesk();
-    fireEvent.change(screen.getByLabelText("You pay"), { target: { value: "5" } });
-    act(() => {
-      fireEvent.click(
-        within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" })
-      );
-    });
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect((screen.getByLabelText("You pay") as HTMLInputElement).value).toBe("");
-    expect(lastConsented()).toBe(false);
-  });
-
-  it("never asks a coin without the LOW_LIQUIDITY warning", () => {
-    renderDesk();
-    fireEvent.change(screen.getByLabelText("You pay"), { target: { value: "5" } });
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(preview.calls.every((call) => call.consented)).toBe(true);
-  });
-});
-
-// ADR-2026-09-15-meme-trending-screener: Trending and the screener join the
-// table on the left. The list reads search results first, then the screener's
-// filtered list while filters apply, then the catalogue.
-describe("the memecoin desk's screener", () => {
-  const ccc = memeToken({ symbol: "CCC" });
-  const listPanel = () => document.querySelector('[data-region="token-list"]') as HTMLElement;
-
-  it("asks the controller for the desk's Trending page size and view", () => {
-    renderDesk();
-    expect(screener.calls.at(-1)).toEqual({ view: "all", trendingPageSize: 3 });
-  });
-
-  // Trending's refresh reloads the page. The desk holds two cached reads, the
-  // board and the catalogue, and refetching one would leave the other stale
-  // under the same reader, so the route hands the strip no refetch at all.
-  // This presses the control, which reaches window.location.reload and makes
-  // jsdom log "Not implemented: navigation"; that log is the proof the real
-  // path ran. What the reload itself does is covered in the strip's own suite.
-  it("reloads the page from Trending's refresh rather than reading the board again", () => {
-    renderDesk();
-    const strip = document.querySelector('[data-region="trending"]') as HTMLElement;
-    const refresh = within(strip).getByRole("button", { name: "Refresh trending" });
-    fireEvent.click(refresh);
-    expect(screener.refreshTrending).not.toHaveBeenCalled();
-    // Held down and spinning until the document is replaced, so the press does
-    // not read as one that did nothing.
-    expect(within(strip).getByRole("button", { name: "Refreshing trending" })).toBeDisabled();
-  });
-
-  it("draws Trending and the toolbar in the left column, beside the rail", () => {
-    renderDesk();
-    const column = document.querySelector('[data-region="left-column"]') as HTMLElement;
-    expect(within(column).getByRole("heading", { name: "Trending now" })).toBeInTheDocument();
-    expect(column.querySelector('[data-region="screener-toolbar"]')).not.toBeNull();
-    expect(column).toContainElement(listPanel());
-    expect(column).not.toContainElement(screen.getByRole("button", { name: "Buy AAA" }));
-  });
-
-  it("lists the screener's coins while filters apply, and pages those", () => {
-    catalog.loaded = 500;
-    catalog.hasMore = true;
-    screener.active = true;
-    screenerList.tokens = [ccc];
-    screenerList.loaded = 40;
-    screenerList.hasMore = true;
-    renderDesk();
-
-    expect(screen.getByRole("button", { name: /CCC coin/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /AAA coin/ })).toBeNull();
-    // With no coin picked, the rail trades the first row of the live list.
-    expect(screen.getByRole("button", { name: "Buy CCC" })).toBeInTheDocument();
-    expect(screen.getByText("More pages")).toBeInTheDocument();
-    expect(screenerList.loadMore).toHaveBeenCalled();
-    expect(catalog.loadMore).not.toHaveBeenCalled();
-  });
-
-  it("draws placeholders while the filtered list loads", () => {
-    screener.active = true;
-    screenerList.isLoading = true;
-    renderDesk();
-    expect(within(listPanel()).getByLabelText("Loading\u2026")).toBeInTheDocument();
-  });
-
-  it("says filters matched nothing rather than that there are no tokens", () => {
-    screener.active = true;
-    renderDesk();
-    expect(screen.getByText(messages.memeScreener.noMatches)).toBeInTheDocument();
-    expect(screen.queryByText(messages.meme.empty)).toBeNull();
-  });
-
-  it("says the filtered list failed, and retries the filtered list", () => {
-    screener.active = true;
-    screenerList.error = new Error("down");
-    renderDesk();
-    expect(screen.getByText(messages.memeScreener.listUnavailable)).toBeInTheDocument();
-    fireEvent.click(within(listPanel()).getByRole("button", { name: messages.meme.retry }));
-    expect(screenerList.refetch).toHaveBeenCalled();
-  });
-
-  it("returns the list to page 1 when the applied filters change", () => {
-    const coins = Array.from({ length: 25 }, (_, i) =>
-      memeToken({ symbol: `C${String(i).padStart(2, "0")}` })
-    );
-    catalog.tokens = coins;
-    screenerList.tokens = coins;
-    renderDesk();
-    fireEvent.click(screen.getByRole("button", { name: "Page 3" }));
-    // Another render that changes nothing about the list keeps the page.
-    fireEvent.click(screen.getByRole("button", { name: "Market Metrics" }));
-    expect(screen.getByRole("button", { name: "Page 3" })).toHaveAttribute("aria-current", "page");
-
-    screener.active = true;
-    screener.resetKey = "sortBy=volume&sortOrder=desc&timeframe=24h";
-    fireEvent.click(screen.getByRole("button", { name: "Market Metrics" }));
-    expect(screen.getByRole("button", { name: "Page 1" })).toHaveAttribute("aria-current", "page");
-  });
-
-  it("lets a search take over the list from the screener", () => {
-    screener.active = true;
-    screenerList.tokens = [ccc];
-    screenerList.total = 57;
-    screenerList.loaded = 40;
-    screenerList.hasMore = true;
-    search.active = true;
-    search.results = [aaa];
-    renderDesk();
-    expect(screen.getByRole("button", { name: /AAA coin/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /CCC coin/ })).toBeNull();
-    expect(screen.queryByText("More pages")).toBeNull();
-    expect(screenerList.loadMore).not.toHaveBeenCalled();
-  });
-
-  it("tells the toolbar its filters are paused while a search is showing", () => {
-    renderDesk();
-    expect(screen.queryByText(messages.memeScreener.pausedBySearch)).toBeNull();
-    cleanup();
-    search.active = true;
-    search.results = [aaa];
-    renderDesk();
-    expect(screen.getByText(messages.memeScreener.pausedBySearch)).toBeInTheDocument();
-  });
-
-  it("trades a Trending coin in the rail when its card is picked", () => {
-    const ddd = memeToken({ symbol: "DDD" });
-    screener.trending = [ddd];
-    renderDesk();
-    const card = screen.getByRole("button", { name: /^DDD, rank 1/ });
-    fireEvent.click(card);
-    expect(screen.getByRole("button", { name: "Buy DDD" })).toBeInTheDocument();
-    expect(screen.getByText("DDD/USDC")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^DDD, rank 1/ })).toHaveAttribute(
-      "aria-current",
-      "true"
-    );
-  });
-
-  it("heads the change column with the window and adds the sorted metric", () => {
-    screener.active = true;
-    screener.timeframe = "1h";
-    screener.sort = { by: "volume", order: "desc" };
-    screenerList.tokens = [ccc];
-    renderDesk();
-    const header = listPanel().firstElementChild as HTMLElement;
-    expect(header.children[2]).toHaveTextContent(/^1h$/);
-    // Liquidity holds index 4 permanently now, so a sorted metric the table
-    // does not already show lands after it.
-    expect(header.children[4]).toHaveTextContent("Liquidity");
-    expect(header.children[5]).toHaveTextContent("Volume");
-  });
-
-  it("marks the page's top gainers", () => {
-    catalog.tokens = [aaa, memeToken({ symbol: "DOWN", priceChange24hPercent: "-5" })];
-    renderDesk();
-    expect(
-      within(screen.getByRole("button", { name: /AAA coin/ })).getByRole("img", {
-        name: messages.memeScreener.topGainer,
-      })
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("button", { name: /DOWN coin/ })).queryByRole("img", {
-        name: messages.memeScreener.topGainer,
-      })
-    ).toBeNull();
-  });
-});
-
-// The search box is wired to the cached catalogue, not only to the provider.
-// The service matches a name or a symbol; a reader has a contract address, a
-// market cap or a launch time, and those are answered here from the rows the
-// desk already holds.
-describe("searching the desk", () => {
-  const MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-
-  const sol = memeToken({
-    symbol: "SOLCOIN",
-    chainId: 101,
-    address: MINT,
-    marketCapUsd: "1530000",
-    pairCreatedAt: minutesAgo(3 * 1440 + 1),
-  });
-  const bse = memeToken({
-    symbol: "BSECOIN",
-    chainId: 8453,
-    address: "0xFeEdFaCe00000000000000000000000000001111",
-    marketCapUsd: "880000",
-    pairCreatedAt: minutesAgo(400),
-  });
-
-  beforeEach(() => {
-    search.real = true;
-    catalog.tokens = [sol, bse];
-  });
-
-  function type(text: string) {
-    fireEvent.change(screen.getByLabelText(messages.meme.searchAllLabel), {
-      target: { value: text },
-    });
-  }
-
-  // Both fixtures end in COIN, so this counts list rows without matching the
-  // ticket's own "Buy SOLCOIN" button.
-  const rows = () => screen.queryAllByRole("button", { name: /COIN coin/ });
-
-  const only = (symbol: string) => {
-    expect(rows()).toHaveLength(1);
-    expect(screen.getByRole("button", { name: new RegExp(`${symbol} coin`) })).toBeInTheDocument();
-  };
-
-  it("hands the search hook the cached catalogue", () => {
-    renderDesk();
-    expect(search.catalogues.at(-1)).toBe(catalog.tokens);
-  });
-
-  it("shows the whole catalogue while nothing is typed", () => {
-    renderDesk();
-    expect(rows()).toHaveLength(2);
-    // And typing, then clearing, puts the list back rather than emptying it.
-    type("SOLCOIN");
-    expect(rows()).toHaveLength(1);
-    type("");
-    expect(rows()).toHaveLength(2);
-  });
-
-  it("finds a coin by its contract address", () => {
-    renderDesk();
-    type(MINT.slice(0, 12));
-    only("SOLCOIN");
-    // The service is not asked about a Solana mint the catalogue already holds
-    // until the debounce, and the row is on screen well before that.
-    expect(searchTokens).not.toHaveBeenCalled();
-  });
-
-  it("finds a coin by its market cap", () => {
-    renderDesk();
-    type("$1.5M");
-    only("SOLCOIN");
-  });
-
-  it("finds a coin by its age", () => {
-    renderDesk();
-    type("3d");
-    only("SOLCOIN");
-    type("6h");
-    only("BSECOIN");
   });
 });

@@ -1,17 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "@/messages/en.json";
-const session = vi.hoisted(() => ({ signedIn: true, asked: [] as string[] }));
-vi.mock("@/hooks/use-signed-in", () => ({ useSignedIn: () => (session.signedIn ? "yes" : "no") }));
-vi.mock("@/hooks/use-require-session", () => ({
-  useRequireSession: () => (action: string) => {
-    if (session.signedIn) return true;
-    session.asked.push(action);
-    return false;
-  },
-}));
-
 import { SpotDesktopView } from "@/features/trade/components/spot-desktop-view";
 import { SPOT_ASSET_PAGE_SIZE } from "@/features/trade/components/spot-asset-table";
 import type { SpotMarket } from "@/lib/spot-markets";
@@ -144,22 +134,6 @@ describe("SpotDesktopView columns", () => {
     expect(deskGrid()).toHaveClass("items-stretch");
     const panel = screen.getByRole("grid").parentElement?.parentElement;
     expect(panel).toHaveClass("self-stretch");
-  });
-});
-
-describe("SpotDesktopView chart", () => {
-  // The ticket opens on the chart for the token it trades. This market has no
-  // chart id, so the open panel says so rather than drawing an empty frame.
-  it("opens the ticket on the chart, and folds it away when asked", () => {
-    renderDesk();
-    const disclosure = within(ticket()).getByRole("button", { name: /View Chart/ });
-    expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(
-      within(ticket()).getByText("No chart for T0 yet. You can still trade it.")
-    ).toBeInTheDocument();
-
-    fireEvent.click(disclosure);
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
   });
 });
 

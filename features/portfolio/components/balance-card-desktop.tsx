@@ -4,10 +4,9 @@ import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CurrencySelect, useMoney } from "@/components/ui/currency-select";
 import { Disclosure } from "@/components/ui/disclosure";
-import { EyeOffIcon, RefreshIcon } from "@/components/ui/icons";
+import { EyeOffIcon } from "@/components/ui/icons";
 import { useHoldingsLauncher } from "@/features/portfolio/components/holdings-launcher";
 import { PortfolioDonut } from "@/features/portfolio/components/portfolio-donut";
-import { openSignIn } from "@/hooks/use-sign-in";
 import type { BalanceCardViewProps } from "@/features/portfolio/components/balance-card-view";
 
 // The balance card as the Market design draws it: a near-black panel carrying
@@ -30,12 +29,9 @@ export function BalanceCardDesktop({
   formatMasked,
   onOpenFunds,
   onOpenWithdraw,
-  updateBalanceSlot,
-  onRefresh,
 }: BalanceCardViewProps) {
   const t = useTranslations("balance");
   const tPortfolio = useTranslations("portfolio");
-  const tAuth = useTranslations("auth");
   const money = useMoney();
   // The breakdown is a disclosure here rather than always-on: the design keeps
   // the card to one screenful and puts the ring behind a tap.
@@ -57,7 +53,7 @@ export function BalanceCardDesktop({
     // the stack itself keeps the spacing the design gave it.
     <div
       data-tour="balance"
-      className="relative isolate flex h-full flex-col overflow-hidden rounded-[18px] bg-[#0f0f0f] px-7 pt-[80px] pb-[37px]"
+      className="relative isolate flex min-h-[280px] flex-col overflow-hidden rounded-[18px] bg-[#0f0f0f] px-5 py-5 sm:px-6 sm:py-6"
     >
       {/* Decorative only. The star field is exported at the card's own 551x370
           frame and stretches with it, which keeps every star the design drew
@@ -134,19 +130,9 @@ export function BalanceCardDesktop({
               </span>
             )}
           </button>
-          {/* Manual re-read: the balance is cache-first and doesn't poll, so
-              this pulls in a change made outside the app. Spins while any read
-              (this one or a post-transaction one) is in flight. */}
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            aria-label={t("refresh")}
-            title={t("refresh")}
-            className="ws-pressable grid size-[36.69px] shrink-0 cursor-pointer place-items-center rounded-full text-white/45 disabled:cursor-default disabled:opacity-70"
-          >
-            <RefreshIcon size={20} className={refreshing ? "animate-spin" : ""} />
-          </button>
+          {refreshing ? (
+            <span className="bg-accent size-1.5 animate-pulse rounded-full" title="Refreshing…" />
+          ) : null}
         </div>
 
         {loading ? (
@@ -175,36 +161,9 @@ export function BalanceCardDesktop({
                 selected currency, so an empty spendable balance is stated
                 rather than silently missing. The side padding and the looser
                 leading are for the long locales: "disponible para gastar" runs
-                to a second line on a narrow column and needs room around it.
-
-                Three states, not a figure and a fallback: a read on its way
-                gets the same pulse the total gets, and a read that failed says
-                so. Neither is ever drawn as a zero — "you have nothing" is a
-                claim about someone's money, and this is the row the withdraw
-                button is gated on. */}
-            <div
-              data-testid="ready-to-spend"
-              className="tnum mt-2 max-w-full px-3 text-center text-[13px] leading-[1.45] font-normal text-white/45"
-            >
-              {readyToSpend.state === "loading" ? (
-                <span className="block h-[12px] w-[130px] animate-pulse rounded-full bg-white/8" />
-              ) : readyToSpend.state === "signedOut" ? (
-                <button
-                  type="button"
-                  onClick={openSignIn}
-                  className="cursor-pointer text-white/70 underline-offset-2 hover:underline"
-                >
-                  {tAuth("signInToSeeBalance")}
-                </button>
-              ) : readyToSpend.state === "known" ? (
-                t("readyToSpend", { amount: formatMasked(readyToSpend.usd) })
-              ) : (
-                // Its own key rather than the card's generic "Couldn't load",
-                // which sits a few lines above on the same card: borrowing it
-                // here would read as the whole balance having failed when only
-                // this one figure is unreadable.
-                t("readyToSpendUnknown")
-              )}
+                to a second line on a narrow column and needs room around it. */}
+            <div className="tnum mt-2 max-w-full px-3 text-center text-[13px] leading-[1.45] font-normal text-white/45">
+              {t("readyToSpend", { amount: formatMasked(readyToSpend) })}
             </div>
           </>
         )}
@@ -220,7 +179,7 @@ export function BalanceCardDesktop({
           <button
             data-tour="add-funds"
             onClick={onOpenFunds}
-            className="ws-pressable ws-chrome-pill text-ink flex grow basis-[191px] cursor-pointer items-center justify-center gap-[12.23px] px-[24px] py-[19.88px] font-serif text-[21px] leading-[1.1] font-semibold tracking-[-0.21px] whitespace-nowrap"
+            className="ws-pressable ws-chrome-pill text-ink flex grow basis-[150px] cursor-pointer items-center justify-center gap-2 px-4 py-3.5 font-serif text-base leading-[1.1] font-semibold tracking-[-0.21px] whitespace-nowrap"
           >
             <span className="block size-[26.49px] shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -231,7 +190,7 @@ export function BalanceCardDesktop({
           <button
             onClick={onOpenWithdraw}
             disabled={withdrawHeld}
-            className="ws-pressable flex grow basis-[177px] cursor-pointer items-center justify-center gap-[8px] rounded-full border-[1.53px] border-white bg-white/6 px-[24px] py-[19.88px] font-serif text-[21px] leading-[1.1] font-semibold tracking-[-0.21px] whitespace-nowrap text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="ws-pressable flex grow basis-[140px] cursor-pointer items-center justify-center gap-2 rounded-full border border-white bg-white/6 px-4 py-3.5 font-serif text-base leading-[1.1] font-semibold tracking-[-0.21px] whitespace-nowrap text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
             <span className="block size-[26.49px] shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -240,13 +199,6 @@ export function BalanceCardDesktop({
             {t("withdraw")}
           </button>
         </div>
-        {/* Its own row, not a third pill in the one above: that row is sized
-            for two and a third wrapped it, leaving Add funds beside this and
-            Withdraw stranded on a line of its own. Full width also suits what
-            it says — the balance above is not the whole story yet. */}
-        {updateBalanceSlot ? (
-          <div className="mt-[12.23px] flex w-full max-w-[452px]">{updateBalanceSlot}</div>
-        ) : null}
 
         {depositPending ? (
           <div className="mt-3 flex max-w-[420px] items-start gap-2 px-2 text-[12.5px] leading-[1.5] font-normal text-white/55">

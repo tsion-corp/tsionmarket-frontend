@@ -30,6 +30,7 @@ import { SpotSellShortcuts } from "@/features/trade/components/spot-sell-shortcu
 import { useSpotSell } from "@/features/trade/hooks/use-spot-sell";
 import { SpotSideSwitch, type SpotSide } from "@/features/trade/components/spot-side-switch";
 import { SpotTradeActions } from "@/features/trade/components/spot-trade-actions";
+import { OrderBook } from "@/features/trade/components/order-book";
 import { useSpotBuy } from "@/features/trade/hooks/use-spot-buy";
 import { useSpotMarkets, type SpotMarket } from "@/features/trade/hooks/use-spot-markets";
 import { useFittedRowCount } from "@/hooks/use-fitted-row-count";
@@ -37,9 +38,9 @@ import { usePortfolio } from "@/hooks/use-portfolio";
 import { formatCompactUsd, formatUsd, fromBaseUnits, toBaseUnits } from "@/lib/trade/math";
 import type { SellPayload } from "@/lib/modal-types";
 
-// Dynamic: the chart pulls lightweight-charts (~168KB), so it loads as its own
-// chunk after the desk rather than inside the page's first bundle. The modal
-// host and the pro desk load their charts the same way.
+// Dynamic: the chart pulls lightweight-charts (~168KB) and the panel starts
+// collapsed, so the bundle only arrives once someone opens "View Chart". The
+// same reason the modal host and the pro desk load their charts this way.
 const AssetChart = dynamic(() => import("@/components/ui/asset-chart").then((m) => m.AssetChart), {
   ssr: false,
 });
@@ -182,14 +183,7 @@ function toRowView(market: SpotMarket): SpotAssetRowView {
 // anything themselves.
 //
 // Phones keep the existing SpotSection. The page picks between them.
-interface SpotDesktopViewProps {
-  // Opens the deposit flow. A buy the USDC balance cannot cover grows an
-  // "Add funds" button beside a disabled Buy; the page supplies it from its
-  // own modal host.
-  onAddFunds?: () => void;
-}
-
-export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
+export function SpotDesktopView() {
   const t = useTranslations("spot");
   const { markets, destinations, loading, error } = useSpotMarkets();
   const portfolio = usePortfolio();
@@ -197,8 +191,7 @@ export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [requestedPage, setRequestedPage] = useState(1);
-  // The ticket opens on the chart: the price is in view before a trade.
-  const [chartExpanded, setChartExpanded] = useState(true);
+  const [chartExpanded, setChartExpanded] = useState(false);
   const [amount, setAmount] = useState("");
   const [side, setSide] = useState<SpotSide>("buy");
   // Clearing on a side change is not cosmetic: the legs are denominated in
@@ -369,8 +362,9 @@ export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
   //
   // The subtraction is short because this box is the one the height is set
   // on. Border-box sizing puts its own p-8 inside the figure, so the padding
-  // is spent from the screen rather than added to it, so only the topbar
-  // (79px from md up, in flow above this) comes off.
+  // is spent from the screen rather than added to it, and the shell's main
+  // already reserves the broadcast bar as its own bottom padding, so only the
+  // topbar (79px from md up, in flow above this) and that same bar come off.
   // Topbar plus this container then comes to exactly main's content box, and
   // the page does not scroll when nothing overflows.
   //
@@ -381,7 +375,7 @@ export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
   // the two columns stack, and a stacked desk pinned to the viewport would put
   // the ticket permanently below the fold.
   return (
-    <div className="mx-auto flex w-full max-w-[1520px] flex-col p-4 sm:p-6 lg:p-8 xl:min-h-[calc(100dvh-79px)]">
+    <div className="mx-auto flex w-full max-w-[1520px] flex-col p-4 sm:p-6 lg:p-8 xl:min-h-[calc(100dvh-79px-var(--ws-live-bar,0px))]">
       <div className="flex grow flex-col gap-4">
         <SearchField
           value={query}
@@ -466,6 +460,20 @@ export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
                     }
                   </Disclosure>
 
+                  <OrderBook
+                    state="unavailable"
+                    labels={{
+                      title: t("orderBook"),
+                      price: t("price"),
+                      size: t("quantity"),
+                      depth: t("depth"),
+                      spread: t("spread"),
+                      unavailable: t("orderBookUnavailable"),
+                      loading: t("loadingMarkets"),
+                      error: t("unavailable"),
+                    }}
+                  />
+
                   <div className="flex flex-col gap-[13.5px]">
                     <SpotSideSwitch side={side} onChange={setSide} disabled={buy.pending} />
                     <SpotAmountCard
@@ -549,7 +557,6 @@ export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
                       // to open a modal with: the amount is already entered, in
                       // the coin, on the leg the reader chose.
                       onSell={(entered) => void sell.submit(entered)}
-                      onAddFunds={onAddFunds}
                       pending={buy.pending ? "buy" : sell.pending ? "sell" : null}
                     />
                   </div>
@@ -579,9 +586,8 @@ const SKELETON_FILL = "animate-pulse rounded bg-white/6";
 // wins), which is why copying it, and not a pixel figure, keeps the two in step
 // when the table's type changes again.
 //
-// The ticket opens on its chart, so the placeholder holds the chart's room
-// too: the drawing area and the range row above it, as the memecoin desk
-// measures them (186px of drawing to 248px of area, a 62px range row).
+// The chart is not drawn here: it starts collapsed, so the real desk has none
+// on arrival either.
 //
 // The row count is the same fitted count the real table pages at, and the same
 // ref reads it: only one of the two panels is ever mounted, so one measurement
@@ -666,7 +672,6 @@ function DeskSkeleton({
       </div>
       <div className={`${TICKET_PANEL} gap-4`}>
         <div className="h-[40px] animate-pulse rounded-2xl bg-white/6" />
-        <div className="rounded-card h-[262px] animate-pulse bg-white/6" />
         <div className="rounded-card h-[104px] animate-pulse bg-white/6" />
         <div className="rounded-card h-[92px] animate-pulse bg-white/6" />
         <div className="rounded-card mt-auto h-[76px] animate-pulse bg-white/6" />

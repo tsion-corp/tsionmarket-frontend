@@ -11,16 +11,16 @@ import { HyperliquidFundModal } from "@/features/trade/components/hyperliquid-fu
 import { HyperliquidWithdrawModal } from "@/features/trade/components/hyperliquid-withdraw-modal";
 import { HyperliquidPositionsList } from "@/features/trade/components/hyperliquid-positions-list";
 import { HyperliquidOrdersList } from "@/features/trade/components/hyperliquid-orders-list";
+import { OrderBook } from "@/features/trade/components/order-book";
 import {
   PerpOrderTicket,
   type PerpOrderSide,
   type PerpMarginMode,
-  type PerpTriggerProjectionView,
 } from "@/features/trade/components/perp-order-ticket";
-import { spotAmountStatus } from "@/features/trade/components/spot-amount-card";
 import type { SpotOrderMode } from "@/features/trade/components/spot-order-mode-toggle";
 import { useHyperliquidTrading } from "@/features/trade/hooks/use-hyperliquid-trading";
 import { useHyperliquidMarketContexts } from "@/features/trade/hooks/use-hyperliquid-market-contexts";
+import { useHyperliquidOrderBook } from "@/features/trade/hooks/use-hyperliquid-order-book";
 import {
   estimateLiquidationPrice,
   tierZeroMaintenanceMarginRate,
@@ -28,16 +28,8 @@ import {
   type LiquidationMargin,
 } from "@/features/trade/lib/liquidation";
 import { tradingViewSymbolForAsset } from "@/features/trade/lib/hyperliquid-tradingview";
-import {
-  formatSignedPercent,
-  formatUsd,
-  inferBracketSide,
-  openFee,
-  projectTriggerPnl,
-  toBaseUnits,
-} from "@/lib/trade/math";
+import { formatUsd, openFee, toBaseUnits } from "@/lib/trade/math";
 import { friendlyError } from "@/lib/errors";
-import { scrubVenue } from "@/features/trade/lib/venue-scrub";
 import type { GatewayApiError } from "@/lib/api/envelope";
 import {
   hlPairLabel,
@@ -89,7 +81,7 @@ interface HyperliquidProPerpsProps {
 export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsProps) {
   const t = useTranslations("perps");
   const trading = useHyperliquidTrading();
-  const { contexts } = useHyperliquidMarketContexts();
+  const { contexts } = useHyperliquidMarketContexts(trading.authenticated);
   const [selectedSymbol, setSelectedSymbol] = useState(initialSymbol);
   const [busy, setBusy] = useState(false);
   // The chart's open/closed state. ChartPanelShell and its toggle are both
@@ -210,10 +202,8 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
   // confirmation window, then the on-chain leg back to the main wallet) is
   // real transfer time that can't be sped up; this just removes the extra,
   // avoidable lag on top of it.
-  // A top-up or withdrawal moves only balances (llms.txt §10): the perps
-  // balance, and the main wallet on the chains the money crosses.
   const handleWalletChanged = () => {
-    trading.refreshBalances();
+    trading.refetchAll();
     void portfolio.refetchFresh(PERPS_FUNDING_SCOPE);
   };
 
@@ -227,6 +217,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
     trading.assets[0] ??
     null;
   const markPrice = asset ? Number(trading.prices[asset.symbol] ?? 0) : 0;
+  const orderBook = useHyperliquidOrderBook(asset?.symbol ?? null, trading.authenticated);
   const currentPosition = asset
     ? (trading.positions.find((p) => p.assetId === asset.id && p.status === "open") ?? null)
     : null;
@@ -253,22 +244,10 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
   // order the venue rejects outright for being too small.
   const minNotionalMet = !(notionalUsdc > 0 && notionalUsdc < MIN_ORDER_NOTIONAL_USDC);
 
-  // The free balance exactly as the clearinghouse reports it: the withdraw
-  // modal does its arithmetic in base units.
-  const withdrawableUsdc = trading.clearinghouse?.withdrawable ?? "0";
+  const withdrawableUsdc = trading.clearinghouse ? Number(trading.clearinghouse.withdrawable) : 0;
   const collateralBalance = trading.clearinghouse
     ? toBaseUnits(trading.clearinghouse.withdrawable, COLLATERAL_DECIMALS)
     : 0n;
-
-  // The entered collateral exceeds the withdrawable HyperCore balance — the same
-  // reading that raises the ticket's "may bridge" advisory. The order still
-  // places (placeOrder bridges from Arbitrum), so Buy stays live; this only
-  // points the eye at Top up, where funding it up front avoids the bridge hop.
-  // Gated on an actionable button: no accent on a disabled or busy control.
-  const emphasizeTopUp =
-    Boolean(trading.walletId) &&
-    !busy &&
-    spotAmountStatus(collateralUsdc, collateralBalance, COLLATERAL_DECIMALS) === "above-balance";
 
   // The price the order is expected to fill at, as a plain decimal string for
   // the estimator and as a formatted figure for the summary.
@@ -301,58 +280,6 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
     }
     return null;
   };
-
-  // --- take profit / stop loss projection --------------------------------
-  // What the bracket stands to make or cost, so the trader sees the stakes
-  // before committing. This ticket has no side control, so the intended
-  // direction is inferred from where the brackets sit relative to entry: a take
-  // profit above entry (or a stop loss below it) is a long, the reverse a short.
-  // Only a leg on the correct side of entry reads as a gain/loss; a crossed one
-  // is already flagged by triggerReasonFor and shows nothing here.
-  const tpPriceNum = Number(takeProfitPrice) || 0;
-  const slPriceNum = Number(stopLossPrice) || 0;
-  const bracketSide: HlOrderSide | null = inferBracketSide(entryPriceNum, tpPriceNum, slPriceNum);
-  const projectionBase =
-    triggersOpen && bracketSide
-      ? {
-          side: bracketSide,
-          entryPrice: entryPriceNum,
-          sizeBaseUnits,
-          marginUsd: collateralUsdcNum,
-        }
-      : null;
-  const tpProjection = projectionBase
-    ? projectTriggerPnl({ ...projectionBase, triggerPrice: tpPriceNum })
-    : null;
-  const slProjection = projectionBase
-    ? projectTriggerPnl({ ...projectionBase, triggerPrice: slPriceNum })
-    : null;
-  const takeProfitGain = tpProjection && tpProjection.pnlUsd > 0 ? tpProjection : null;
-  const stopLossRisk = slProjection && slProjection.pnlUsd < 0 ? slProjection : null;
-  // Reward-to-risk as "1 : N", the ratio traders judge a setup by — only when
-  // both legs are set and on the right side of entry.
-  const rewardToRisk =
-    takeProfitGain && stopLossRisk && stopLossRisk.pnlUsd !== 0
-      ? Math.abs(takeProfitGain.pnlUsd / stopLossRisk.pnlUsd)
-      : null;
-  const triggerProjection: PerpTriggerProjectionView | null =
-    takeProfitGain || stopLossRisk
-      ? {
-          takeProfit: takeProfitGain
-            ? {
-                amount: `+${formatUsd(takeProfitGain.pnlUsd)}`,
-                roe: formatSignedPercent(takeProfitGain.roePct),
-              }
-            : null,
-          stopLoss: stopLossRisk
-            ? {
-                amount: `-${formatUsd(Math.abs(stopLossRisk.pnlUsd))}`,
-                roe: formatSignedPercent(stopLossRisk.roePct),
-              }
-            : null,
-          rewardRisk: rewardToRisk ? `1 : ${rewardToRisk.toFixed(2)}` : null,
-        }
-      : null;
 
   // --- estimated liquidation, per side -----------------------------------
   // Both sides, never one unlabelled figure: a long and a short liquidate on
@@ -434,8 +361,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
       try {
         await trading.actions.updateTriggerOrder(position.id, kind, triggerPrice, existingOrderId);
       } finally {
-        // A trigger edit changes orders only (llms.txt §10).
-        trading.refetchOrders();
+        trading.refetchAll();
       }
     });
 
@@ -444,8 +370,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
       try {
         await trading.actions.cancelOrder(order.id);
       } finally {
-        // A cancel changes orders only (llms.txt §10).
-        trading.refetchOrders();
+        trading.refetchAll();
       }
     });
 
@@ -538,10 +463,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
           });
           return;
         }
-        setOrderStatus({
-          text: scrubVenue(friendlyError(error, t("tradeOpenFailed"))),
-          kind: "error",
-        });
+        setOrderStatus({ text: friendlyError(error, t("tradeOpenFailed")), kind: "error" });
       } finally {
         setPendingSide(null);
         setPendingStatus(null);
@@ -568,7 +490,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
   const changeDirection: "up" | "down" | null =
     changePct == null ? null : changePct >= 0 ? "up" : "down";
 
-  const marketsPending = trading.assetsLoading && trading.assets.length === 0;
+  const marketsPending = signedOut || (trading.assetsLoading && trading.assets.length === 0);
 
   const buyLiquidation = liquidationFor("long");
   const sellLiquidation = liquidationFor("short");
@@ -617,7 +539,8 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
     : undefined;
 
   return (
-    // This whole desk is position data.
+    // Kept from the previous layout: broadcast mode blurs anything marked
+    // sensitive, and this whole desk is position data.
     <div data-sensitive="position">
       <LeverageDesktopLayout
         // The design's ticket is a fixed 924px. Held as a floor rather than a
@@ -671,7 +594,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
         }
         marketListFallback={
           <div className="grid size-full place-items-center px-6 py-10 text-center text-sm font-normal text-white/55">
-            {t("loadingMarkets")}
+            {signedOut ? t("signInToTrade") : t("loadingMarkets")}
           </div>
         }
         // SLOT LEFT EMPTY: ticketHeader. The design puts a market-select
@@ -777,6 +700,30 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
             ) : null}
           </ChartPanelShell>
         }
+        orderBook={
+          <OrderBook
+            book={orderBook.book}
+            state={
+              orderBook.loading
+                ? "loading"
+                : orderBook.error
+                  ? "error"
+                  : orderBook.book
+                    ? "ready"
+                    : "unavailable"
+            }
+            labels={{
+              title: t("orderBook"),
+              price: t("price"),
+              size: t("quantity"),
+              depth: t("depth"),
+              spread: t("spread"),
+              unavailable: t("orderBookUnavailable"),
+              loading: t("chartLoading"),
+              error: t("chartError"),
+            }}
+          />
+        }
         // The 2.0 desktop ticket, in place of HyperliquidOrderForm. It covers
         // the orderSummary and directionActions slots itself, which is why both
         // stay empty below.
@@ -786,57 +733,13 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
         // amount. Everything derived from it (notional, wire size, the minimum
         // check, the liquidation estimate) is computed above from that reading.
         //
-        // Top up and Withdraw are built here and handed to the ticket through
-        // its `accountActions` slot, which draws them as its first row. They
-        // move USDC in and out of the leverage account and are not order entry,
-        // so the ticket still knows nothing about them — it is given a finished
-        // node and a place to put it.
+        // Top up and Withdraw sit under the ticket rather than inside it: they
+        // move USDC in and out of the perps account and are not order entry. The
+        // ticket says so itself and exposes nothing for them.
         orderEntry={
           signedOut ? null : (
             <div className="flex w-full flex-col gap-3">
               <PerpOrderTicket
-                accountActions={
-                  /* Funding the account, at the top of the ticket, where the
-                   maintainer asked for it. It used to sit under the ticket
-                   behind a top border; at the top that border would divide it
-                   from nothing, so it is gone and the ticket's own gap-2 is
-                   the separation.
-
-                   Still PerpOrderTicket's ActionButton geometry — the same
-                   h-12, rounded-3xl, border-2, gap-2 and 16px semibold as the
-                   Long/Short pair — so the two rows read as one family top and
-                   bottom. Still NOT bg-buy or bg-sell: those two tokens mean
-                   "this places an order", and these move collateral. A green
-                   button that is not Long, on a leveraged desk, is a misfire
-                   waiting to happen. */
-                  <div className="flex w-full items-start gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFundOpen(true)}
-                      disabled={!trading.walletId || busy}
-                      // When the entered collateral outruns the HyperCore balance the
-                      // button takes the same kash accent as the ticket's "may bridge"
-                      // advisory, so the note and the way to clear it read as one
-                      // thing. The order still places either way; this only makes
-                      // funding up front the obvious move.
-                      className={`bg-surface-strong flex h-12 min-w-0 flex-1 shrink-0 cursor-pointer items-center justify-center rounded-3xl border-2 font-[family-name:var(--font-sportsbook)] text-[16px] font-semibold transition-all hover:bg-white/16 disabled:cursor-not-allowed disabled:opacity-45 ${
-                        emphasizeTopUp
-                          ? "border-kash text-kash shadow-[0_0_0_3px_rgba(255,214,47,0.18)]"
-                          : "border-hairline text-white"
-                      }`}
-                    >
-                      {trading.walletId ? t("topUp") : t("topUpPreparing")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWithdrawOpen(true)}
-                      disabled={!trading.walletId || busy || collateralBalance <= 0n}
-                      className="border-hairline hover:bg-surface flex h-12 min-w-0 flex-1 shrink-0 cursor-pointer items-center justify-center rounded-3xl border-2 bg-transparent font-[family-name:var(--font-sportsbook)] text-[16px] font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                    >
-                      {t("withdraw")}
-                    </button>
-                  </div>
-                }
                 pair={asset ? hlPairLabel(asset.symbol) : ""}
                 change24h={changeLabel ?? "\u2014"}
                 changeDirection={changeDirection ?? "flat"}
@@ -879,7 +782,6 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
                   onOpenChange: setTriggersOpen,
                   takeProfit: { value: takeProfitPrice, onChange: setTakeProfitPrice },
                   stopLoss: { value: stopLossPrice, onChange: setStopLossPrice },
-                  projection: triggerProjection,
                 }}
                 summary={{
                   orderValue: notionalUsdc > 0 ? formatUsd(notionalUsdc) : "\u2014",
@@ -920,13 +822,45 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
                 </p>
               ) : null}
 
+              {/* Moving USDC in and out of the perps account. Both were on
+                  HyperliquidOrderForm's own footer and neither is order entry,
+                  so they move here with their modals and their wiring
+                  unchanged. A trader must always be able to get money out.
+
+                  One row, split evenly, in PerpOrderTicket's ActionButton
+                  geometry: the same h-12, rounded-3xl, border-2, gap-2 and
+                  16px semibold Inter as the Buy/Sell pair directly above, so
+                  the two rows read as one family. NOT bg-buy or bg-sell. Those
+                  two tokens mean "this places an order"; these move collateral,
+                  and a green button that is not Buy sitting under Buy is the
+                  worst thing this column could do. They take the neutral
+                  surface tokens instead, filled for Top up and outlined for
+                  Withdraw, which puts them a clear step below the saturated
+                  pair without making either look disabled. */}
+              <div className="flex w-full items-start gap-2 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setFundOpen(true)}
+                  disabled={!trading.walletId || busy}
+                  className="bg-surface-strong border-hairline flex h-12 min-w-0 flex-1 shrink-0 cursor-pointer items-center justify-center rounded-3xl border-2 font-[family-name:var(--font-sportsbook)] text-[16px] font-semibold text-white transition-colors hover:bg-white/16 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {trading.walletId ? t("topUp") : t("topUpPreparing")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWithdrawOpen(true)}
+                  disabled={!trading.walletId || busy || withdrawableUsdc <= 0}
+                  className="border-hairline hover:bg-surface flex h-12 min-w-0 flex-1 shrink-0 cursor-pointer items-center justify-center rounded-3xl border-2 bg-transparent font-[family-name:var(--font-sportsbook)] text-[16px] font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {t("withdraw")}
+                </button>
+              </div>
+
               <HyperliquidFundModal
                 open={fundOpen}
                 onClose={() => setFundOpen(false)}
                 walletId={trading.walletId}
-                onDeposit={(amountUsdc, onStage) =>
-                  withBusy(() => trading.actions.depositToPerps(amountUsdc, onStage))
-                }
+                onBridge={() => withBusy(() => trading.actions.bridge())}
                 onFunded={handleWalletChanged}
               />
               <HyperliquidWithdrawModal
@@ -934,8 +868,8 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
                 onClose={() => setWithdrawOpen(false)}
                 walletId={trading.walletId}
                 availableUsdc={withdrawableUsdc}
-                onWithdraw={(total, onStatus) =>
-                  withBusy(() => trading.actions.withdraw(total, onStatus))
+                onWithdraw={(amountUsdc, onStatus) =>
+                  withBusy(() => trading.actions.withdraw(amountUsdc, onStatus))
                 }
                 onWithdrawn={handleWalletChanged}
               />
