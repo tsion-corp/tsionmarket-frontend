@@ -67,6 +67,8 @@ interface ModalShellProps {
   panelClassName?: string;
   contentClassName?: string;
   closeButtonClassName?: string;
+  /** Opt in when the shell itself should expose the dialog semantics. */
+  dialog?: boolean;
 }
 
 const SIZE_WIDTH: Record<"md" | "lg", string> = {
@@ -83,6 +85,7 @@ export function ModalShell({
   panelClassName,
   contentClassName,
   closeButtonClassName,
+  dialog = false,
 }: ModalShellProps) {
   const reduce = useReducedMotion();
   const [screen, setScreen] = useState<Required<Omit<ModalScreen, "back">> & { hasBack: boolean }>({
@@ -135,6 +138,8 @@ export function ModalShell({
                   : { type: "spring", stiffness: 380, damping: 38, mass: 0.9 }
               }
               onClick={(e) => e.stopPropagation()}
+              role={dialog ? "dialog" : undefined}
+              aria-modal={dialog ? true : undefined}
               className={cn(
                 "bg-sheet ws-no-scrollbar relative flex w-full flex-col border border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_-20px_90px_-30px_rgba(0,0,0,0.9)]",
                 // A sheet at the bottom of the phone by default; a screen that

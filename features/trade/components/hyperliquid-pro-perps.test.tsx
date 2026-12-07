@@ -293,7 +293,7 @@ describe("HyperliquidProPerps", () => {
     // The chart is an adjacent cell of the terminal grid, beside the order book
     // and not inside the ticket.
     expect(region(container, "ticket")).not.toContainElement(region(container, "chart"));
-    expect(column.parentElement).toContainElement(region(container, "order-book"));
+    expect(column?.parentElement).toContainElement(region(container, "order-book"));
   });
 
   it("offers no interface switch anywhere on the desk", () => {

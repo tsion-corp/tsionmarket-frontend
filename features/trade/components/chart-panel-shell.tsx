@@ -179,6 +179,8 @@ interface ChartPanelShellProps {
    * mechanism for its own card.
    */
   onFullscreenChange?: (fullscreen: boolean) => void;
+  /** Full-desk layouts may keep the expand control anchored to the chart frame. */
+  fullscreenControlPlacement?: "header" | "frame";
 
   className?: string;
 }
@@ -223,6 +225,7 @@ export function ChartPanelShell({
   toggleLabel,
   fullscreen = false,
   onFullscreenChange,
+  fullscreenControlPlacement = "header",
   className,
 }: ChartPanelShellProps) {
   // The fullscreen control lives in the header's top right, so a screen that
@@ -336,6 +339,18 @@ export function ChartPanelShell({
             {price && <span className="tnum text-[20px] font-extrabold text-white">{price}</span>}
             {headerAccessory}
           </div>
+          {hasFullscreen && fullscreenControlPlacement === "header" && (
+            <button
+              type="button"
+              onClick={() => onFullscreenChange?.(!fullscreen)}
+              aria-pressed={fullscreen}
+              aria-controls={PANEL_ID}
+              aria-label={fullscreen ? (labels.exitFullscreen ?? labels.expand) : labels.expand}
+              className="ws-pressable shrink-0 cursor-pointer rounded-lg border border-white/10 bg-black/60 p-1.5 text-white/65 backdrop-blur-sm transition-colors hover:border-white/25 hover:text-white"
+            >
+              {fullscreen ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
+            </button>
+          )}
         </div>
       )}
 
@@ -436,18 +451,6 @@ export function ChartPanelShell({
               hasTimeframes ? "" : panelLead
             }`}
           >
-            {hasFullscreen && (
-              <button
-                type="button"
-                onClick={() => onFullscreenChange?.(!fullscreen)}
-                aria-pressed={fullscreen}
-                aria-controls={PANEL_ID}
-                aria-label={fullscreen ? (labels.exitFullscreen ?? labels.expand) : labels.expand}
-                className="ws-pressable absolute top-2 right-12 z-20 shrink-0 cursor-pointer rounded-lg border border-white/10 bg-black/60 p-1.5 text-white/65 backdrop-blur-sm transition-colors hover:border-white/25 hover:text-white"
-              >
-                {fullscreen ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
-              </button>
-            )}
             {/* The chart stays gated on the open state even though the frame
                 around it does not. The leverage screen's chart is a TradingView
                 iframe: wrapped rather than gated, every collapsed ticket on the
@@ -486,6 +489,18 @@ export function ChartPanelShell({
               </div>
             ) : (
               children
+            )}
+            {hasFullscreen && fullscreenControlPlacement === "frame" && (
+              <button
+                type="button"
+                onClick={() => onFullscreenChange?.(!fullscreen)}
+                aria-pressed={fullscreen}
+                aria-controls={PANEL_ID}
+                aria-label={fullscreen ? (labels.exitFullscreen ?? labels.expand) : labels.expand}
+                className="ws-pressable absolute top-2 right-12 z-20 shrink-0 cursor-pointer rounded-lg border border-white/10 bg-black/60 p-1.5 text-white/65 backdrop-blur-sm transition-colors hover:border-white/25 hover:text-white"
+              >
+                {fullscreen ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
+              </button>
             )}
           </div>
         </Disclosure>

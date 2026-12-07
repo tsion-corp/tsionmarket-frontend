@@ -906,6 +906,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
             }
             fullscreen={chartFullscreen}
             onFullscreenChange={setChartFullscreen}
+            fullscreenControlPlacement="frame"
             labels={{
               loading: t("chartLoading"),
               empty: t("chartEmpty"),

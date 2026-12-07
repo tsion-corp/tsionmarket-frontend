@@ -799,32 +799,13 @@ export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps)
           fixed over the foot of this full-screen view). Mobile only, since the
           bar is md:hidden. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pt-2 pb-[92px] sm:px-5 md:pb-0">
-        {ticketMarket ? (
-          <div className="flex h-12 shrink-0 items-end gap-7 border-b border-white/7 px-1">
-            <button
-              type="button"
-              className="relative h-12 px-0 text-[18px] font-semibold text-white"
-            >
-              Spot
-              <span className="absolute inset-x-0 bottom-0 h-1 rounded-full bg-[#FEE067]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => selectTab("perps")}
-              className="h-12 px-0 text-[18px] font-semibold text-white/35"
-            >
-              Futures
-            </button>
-          </div>
-        ) : (
-          <MarketTabs
-            active={activeTab}
-            onSelect={selectTab}
-            label={t("tabsAria")}
-            tabId={tabDomId}
-            tabs={tabs}
-          />
-        )}
+        <MarketTabs
+          active={activeTab}
+          onSelect={selectTab}
+          label={t("tabsAria")}
+          tabId={tabDomId}
+          tabs={tabs}
+        />
 
         {/* One panel, named by the tab that selected it. */}
         <div
