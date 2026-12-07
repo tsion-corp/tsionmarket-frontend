@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useSocialWallet } from "decane-connect-kit";
 import { decodeDecaneUserId } from "@/lib/decane-user-id";
+import { useClerkSession } from "@/lib/clerk-session";
 import { PENDING_SIGNER } from "@/lib/signer/pending-signer";
 import {
   getActiveWalletKind,
@@ -51,18 +52,22 @@ const loadAppSigner = (): Promise<AppSigner> =>
 
 function useCustomWalletOn(): CustomWalletState {
   const social = useSocialWallet();
+  // A Clerk session (migrated or new user) has no Decane wallet at all: the
+  // self-custody package IS the wallet, keyed on the same platform uid.
+  const clerkUid = useClerkSession().uid;
   // The account the preference belongs to, read off the Decane token as everywhere else.
   // The token is null for a render while the kit rotates it, so the last one read stands.
   const [uid, setUid] = useState<string | null>(null);
   const token = social.addresses ? social.getAccessToken() : null;
   const fromToken = token ? decodeDecaneUserId(token) : null;
-  const next = social.addresses ? (fromToken ?? uid) : null;
+  const next = clerkUid ?? (social.addresses ? (fromToken ?? uid) : null);
   if (next !== uid) setUid(next);
 
-  const signedIn = social.addresses !== null;
+  const signedIn = social.addresses !== null || clerkUid !== null;
   const kind = useSyncExternalStore(
     subscribeActiveWalletKind,
     () => {
+      if (clerkUid) return "custom" as ActiveWalletKind;
       if (!signedIn) return "decane" as ActiveWalletKind;
       return uid ? getActiveWalletKind(uid) : getActiveWalletKindWhileIdUnknown();
     },

@@ -8,6 +8,7 @@ import type {
   HlAsset,
   HlBuilderFeeStatus,
   HlClearinghouseState,
+  HlCandle,
   HlClosedPositionView,
   HlFundingHistoryEntry,
   HlL1Action,
@@ -57,6 +58,19 @@ export async function getPrices(): Promise<HlAllMids> {
 
 export async function getMarketContexts(): Promise<HlMarketContext[]> {
   return perp.get<HlMarketContext[]>("/ark/market-contexts");
+}
+
+export async function getCandles(
+  symbol: string,
+  startTime: number,
+  interval: "1h" | "4h" = "1h",
+  endTime?: number
+): Promise<HlCandle[]> {
+  return perp.get<HlCandle[]>(`/ark/candles/${encodeURIComponent(symbol)}`, {
+    interval,
+    startTime,
+    endTime,
+  });
 }
 
 export async function getFundingHistory(

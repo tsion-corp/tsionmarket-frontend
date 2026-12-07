@@ -4,13 +4,15 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useSocialAuth, useSocialWallet } from "decane-connect-kit";
 import { useCustomWallet } from "@/hooks/use-custom-wallet";
 import { decodeDecaneUserId } from "@/lib/decane-user-id";
+import { useClerkSession } from "@/lib/clerk-session";
 import { rememberDisplayProfile, useDisplayProfile } from "@/lib/display-profile";
 import type { Profile } from "@/lib/user";
 
 // The app's one auth seam. Everything that used to read Privy's usePrivy()
-// for { ready, authenticated, user } reads this instead, backed by the Decane
-// session. Wallet addresses come straight off the session; there is no user
-// object to resolve.
+// for { ready, authenticated, user } reads this instead. A mapped Clerk
+// session (migrated and new users) wins when present; otherwise the Decane
+// session backs it. Wallet addresses come straight off the session; there is
+// no user object to resolve.
 
 export interface AuthSession {
   ready: boolean;
@@ -118,6 +120,31 @@ export function useAuthSession(): AuthSession {
   const display = useDisplayProfile();
   const name =
     display?.name ?? (display?.email ? display.email.split("@")[0] : "World Street user");
+
+  // A mapped Clerk session drives the whole app: the uid is the same platform
+  // id the services key on, and the self-custody wallet (useCustomWallet's
+  // Clerk path) is the only wallet this account has. An UNMAPPED Clerk session
+  // (mid-upgrade, before link/provision) never reaches here — the store
+  // publishes null until the uid claim exists — so the app stays on Decane.
+  const clerk = useClerkSession();
+  if (clerk.uid) {
+    const clerkEvm = custom.addresses?.evm ?? null;
+    return {
+      ready: true,
+      authenticated: true,
+      evmAddress: clerkEvm,
+      solanaAddress: custom.addresses?.solana ?? null,
+      userId: clerk.uid,
+      profile: {
+        name,
+        email: display?.email ?? "",
+        avatarSeed: clerkEvm ?? "worldstreet",
+      },
+      logout: async () => {
+        await clerk.signOut?.();
+      },
+    };
+  }
 
   return {
     ready: mounted && (authenticated || graceOver || !hasPersistedIdentity()),

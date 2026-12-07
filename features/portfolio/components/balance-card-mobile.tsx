@@ -55,7 +55,7 @@ export function BalanceCardMobile({
         src="/wallet/balance-bg.png"
         alt=""
         aria-hidden
-        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+        className="ws-portfolio-sky-drift pointer-events-none absolute top-0 bottom-0 left-[-8%] h-full w-[116%] max-w-none object-cover"
       />
 
       {/* h-full + justify-between so the card fills its carousel slide and stands

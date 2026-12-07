@@ -73,7 +73,7 @@ export function BalanceCardDesktop({
           width this actually ships at, rather than stretching them by half. */}
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[84px] bg-[url('/market/balance-clouds.svg')] bg-cover bg-bottom bg-no-repeat"
+        className="ws-portfolio-clouds-drift pointer-events-none absolute bottom-0 left-[-14%] -z-10 h-[84px] w-[128%] bg-[url('/market/balance-clouds.svg')] bg-[length:100%_100%] bg-bottom bg-no-repeat"
       />
 
       {/* Grows into whatever height the row settles on. The two cards are grid

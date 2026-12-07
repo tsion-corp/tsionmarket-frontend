@@ -383,6 +383,7 @@ function memeTokens(n: number): MemeToken[] {
 }
 
 beforeEach(() => {
+  search.query = "";
   spot.markets = [market()];
   spot.loading = false;
   spot.error = null;
@@ -618,6 +619,16 @@ describe("MobileMarketView chrome", () => {
     expect(screen.getByTestId("spot-ticket")).toBeInTheDocument();
     expect(ticketProps.last?.market.symbol).toBe("BTC");
     expect(marketList()).not.toBeVisible();
+    expect(router.replace).toHaveBeenCalledWith("/market?symbol=BTC&tab=spot");
+  });
+
+  it("restores a spot ticket from the URL after a refresh", () => {
+    search.query = "symbol=ETH&tab=spot";
+    spot.markets = [market({ symbol: "ETH", name: "Ethereum" })];
+    renderView();
+
+    expect(screen.getByTestId("spot-ticket")).toBeInTheDocument();
+    expect(ticketProps.last?.market.symbol).toBe("ETH");
   });
 
   it("comes back to the list from the ticket without leaving the page", () => {

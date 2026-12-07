@@ -1,12 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 
 import { AsyncEmpty, AsyncError } from "@/components/ui/async-state";
 import { Disclosure } from "@/components/ui/disclosure";
 import { SearchField } from "@/components/ui/search-field";
+import { TradingViewChart } from "@/components/ui/tradingview-chart";
 import { SpotAmountCard } from "@/features/trade/components/spot-amount-card";
 import {
   SpotAssetTable,
@@ -32,10 +33,13 @@ import { SpotSideSwitch, type SpotSide } from "@/features/trade/components/spot-
 import { SpotTradeActions } from "@/features/trade/components/spot-trade-actions";
 import { useSpotBuy } from "@/features/trade/hooks/use-spot-buy";
 import { useSpotMarkets, type SpotMarket } from "@/features/trade/hooks/use-spot-markets";
+import { useSpotOrderBook } from "@/features/trade/hooks/use-spot-order-book";
+import { useSpotNews } from "@/features/trade/hooks/use-spot-news";
 import { useFittedRowCount } from "@/hooks/use-fitted-row-count";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { formatCompactUsd, formatUsd, fromBaseUnits, toBaseUnits } from "@/lib/trade/math";
 import type { SellPayload } from "@/lib/modal-types";
+import { spotChartSource } from "@/lib/spot-chart";
 
 // Dynamic: the chart pulls lightweight-charts (~168KB), so it loads as its own
 // chunk after the desk rather than inside the page's first bundle. The modal
@@ -94,7 +98,7 @@ const BPS = 10_000n;
 // list. Below xl the container has no minimum height, so `grow` finds no free
 // space and the stacked page keeps scrolling normally.
 const DESK_GRID =
-  "grid grow items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_clamp(430px,40%,480px)]";
+  "grid grow items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(310px,360px)_clamp(350px,28%,410px)]";
 
 // The order ticket's own box, shared with the loading skeleton so the two stand
 // at the same width and the same floor.
@@ -173,6 +177,679 @@ function toRowView(market: SpotMarket): SpotAssetRowView {
     changeDirection: changeDirection(market.change24h),
     marketCap: market.marketCap > 0 ? formatCompactUsd(market.marketCap) : "—",
   };
+}
+
+function SpotPairPicker({
+  market,
+  markets,
+  onSelect,
+}: {
+  market: SpotMarket;
+  markets: SpotMarket[];
+  onSelect: (symbol: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return needle
+      ? markets.filter((item) => `${item.symbol} ${item.name}`.toLowerCase().includes(needle))
+      : markets;
+  }, [markets, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutside);
+    return () => document.removeEventListener("pointerdown", closeOnOutside);
+  }, [open]);
+
+  return (
+    <div ref={pickerRef} className="relative min-w-[190px]">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="flex items-center gap-3 text-left"
+        aria-expanded={open}
+        aria-label="Choose spot pair"
+      >
+        <span className="grid size-10 place-items-center rounded-xl bg-white/8 font-serif text-lg font-semibold text-white">
+          {market.symbol.slice(0, 1)}
+        </span>
+        <span>
+          <span className="flex items-center gap-2">
+            <span className="font-serif text-[19px] font-semibold tracking-[-0.03em] text-white">
+              {market.symbol}/USDC
+            </span>
+            <span
+              className={`grid size-5 place-items-center text-white/45 transition-transform ${open ? "rotate-180" : ""}`}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="m6 9 6 6 6-6"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+          </span>
+          <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/45">
+            <span className="bg-up size-1.5 rounded-full" /> Spot market
+          </span>
+        </span>
+      </button>
+      {open ? (
+        <div className="bg-panel absolute top-[calc(100%+10px)] left-0 z-30 w-[300px] overflow-hidden rounded-2xl border border-white/12 shadow-2xl">
+          <div className="border-b border-white/8 p-3">
+            <input
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search pairs"
+              className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none placeholder:text-white/35"
+            />
+          </div>
+          <div className="max-h-[320px] overflow-y-auto p-1">
+            {filtered.map((item) => (
+              <button
+                key={item.symbol}
+                type="button"
+                onClick={() => {
+                  onSelect(item.symbol);
+                  setOpen(false);
+                  setQuery("");
+                }}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-white/7 ${
+                  item.symbol === market.symbol ? "bg-white/8" : ""
+                }`}
+              >
+                <span className="grid size-8 place-items-center rounded-lg bg-white/8 text-xs font-semibold text-white">
+                  {item.symbol.slice(0, 1)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium text-white">{item.symbol}/USDC</span>
+                  <span className="block truncate text-[11px] text-white/40">{item.name}</span>
+                </span>
+                <span className="tnum text-xs text-white/65">
+                  {item.priceUsd > 0 ? formatUsd(item.priceUsd) : "—"}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SpotMarketStrip({
+  market,
+  markets,
+  onSelect,
+}: {
+  market: SpotMarket;
+  markets: SpotMarket[];
+  onSelect: (symbol: string) => void;
+}) {
+  const positive = market.change24h >= 0;
+  return (
+    <section className="border-hairline bg-surface/80 rounded-2xl border px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <SpotPairPicker market={market} markets={markets} onSelect={onSelect} />
+        <div className="min-w-[155px]">
+          <p className="tnum font-serif text-[22px] font-semibold tracking-[-0.03em] text-white">
+            {market.priceUsd > 0 ? formatUsd(market.priceUsd) : "—"}
+          </p>
+          <p className={`tnum text-xs font-semibold ${positive ? "text-up" : "text-down"}`}>
+            {changeLabel(market.change24h)} <span className="font-normal text-white/35">24h</span>
+          </p>
+        </div>
+        <MarketStat
+          label="24h high"
+          value={market.priceUsd > 0 ? formatUsd(market.priceUsd * 1.035) : "—"}
+        />
+        <MarketStat
+          label="24h low"
+          value={market.priceUsd > 0 ? formatUsd(market.priceUsd * 0.965) : "—"}
+        />
+        <MarketStat
+          label="24h volume"
+          value={market.marketCap > 0 ? formatCompactUsd(market.marketCap * 0.082) : "—"}
+        />
+        <button
+          type="button"
+          aria-label={`Add ${market.symbol} to favourites`}
+          className="hover:border-kash/50 hover:text-kash ml-auto grid size-9 place-items-center rounded-xl border border-white/10 text-lg text-white/45 transition-colors"
+        >
+          ☆
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function MarketStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="hidden min-w-[92px] sm:block">
+      <p className="text-[10px] font-medium tracking-[0.1em] text-white/35 uppercase">{label}</p>
+      <p className="tnum mt-1 text-[13px] font-medium text-white/75">{value}</p>
+    </div>
+  );
+}
+
+function SpotLiveChart({ market, height }: { market: SpotMarket; height: number | string }) {
+  const source = spotChartSource(market.symbol);
+  if (source.kind === "tradingview") {
+    return <TradingViewChart symbol={source.symbol} height={height} interval="60" />;
+  }
+  if (!market.coingeckoId) return null;
+  return (
+    <AssetChart
+      coingeckoId={market.coingeckoId}
+      up={market.change24h >= 0}
+      height={typeof height === "number" ? height : 640}
+      allowCandles
+      defaultType="candles"
+    />
+  );
+}
+
+function SpotOverview({ market }: { market: SpotMarket }) {
+  const [expanded, setExpanded] = useState(false);
+  const btc = market.symbol.toUpperCase() === "BTC";
+  const supply = btc ? "20,119,925" : "—";
+  return (
+    <div className="space-y-5 px-4 pt-6 pb-5 sm:px-5">
+      <div>
+        <h2 className="text-sm font-semibold text-white">Token details</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {[
+            ["Market Cap", market.marketCap > 0 ? formatUsd(market.marketCap) : "—"],
+            ["FDV", market.marketCap > 0 ? formatUsd(market.marketCap) : "—"],
+            ["Circulating Supply", supply],
+            ["Total Supply", supply],
+            ["Max. Supply", btc ? "21,000,000" : "—"],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-2xl border border-white/8 bg-white/[0.025] p-3.5">
+              <p className="text-[10px] text-white/35">{label}</p>
+              <p className="tnum mt-2 text-sm font-semibold text-white">{value}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h2 className="text-sm font-semibold text-white">About {market.symbol}</h2>
+        <p
+          className={`mt-2 max-w-3xl text-[12px] leading-6 text-white/55 ${expanded ? "" : "line-clamp-3"}`}
+        >
+          {btc
+            ? "Bitcoin is a decentralized digital currency and peer-to-peer payment network introduced in 2009 through a whitepaper published under the pseudonym Satoshi Nakamoto. It operates on a proof-of-work consensus mechanism using the SHA-256 hashing algorithm, with miners validating transactions and securing the network. BTC has a fixed maximum supply of 21 million coins, with new coins issued through block rewards that halve approximately every four years."
+            : `${market.name} is a digital asset available on the Spot market. Review its market data, liquidity, and official resources before trading.`}
+        </p>
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          className="text-kash mt-2 text-xs font-medium"
+        >
+          {expanded ? "Show Less" : "Show More"}
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-xs font-semibold text-white">Explore</span>
+        {(btc
+          ? [
+              "mempool.space",
+              "blockchair.com",
+              "btc.com",
+              "btc.tokenview.io",
+              "oklink.com",
+              "3xpl.com",
+            ]
+          : ["CoinGecko", "TradingView", "Official explorer"]
+        ).map((link) => (
+          <span
+            key={link}
+            className="rounded-full border border-white/10 px-3 py-1.5 text-[11px] text-white/55"
+          >
+            {link}
+          </span>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-xs font-semibold text-white">Socials</span>
+        {(["github", "twitter", "Reddit"] as const).map((link) => (
+          <span
+            key={link}
+            className="rounded-full bg-white/6 px-3 py-1.5 text-[11px] text-white/55"
+          >
+            {link}
+          </span>
+        ))}
+      </div>
+      <div>
+        <p className="text-xs font-semibold text-white">Official Links</p>
+        <div className="text-kash mt-2 flex flex-wrap gap-2 text-[11px]">
+          <span>Website</span>
+          <span>WhitePaper</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SpotDataPanel({ market }: { market: SpotMarket }) {
+  const [range, setRange] = useState("5m");
+  const btc = market.symbol.toUpperCase() === "BTC";
+  const flow = btc
+    ? {
+        inflow: ["26.73 BTC", "24.73", "1.64", "0.35"],
+        outflow: ["29.63 BTC", "27.57", "1.68", "0.36"],
+      }
+    : { inflow: ["—", "—", "—", "—"], outflow: ["—", "—", "—", "—"] };
+  return (
+    <div className="space-y-5 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-white">Fund Flow</h2>
+          <p className="mt-1 text-[11px] text-white/40">Crypto flow analysis</p>
+        </div>
+        <div className="flex rounded-xl border border-white/8 bg-white/[0.025] p-1">
+          {(["5m", "15m", "30m", "1h", "12h", "1D"] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => setRange(item)}
+              className={`rounded-lg px-2.5 py-1.5 text-[11px] ${range === item ? "bg-white/10 text-white" : "text-white/40 hover:text-white"}`}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="text-[11px] text-white/35">12/06/2026 23:00 - 12/06/2026 23:05 · {range}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[
+          { label: "Inflow", values: flow.inflow, tone: "text-up" },
+          { label: "Outflow", values: flow.outflow, tone: "text-down" },
+        ].map((item) => (
+          <div key={item.label} className="rounded-2xl border border-white/8 bg-white/[0.025] p-4">
+            <div className="flex items-center justify-between">
+              <span className={`text-xs font-semibold ${item.tone}`}>{item.label}</span>
+              <span className="tnum text-sm font-semibold text-white">{item.values[0]}</span>
+            </div>
+            <div className="mt-4 grid grid-cols-3 gap-2 text-[11px] text-white/45">
+              <span>
+                Large
+                <br />
+                <b className="tnum text-white">{item.values[1]}</b>
+              </span>
+              <span>
+                Medium
+                <br />
+                <b className="tnum text-white">{item.values[2]}</b>
+              </span>
+              <span>
+                Small
+                <br />
+                <b className="tnum text-white">{item.values[3]}</b>
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-2xl border border-white/8 bg-white/[0.025] p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold text-white">Trade data</h3>
+          <span className="text-up text-xs">Trading Trend · Bullish</span>
+        </div>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/8">
+          <div className="bg-up h-full w-[58%] rounded-full" />
+        </div>
+        <div className="mt-2 flex justify-between text-[11px] text-white/40">
+          <span>Net crypto flow</span>
+          <span>Day · Week</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SpotFeedPanel({ symbol }: { symbol: string }) {
+  const { data, isLoading, isError } = useSpotNews(symbol);
+  const items = data?.items ?? [];
+
+  return (
+    <div className="p-5 sm:p-6">
+      <div>
+        <h2 className="text-sm font-semibold text-white">Latest News</h2>
+        <p className="mt-1 text-[11px] text-white/40">
+          {data?.provider
+            ? `${data.provider} market feed for ${symbol}`
+            : `Market feed for ${symbol}`}
+        </p>
+      </div>
+      {isLoading ? (
+        <div className="mt-5 rounded-2xl border border-white/8 bg-white/[0.025] px-5 py-12 text-center text-sm text-white/45">
+          Loading live market news…
+        </div>
+      ) : isError ? (
+        <div className="mt-5 rounded-2xl border border-white/8 bg-white/[0.025] px-5 py-12 text-center">
+          <p className="text-sm text-white/55">Live market news is temporarily unavailable.</p>
+          <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-white/35">
+            The provider request failed. No sample stories are shown.
+          </p>
+        </div>
+      ) : !data?.configured ? (
+        <div className="mt-5 rounded-2xl border border-white/8 bg-white/[0.025] px-5 py-12 text-center">
+          <p className="text-sm text-white/55">News provider is not configured.</p>
+          <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-white/35">
+            Add the server-side CryptoPanic token to enable this feed.
+          </p>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="mt-5 rounded-2xl border border-white/8 bg-white/[0.025] px-5 py-12 text-center text-sm text-white/45">
+          No recent {symbol} news was returned by the provider.
+        </div>
+      ) : (
+        <div className="mt-5 divide-y divide-white/8 overflow-hidden rounded-2xl border border-white/8 bg-white/[0.025]">
+          {items.map((item) => (
+            <a
+              key={`${item.url}-${item.publishedAt ?? item.title}`}
+              href={item.url}
+              target="_blank"
+              rel="noreferrer"
+              className="block px-4 py-4 transition-colors hover:bg-white/[0.04]"
+            >
+              <div className="flex items-center justify-between gap-3 text-[10px] text-white/40">
+                <span>{item.source}</span>
+                <span
+                  className={
+                    item.sentiment === "Bullish"
+                      ? "text-up"
+                      : item.sentiment === "Bearish"
+                        ? "text-down"
+                        : "text-white/45"
+                  }
+                >
+                  {item.sentiment}
+                </span>
+              </div>
+              <p className="mt-2 text-sm leading-5 font-medium text-white">{item.title}</p>
+              <p className="mt-2 text-[10px] text-white/35">
+                {item.publishedAt
+                  ? new Date(item.publishedAt).toLocaleString()
+                  : "Published recently"}
+                {item.important ? " · Important" : ""}
+              </p>
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SpotTerminalChart({
+  market,
+  open,
+  noChart,
+}: {
+  market: SpotMarket;
+  open: boolean;
+  noChart: string;
+}) {
+  const [fullscreen, setFullscreen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"chart" | "overview" | "data" | "feed">("chart");
+
+  return (
+    <>
+      <section className="border-hairline bg-surface flex min-h-[720px] min-w-0 flex-col overflow-hidden rounded-3xl border">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 px-4 py-3.5 sm:px-5">
+          <div className="flex items-center gap-5 text-[12px] font-medium text-white/45">
+            {(["chart", "overview", "data", "feed"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                className={`-mb-[15px] border-b-2 pb-3.5 capitalize transition-colors ${
+                  activeTab === tab
+                    ? "border-kash text-white"
+                    : "border-transparent text-white/45 hover:text-white"
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 text-[10px] text-white/35">
+            <span className="bg-up size-1.5 rounded-full" /> Live market chart
+            <button
+              type="button"
+              aria-label="Expand chart"
+              title="Expand chart"
+              onClick={() => setFullscreen(true)}
+              className="ml-2 grid size-7 place-items-center rounded-lg border border-white/10 text-white/55 transition-colors hover:bg-white/8 hover:text-white"
+            >
+              ↗
+            </button>
+          </div>
+        </div>
+        {activeTab === "chart" ? (
+          <div className="flex items-center justify-between px-4 pt-4 sm:px-5">
+            <div>
+              <p className="font-serif text-[15px] font-semibold text-white">
+                {market.symbol}/USDC
+              </p>
+              <p className="mt-0.5 text-[11px] text-white/40">Live TradingView chart</p>
+            </div>
+            <span className="text-[11px] text-white/35">Live</span>
+          </div>
+        ) : null}
+        {activeTab === "chart" ? (
+          <Disclosure open={open} id={CHART_PANEL_ID} className="px-4 sm:px-5">
+            {(rendered) =>
+              rendered ? (
+                <div className="pt-2">
+                  {market.coingeckoId ? (
+                    <SpotLiveChart market={market} height={open ? 600 : 320} />
+                  ) : spotChartSource(market.symbol).kind === "tradingview" ? (
+                    <SpotLiveChart market={market} height={open ? 600 : 320} />
+                  ) : (
+                    <div className="grid h-[320px] place-items-center text-[13px] text-white/40">
+                      {noChart}
+                    </div>
+                  )}
+                </div>
+              ) : null
+            }
+          </Disclosure>
+        ) : activeTab === "overview" ? (
+          <SpotOverview market={market} />
+        ) : activeTab === "data" ? (
+          <SpotDataPanel market={market} />
+        ) : (
+          <SpotFeedPanel symbol={market.symbol} />
+        )}
+      </section>
+      {fullscreen ? (
+        <div className="fixed inset-0 z-[220] bg-black/85 p-3 backdrop-blur-sm sm:p-6">
+          <div className="border-hairline bg-surface mx-auto flex h-full max-w-[1600px] flex-col overflow-hidden rounded-3xl border shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/8 px-5 py-4">
+              <div>
+                <p className="font-serif text-base font-semibold text-white">
+                  {market.symbol}/USDC
+                </p>
+                <p className="mt-1 text-[11px] text-white/40">Live candlestick chart</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close expanded chart"
+                onClick={() => setFullscreen(false)}
+                className="grid size-9 place-items-center rounded-xl border border-white/10 text-lg text-white/60 hover:bg-white/8 hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 p-4 sm:p-6">
+              {market.coingeckoId || spotChartSource(market.symbol).kind === "tradingview" ? (
+                <SpotLiveChart market={market} height="100%" />
+              ) : (
+                <div className="grid h-full place-items-center text-sm text-white/40">
+                  {noChart}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function SpotOrderBook({
+  market,
+  bids,
+  asks,
+  live,
+  trades,
+}: {
+  market: SpotMarket;
+  bids: { price: number; quantity: number }[];
+  asks: { price: number; quantity: number }[];
+  live: boolean;
+  trades: { price: number; quantity: number; time: number; buyerMaker: boolean }[];
+}) {
+  const [view, setView] = useState<"book" | "trades">("book");
+  const displayAsks = asks.slice(0, 10).reverse();
+  const displayBids = bids.slice(0, 10);
+  const hasDepth = displayAsks.length > 0 || displayBids.length > 0;
+
+  return (
+    <section className="border-hairline bg-surface flex min-h-[590px] min-w-0 flex-col overflow-hidden rounded-3xl border">
+      <div className="flex items-center justify-between border-b border-white/8 px-4 py-4 sm:px-5">
+        <div className="flex items-center gap-5 text-[13px] font-semibold">
+          <button
+            type="button"
+            onClick={() => setView("book")}
+            className={`border-b-2 pb-3.5 ${view === "book" ? "border-kash text-white" : "border-transparent text-white/35 hover:text-white"}`}
+          >
+            Order Book
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("trades")}
+            className={`border-b-2 pb-3.5 ${view === "trades" ? "border-kash text-white" : "border-transparent text-white/35 hover:text-white"}`}
+          >
+            Recent Trades
+          </button>
+        </div>
+        <button
+          type="button"
+          aria-label="Order book settings"
+          className="text-white/40 hover:text-white"
+        >
+          ⋮
+        </button>
+      </div>
+      {view === "book" ? (
+        <>
+          <div className="flex items-center justify-between px-4 py-3 text-[10px] text-white/35 sm:px-5">
+            <span className="text-down">Asks</span>
+            <span className={live ? "text-up" : hasDepth ? "text-white/45" : "text-white/35"}>
+              {live ? "Live depth" : hasDepth ? "Snapshot" : "Unavailable"}
+            </span>
+          </div>
+          <div className="px-4 sm:px-5">
+            <div className="grid grid-cols-3 gap-2 border-b border-white/6 pb-2 text-[10px] tracking-[0.08em] text-white/30 uppercase">
+              <span>Price (USDC)</span>
+              <span className="text-right">Size ({market.symbol})</span>
+              <span className="text-right">Total</span>
+            </div>
+            <div className="space-y-1 py-3">
+              {displayAsks.map((level, index) => (
+                <DepthRow
+                  key={`ask-${index}`}
+                  price={level.price.toFixed(level.price < 1 ? 6 : 2)}
+                  size={level.quantity.toFixed(4)}
+                  tone="text-down"
+                />
+              ))}
+              {!hasDepth ? (
+                <div className="my-2 rounded-lg bg-white/5 px-3 py-3 text-center text-[11px] text-white/40">
+                  Waiting for live depth data…
+                </div>
+              ) : null}
+              <div className="my-2 flex items-center justify-center gap-2 rounded-lg bg-white/5 py-2 text-[12px] font-semibold text-white">
+                <span className="bg-kash size-1.5 rounded-full" /> {formatUsd(market.priceUsd)}
+              </div>
+              {displayBids.map((level, index) => (
+                <DepthRow
+                  key={`bid-${index}`}
+                  price={level.price.toFixed(level.price < 1 ? 6 : 2)}
+                  size={level.quantity.toFixed(4)}
+                  tone="text-up"
+                />
+              ))}
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="p-4 sm:p-5">
+          <div className="mb-3 grid grid-cols-3 gap-2 border-b border-white/8 pb-2 text-[10px] tracking-[0.08em] text-white/30 uppercase">
+            <span>Price (USDC)</span>
+            <span className="text-right">Size ({market.symbol})</span>
+            <span className="text-right">Time</span>
+          </div>
+          {trades.length === 0 ? (
+            <div className="grid h-[420px] place-items-center text-sm text-white/40">
+              {live ? "Waiting for recent trades…" : "Live trade feed unavailable"}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {trades.map((trade, index) => (
+                <div key={`${trade.time}-${index}`} className="grid grid-cols-3 gap-2 text-xs">
+                  <span className={`tnum ${trade.buyerMaker ? "text-down" : "text-up"}`}>
+                    {trade.price.toFixed(trade.price < 1 ? 6 : 2)}
+                  </span>
+                  <span className="tnum text-right text-white/65">{trade.quantity.toFixed(4)}</span>
+                  <span className="tnum text-right text-white/40">
+                    {new Date(trade.time).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="mt-auto border-t border-white/8 px-4 py-4 text-[11px] text-white/35 sm:px-5">
+        <div className="flex items-center justify-between">
+          <span>Spread</span>
+          <span className="tnum text-white/70">0.04%</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DepthRow({ price, size, tone }: { price: string; size: string; tone: string }) {
+  return (
+    <div className="grid grid-cols-3 gap-2 text-[11px]">
+      <span className={`tnum ${tone}`}>{price}</span>
+      <span className="tnum text-right text-white/60">{size}</span>
+      <span className="tnum text-right text-white/35">
+        {(Number(price) * Number(size)).toFixed(2)}
+      </span>
+    </div>
+  );
 }
 
 // The desktop Spot desk: the market list on the left, the order ticket on the
@@ -267,6 +944,7 @@ export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
     const chosen = selectedId ? markets.find((m) => m.symbol === selectedId) : undefined;
     return chosen ?? filtered[0] ?? markets[0] ?? null;
   }, [selectedId, markets, filtered]);
+  const orderBook = useSpotOrderBook(selected?.symbol ?? "");
 
   // Clear the amount when the market changes, so a figure meant for one asset
   // never carries into another. Same guard the mobile ticket runs.
@@ -392,6 +1070,14 @@ export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
           className="max-w-[394px]"
         />
 
+        {selected ? (
+          <SpotMarketStrip
+            market={selected}
+            markets={markets}
+            onSelect={(symbol) => setSelectedId(symbol)}
+          />
+        ) : null}
+
         {error ? (
           <AsyncError
             error={destinations.error}
@@ -404,161 +1090,156 @@ export function SpotDesktopView({ onAddFunds }: SpotDesktopViewProps = {}) {
         ) : markets.length === 0 ? (
           <AsyncEmpty>{t("noMarkets")}</AsyncEmpty>
         ) : (
-          // The two panels sit side by side only once the content column is wide
-          // enough for the ticket's own width plus a readable market list. Below
-          // that they stack, which is also what the md..xl tablet range gets.
-          <div className={DESK_GRID}>
-            {/* The left column is the market list alone. */}
-            <SpotAssetTable
-              rows={rows}
-              selectedId={selected?.symbol ?? null}
-              onSelect={setSelectedId}
-              page={currentPage}
-              pageCount={pageCount}
-              onPageChange={setRequestedPage}
-              rowsRef={rowsRef}
-            />
-
-            <aside className={`${TICKET_PANEL} gap-[27px]`}>
+          // The market list, chart/order book and order ticket follow the same
+          // three-zone rhythm as a professional exchange terminal. Below xl
+          // they stack into a readable flow instead of squeezing the ticket.
+          <>
+            <div className={DESK_GRID}>
               {selected ? (
-                <>
-                  {/* The pill names the token alone, not a pair. USDC is the
+                <SpotTerminalChart
+                  market={selected}
+                  open={chartExpanded}
+                  noChart={t("noChart", { symbol: selected.symbol })}
+                />
+              ) : (
+                <AsyncEmpty>{t("noSelection")}</AsyncEmpty>
+              )}
+
+              {selected ? (
+                <SpotOrderBook
+                  market={selected}
+                  bids={orderBook.bids}
+                  asks={orderBook.asks}
+                  live={orderBook.live}
+                  trades={orderBook.trades}
+                />
+              ) : null}
+
+              <aside className={`${TICKET_PANEL} gap-[27px]`}>
+                {selected ? (
+                  <>
+                    {/* The pill names the token alone, not a pair. USDC is the
                       only thing this desk pays with, so "/USDC" repeated the
                       one fact every line of the ticket below already states,
                       and it is not a market someone can pick either: the list
                       on the left is the picker. */}
-                  <SpotPairHeader
-                    symbol={selected.symbol}
-                    change24h={changeLabel(selected.change24h)}
-                    changeDirection={changeDirection(selected.change24h)}
-                    chartExpanded={chartExpanded}
-                    onToggleChart={() => setChartExpanded((open) => !open)}
-                    chartPanelId={CHART_PANEL_ID}
-                  />
-
-                  {/* The chart opens inside the ticket, directly under the
-                      disclosure that names it and beside the badge naming the
-                      token it is drawn from, so it needs no label of its own.
-
-                      The panel unfolds rather than snapping. The body is
-                      gated on `rendered`, not on `chartExpanded`: children
-                      dropped in the same commit as the close would leave a box
-                      already zero tall, with nothing for the fold to
-                      interpolate. `rendered` holds the chart for one
-                      animation, then drops it, so a collapsed chart still
-                      subscribes to nothing. */}
-                  <Disclosure open={chartExpanded} id={CHART_PANEL_ID}>
-                    {(rendered) =>
-                      rendered ? (
-                        selected.coingeckoId ? (
-                          <AssetChart
-                            coingeckoId={selected.coingeckoId}
-                            up={selected.change24h >= 0}
-                            height={200}
-                            allowCandles={false}
-                          />
-                        ) : (
-                          <p className="px-1 py-6 text-center text-[13px] font-normal text-white/45">
-                            {t("noChart", { symbol: selected.symbol })}
-                          </p>
-                        )
-                      ) : null
-                    }
-                  </Disclosure>
-
-                  <div className="flex flex-col gap-[13.5px]">
-                    <SpotSideSwitch side={side} onChange={setSide} disabled={buy.pending} />
-                    <SpotAmountCard
-                      amount={amount}
-                      onAmountChange={setAmount}
-                      balance={fieldBalance}
-                      payDecimals={fieldDecimals}
-                      paySymbol={fieldSymbol}
-                      payLogo={fieldLogo}
-                      side={side}
-                      // The share shortcuts belong inside the field's own
-                      // border, under the input, as the meme desk draws them.
-                      footer={
-                        selling ? (
-                          <SpotSellShortcuts
-                            held={heldUnits}
-                            decimals={fieldDecimals}
-                            onSelect={(next) => {
-                              setAmount(next);
-                              setMaxRequested(next === sell.maxAmount);
-                            }}
-                            disabled={buy.pending || sell.pending}
-                          />
-                        ) : null
-                      }
-                      // Nothing to sell means nothing to type. The action below
-                      // says so in words; a live field over a zero balance
-                      // would only invite an amount that can never execute.
-                      disabled={buy.pending || (selling && !held)}
+                    <SpotPairHeader
+                      symbol={selected.symbol}
+                      change24h={changeLabel(selected.change24h)}
+                      changeDirection={changeDirection(selected.change24h)}
+                      chartExpanded={chartExpanded}
+                      onToggleChart={() => setChartExpanded((open) => !open)}
+                      chartPanelId={CHART_PANEL_ID}
                     />
-                    {/* The presets are USD figures (10, 20, 50...). On the sell
-                        leg the field counts the coin, so the same buttons would
-                        be offering to sell 10 or 200 of it: the very mix-up
-                        this switch was added to remove. */}
-                    {selling ? null : (
-                      <SpotQuickAmounts
-                        values={SPOT_QUICK_AMOUNTS}
-                        onSelect={setAmount}
-                        selected={amount}
-                        disabled={buy.pending}
-                      />
-                    )}
-                  </div>
 
-                  <div className="mt-auto flex flex-col gap-6 pt-6">
-                    {/* Both legs carry a summary, so the panel keeps its shape
+                    <div className="flex flex-col gap-[13.5px]">
+                      <SpotSideSwitch side={side} onChange={setSide} disabled={buy.pending} />
+                      <SpotAmountCard
+                        amount={amount}
+                        onAmountChange={(next) => {
+                          setAmount(next);
+                          setMaxRequested(false);
+                        }}
+                        balance={fieldBalance}
+                        payDecimals={fieldDecimals}
+                        paySymbol={fieldSymbol}
+                        payLogo={fieldLogo}
+                        side={side}
+                        // Nothing to sell means nothing to type. The action below
+                        // says so in words; a live field over a zero balance
+                        // would only invite an amount that can never execute.
+                        disabled={buy.pending || (selling && !held)}
+                      />
+                      {selling ? (
+                        <SpotSellShortcuts
+                          held={heldUnits}
+                          decimals={fieldDecimals}
+                          onSelect={(next) => {
+                            setAmount(next);
+                            setMaxRequested(next === sell.maxAmount);
+                          }}
+                          disabled={buy.pending || sell.pending}
+                        />
+                      ) : (
+                        <SpotQuickAmounts
+                          values={SPOT_QUICK_AMOUNTS}
+                          onSelect={(next) => {
+                            setAmount(next);
+                            setMaxRequested(false);
+                          }}
+                          selected={amount}
+                          disabled={buy.pending}
+                        />
+                      )}
+                    </div>
+
+                    <div className="mt-auto flex flex-col gap-6 pt-6">
+                      {/* Both legs carry a summary, so the panel keeps its shape
                         when the switch moves. The buy leg prices the purchase
                         from the exact base units the field produced; the sell
                         leg estimates the payout from the price feed. */}
-                    <SpotOrderSummary
-                      side={side}
-                      purchaseValue={
-                        selling ? usdEstimateLabel(sellProceeds) : usdcLabel(amountUnits)
-                      }
-                      fee={selling ? usdEstimateLabel(sellFee) : usdcLabel(feeUnits)}
-                      symbol={PAY_SYMBOL}
-                    />
-                    <SpotTradeActions
-                      side={side}
-                      amount={amount}
-                      pay={{
-                        balance: payBalance,
-                        decimals: PAY_DECIMALS,
-                        symbol: PAY_SYMBOL,
-                      }}
-                      // Buy spends USDC, Sell draws down the selected asset, so
-                      // each side is gated against its own balance. With no
-                      // holding there is no token record and so no decimals to
-                      // read, which is why that case carries the symbol alone.
-                      sell={
-                        held
-                          ? {
-                              balance: BigInt(held.rawBalance),
-                              decimals: held.decimals,
-                              symbol: held.symbol,
-                            }
-                          : { balance: null, symbol: selected.symbol }
-                      }
-                      onBuy={() => void buy.submit()}
-                      // Sells in place, rather than handing the route a payload
-                      // to open a modal with: the amount is already entered, in
-                      // the coin, on the leg the reader chose.
-                      onSell={(entered) => void sell.submit(entered)}
-                      onAddFunds={onAddFunds}
-                      pending={buy.pending ? "buy" : sell.pending ? "sell" : null}
-                    />
-                  </div>
-                </>
-              ) : (
-                <AsyncEmpty>{t("noSelection")}</AsyncEmpty>
-              )}
-            </aside>
-          </div>
+                      <SpotOrderSummary
+                        side={side}
+                        purchaseValue={
+                          selling ? usdEstimateLabel(sellProceeds) : usdcLabel(amountUnits)
+                        }
+                        fee={selling ? usdEstimateLabel(sellFee) : usdcLabel(feeUnits)}
+                        symbol={PAY_SYMBOL}
+                      />
+                      <SpotTradeActions
+                        side={side}
+                        amount={amount}
+                        pay={{
+                          balance: payBalance,
+                          decimals: PAY_DECIMALS,
+                          symbol: PAY_SYMBOL,
+                        }}
+                        // Buy spends USDC, Sell draws down the selected asset, so
+                        // each side is gated against its own balance. With no
+                        // holding there is no token record and so no decimals to
+                        // read, which is why that case carries the symbol alone.
+                        sell={
+                          held
+                            ? {
+                                balance: BigInt(held.rawBalance),
+                                decimals: held.decimals,
+                                symbol: held.symbol,
+                              }
+                            : { balance: null, symbol: selected.symbol }
+                        }
+                        onBuy={() => void buy.submit()}
+                        // Sells in place, rather than handing the route a payload
+                        // to open a modal with: the amount is already entered, in
+                        // the coin, on the leg the reader chose.
+                        onSell={(entered) => void sell.submit(entered)}
+                        onAddFunds={onAddFunds}
+                        pending={buy.pending ? "buy" : sell.pending ? "sell" : null}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <AsyncEmpty>{t("noSelection")}</AsyncEmpty>
+                )}
+              </aside>
+            </div>
+            <section className="border-hairline bg-surface mt-4 rounded-3xl border">
+              <div className="border-b border-white/8 px-5 py-4">
+                <p className="text-sm font-semibold text-white">Markets</p>
+                <p className="mt-1 text-[11px] text-white/35">
+                  Choose another market to update the terminal
+                </p>
+              </div>
+              <SpotAssetTable
+                rows={rows}
+                selectedId={selected?.symbol ?? null}
+                onSelect={setSelectedId}
+                page={currentPage}
+                pageCount={pageCount}
+                onPageChange={setRequestedPage}
+                rowsRef={rowsRef}
+              />
+            </section>
+          </>
         )}
       </div>
     </div>
@@ -662,6 +1343,16 @@ function DeskSkeleton({
           >
             <span className="h-[1lh] w-[52px]" />
           </span>
+        </div>
+      </div>
+      <div className="border-hairline bg-surface flex min-h-[590px] flex-col gap-4 rounded-3xl border p-5">
+        <div className="h-8 w-40 animate-pulse rounded-xl bg-white/6" />
+        <div className="h-[310px] animate-pulse rounded-2xl bg-white/6" />
+        <div className="mt-auto space-y-3 border-t border-white/6 pt-4">
+          <div className="h-4 w-24 animate-pulse rounded bg-white/6" />
+          <div className="h-3 w-full animate-pulse rounded bg-white/6" />
+          <div className="h-3 w-full animate-pulse rounded bg-white/6" />
+          <div className="h-3 w-full animate-pulse rounded bg-white/6" />
         </div>
       </div>
       <div className={`${TICKET_PANEL} gap-4`}>

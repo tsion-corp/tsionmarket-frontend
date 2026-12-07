@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { SignInButton } from "@/components/auth/sign-in-button";
 import { TradingViewChart } from "@/components/ui/tradingview-chart";
 import { HyperliquidAssetPicker } from "@/features/trade/components/hyperliquid-asset-picker";
-import { ChartPanelShell, ChartPanelToggle } from "@/features/trade/components/chart-panel-shell";
+import { ChartPanelShell } from "@/features/trade/components/chart-panel-shell";
 import { LeverageDesktopLayout } from "@/features/trade/components/leverage-desktop-layout";
 import { HyperliquidFundModal } from "@/features/trade/components/hyperliquid-fund-modal";
 import { HyperliquidWithdrawModal } from "@/features/trade/components/hyperliquid-withdraw-modal";
@@ -21,6 +22,9 @@ import { spotAmountStatus } from "@/features/trade/components/spot-amount-card";
 import type { SpotOrderMode } from "@/features/trade/components/spot-order-mode-toggle";
 import { useHyperliquidTrading } from "@/features/trade/hooks/use-hyperliquid-trading";
 import { useHyperliquidMarketContexts } from "@/features/trade/hooks/use-hyperliquid-market-contexts";
+import { useHyperliquidOrderBook } from "@/features/trade/hooks/use-hyperliquid-order-book";
+import { useHyperliquidRecentTrades } from "@/features/trade/hooks/use-hyperliquid-recent-trades";
+import { useHyperliquidMarketStats } from "@/features/trade/hooks/use-hyperliquid-market-stats";
 import {
   estimateLiquidationPrice,
   tierZeroMaintenanceMarginRate,
@@ -35,6 +39,7 @@ import {
   openFee,
   projectTriggerPnl,
   toBaseUnits,
+  formatCompactUsd,
 } from "@/lib/trade/math";
 import { friendlyError } from "@/lib/errors";
 import { scrubVenue } from "@/features/trade/lib/venue-scrub";
@@ -63,6 +68,164 @@ const MIN_ORDER_NOTIONAL_USDC = 10;
 const COLLATERAL_SYMBOL = "USDC";
 const COLLATERAL_DECIMALS = 6;
 
+function PerpsOrderBook({
+  symbol,
+  price,
+  context,
+}: {
+  symbol: string;
+  price: number;
+  context: { fundingRate: string; openInterest: string; dayVolumeUsd: string } | null;
+}) {
+  const { book, loading, error } = useHyperliquidOrderBook(symbol);
+  const { trades, loading: tradesLoading, error: tradesError } = useHyperliquidRecentTrades(symbol);
+  const [view, setView] = useState<"book" | "trades">("book");
+  const asks = [...(book?.levels[1] ?? [])].sort((a, b) => Number(b.px) - Number(a.px)).slice(0, 8);
+  const bids = [...(book?.levels[0] ?? [])].sort((a, b) => Number(b.px) - Number(a.px)).slice(0, 8);
+  const maxSize = Math.max(
+    1,
+    ...[...asks, ...bids].map((level) => Number(level.sz)).filter(Number.isFinite)
+  );
+  const formatPrice = (value: string) => {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "—";
+    const decimals = number >= 100 ? 2 : number >= 1 ? 4 : 6;
+    return number.toLocaleString("en-US", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  };
+  const row = (level: { px: string; sz: string; n: number }, tone: string, fill: string) => (
+    <div className="relative grid grid-cols-[1fr_1fr] gap-3 px-3 py-1.5 text-[11px] tabular-nums">
+      <span
+        aria-hidden
+        className={`absolute inset-y-0 right-0 ${fill}`}
+        style={{ width: `${Math.min(100, (Number(level.sz) / maxSize) * 100)}%` }}
+      />
+      <span className={`relative ${tone}`}>{formatPrice(level.px)}</span>
+      <span className="relative text-right text-white/70">{level.sz}</span>
+    </div>
+  );
+
+  const status = loading && !book ? "Connecting" : error && !book ? "Unavailable" : "Live";
+
+  const formatTradeTime = (time: number) =>
+    new Date(time).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+
+  return (
+    <div className="flex h-full min-h-[280px] min-w-0 flex-col text-xs sm:min-h-[320px]">
+      <div className="flex items-center justify-between border-b border-white/10 px-3 pt-2">
+        <div className="flex items-center gap-4 text-[13px] font-semibold">
+          <button
+            type="button"
+            onClick={() => setView("book")}
+            className={`border-b-2 pb-2.5 ${view === "book" ? "border-kash text-white" : "border-transparent text-white/35 hover:text-white"}`}
+          >
+            Order book
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("trades")}
+            className={`border-b-2 pb-2.5 ${view === "trades" ? "border-kash text-white" : "border-transparent text-white/35 hover:text-white"}`}
+          >
+            Recent Trades
+          </button>
+        </div>
+        <span
+          className={
+            status === "Live" ? "text-up pb-2.5 text-[10px]" : "pb-2.5 text-[10px] text-white/35"
+          }
+        >
+          {view === "trades"
+            ? tradesError
+              ? "Unavailable"
+              : tradesLoading
+                ? "Connecting"
+                : "Live"
+            : status}
+        </span>
+      </div>
+      {view === "book" ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 px-3 py-2 text-[10px] tracking-[0.08em] text-white/35 uppercase">
+            <span>Price</span>
+            <span className="text-right">Size</span>
+          </div>
+          <div className="flex-1">
+            {asks.map((level) => (
+              <div key={`${level.px}-${level.sz}`}>{row(level, "text-down", "bg-down/10")}</div>
+            ))}
+            <div className="my-2 flex items-center justify-between border-y border-white/10 bg-white/[0.035] px-3 py-2 text-sm font-semibold text-white tabular-nums">
+              <span>{price > 0 ? formatUsd(price) : "—"}</span>
+              <span className="text-[10px] font-normal text-white/35">Mark</span>
+            </div>
+            {bids.map((level) => (
+              <div key={`${level.px}-${level.sz}`}>{row(level, "text-up", "bg-up/10")}</div>
+            ))}
+            {!loading && !book ? (
+              <div className="px-3 py-5 text-center text-[11px] text-white/40">
+                Order book unavailable
+              </div>
+            ) : null}
+          </div>
+          <div className="grid grid-cols-2 gap-2 border-t border-white/10 px-3 py-3 text-[11px] text-white/45">
+            <span>
+              Funding{" "}
+              <b className="font-medium text-white/75">
+                {context ? `${(Number(context.fundingRate) * 100).toFixed(4)}%` : "—"}
+              </b>
+            </span>
+            <span className="text-right">
+              OI{" "}
+              <b className="font-medium text-white/75">
+                {context ? formatCompactUsd(Number(context.openInterest)) : "—"}
+              </b>
+            </span>
+          </div>
+          <div className="border-t border-white/10 px-3 py-3 text-[11px] text-white/45">
+            24h volume{" "}
+            <span className="float-right text-white/75">
+              {context ? formatCompactUsd(Number(context.dayVolumeUsd)) : "—"}
+            </span>
+          </div>
+        </>
+      ) : (
+        <div className="flex-1 px-3 py-2">
+          <div className="grid grid-cols-3 gap-2 border-b border-white/8 pb-2 text-[10px] tracking-[0.08em] text-white/35 uppercase">
+            <span>Price</span>
+            <span className="text-right">Size</span>
+            <span className="text-right">Time</span>
+          </div>
+          {trades.length === 0 ? (
+            <div className="grid min-h-[260px] place-items-center text-[11px] text-white/40">
+              {tradesLoading ? "Waiting for recent trades…" : "Live trade feed unavailable"}
+            </div>
+          ) : (
+            <div>
+              {trades.slice(0, 24).map((trade, index) => (
+                <div
+                  key={`${trade.time}-${trade.tid ?? index}`}
+                  className="grid grid-cols-3 gap-2 py-1.5 text-[11px] tabular-nums"
+                >
+                  <span className={trade.side === "A" ? "text-down" : "text-up"}>
+                    {formatPrice(trade.px)}
+                  </span>
+                  <span className="text-right text-white/70">{trade.sz}</span>
+                  <span className="text-right text-white/40">{formatTradeTime(trade.time)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface HyperliquidProPerpsProps {
   /** Deep-links to a specific market on mount, e.g. from /trade/:symbol. */
   initialSymbol?: string;
@@ -74,14 +237,11 @@ interface HyperliquidProPerpsProps {
 // is signed by the user's own embedded wallet, never this backend.
 //
 // The screen is laid out by LeverageDesktopLayout (leverage-desktop-layout.tsx),
-// which owns the geometry of the 2.0 "Leverage trading, opened charts" frame:
-// a left column holding the market list with the chart and its show/hide
-// control beneath it, beside one order ticket, with positions and orders full
-// width underneath. That frame is two columns, so it has no region for the
-// order book and trade tape; both were dropped from this surface on the
-// design's terms. HyperliquidMarketPanel, HyperliquidOrderBook and
-// HyperliquidTradeTape are left in the tree, unused by this screen, rather than
-// deleted.
+// which owns the exchange-terminal geometry: market rail, chart, order book,
+// and order ticket on wide screens, then a deliberate chart → ticket → book
+// reading order on smaller screens. Positions and orders remain full width
+// underneath so they never compete with order entry while a trade is being
+// composed.
 //
 // This is now the only perps interface. The simple/pro switch was removed and
 // HyperliquidSimplePerps is unreachable, so everything below runs on a phone
@@ -91,11 +251,8 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
   const trading = useHyperliquidTrading();
   const { contexts } = useHyperliquidMarketContexts();
   const [selectedSymbol, setSelectedSymbol] = useState(initialSymbol);
+  const { stats: marketStats } = useHyperliquidMarketStats(selectedSymbol || "BTC");
   const [busy, setBusy] = useState(false);
-  // The chart's open/closed state. ChartPanelShell and its toggle are both
-  // controlled, and the layout takes the toggle and the panel as two separate
-  // slots, so the state has to live here.
-  const [chartOpen, setChartOpen] = useState(true);
   // The chart's fullscreen state. ChartPanelShell draws the control but owns no
   // overlay on purpose: it reports the state to move to and leaves the screen to
   // decide what fullscreen means. Here it means the panel lifted out of the left
@@ -167,9 +324,10 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
 
   useEffect(() => {
     if (!chartFullscreen) return;
-    // 96px is the overlay's own padding plus the shell's header row and the gap
-    // under it. The floor keeps the chart usable on a short window.
-    const measure = () => setChartFullscreenHeight(Math.max(240, window.innerHeight - 96));
+    // The fullscreen shell is edge-to-edge now. Reserve only the chart shell's
+    // own identity row and its rhythm gap; the shared app topbar/sidebar must
+    // not consume any of the chart viewport.
+    const measure = () => setChartFullscreenHeight(Math.max(240, window.innerHeight - 48));
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // Escape already meant "leave fullscreen" here, and the market menu on
@@ -587,9 +745,13 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
         : null;
   const liquidationNote =
     liquidationReason === "existingPosition" && asset
-      ? t("liquidationExistingPosition", { symbol: asset.symbol })
+      ? t.has("liquidationExistingPosition")
+        ? t("liquidationExistingPosition", { symbol: asset.symbol })
+        : t("liquidationUnavailableHint")
       : liquidationReason === "unreachable"
-        ? t("liquidationUnreachable")
+        ? t.has("liquidationUnreachable")
+          ? t("liquidationUnreachable")
+          : t("liquidationUnavailableHint")
         : null;
 
   // What stops BOTH sides. The quantity, the price and the venue's minimum are
@@ -620,12 +782,12 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
     // This whole desk is position data.
     <div data-sensitive="position">
       <LeverageDesktopLayout
+        hyperliquidLayout
         // The design's ticket is a fixed 924px. Held as a floor rather than a
         // fixed height, because the order form grows with margin mode, TP/SL
         // and error text, and the ticket clips its overflow: a taller form
         // inside a fixed 924px box would cut off the submit button. The
         // min-[1080px] gate the layout puts on that height is untouched.
-        ticketClassName="min-[1080px]:h-auto min-[1080px]:min-h-[924px]"
         // NO marketListClassName. This used to restate the layout's 682px
         // market-column height, because Tailwind was dropping the class in
         // leverage-desktop-layout.tsx where it sat against a `${...}`
@@ -634,44 +796,77 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
         // so a fixed height here would fight it and put the two columns at
         // different depths.
         //
-        // SLOT LEFT EMPTY: search. The only market search in this feature is
-        // the input inside HyperliquidAssetPicker's own dropdown, which is
-        // what fills the market column below. There is no standalone search
-        // field to put on this rail.
-        //
-        // Closest existing component to the design's always-open market
-        // table. The picker is a trigger plus a dropdown, not an inline
-        // table, so the column shows the selected market and opens the full
-        // Market/Last Price/24h Change/Funding/Volume/OI list on click.
-        //
-        // That click is why the caret on THIS card is still there, and it is
-        // the reason the caret removed for the same request was the other one.
-        // There were two pills reading "BTC-USDC" with a chevron: this card,
-        // and the pair pill inside PerpOrderTicket. The ticket's opened
-        // nothing (its handler scrolled to a ref that was never attached) and
-        // told a screen reader it owned a listbox, so it is a plain badge now.
-        // This card IS the market picker, the only one on the desk, and its
-        // caret is the whole of what says so: taking it off would leave a live
-        // control with no affordance, which is worse than the noise the
-        // request was aimed at. It is also not drawn here, it belongs to
-        // HyperliquidAssetPicker, so changing it is that file's call.
-        marketList={
-          marketsPending ? null : (
-            <div className="p-3">
-              <HyperliquidAssetPicker
-                assets={trading.assets}
-                prices={trading.prices}
-                contexts={contexts}
-                selected={asset?.symbol ?? ""}
-                onSelect={setSelectedSymbol}
-                loading={trading.assetsLoading}
-              />
-            </div>
-          )
+        // SLOT LEFT EMPTY: search. Market search belongs to the pair picker above
+        // the chart, matching Spot's dropdown instead of taking a permanent rail.
+        // Market selection lives in the pair trigger above the chart, like
+        // Spot. Keeping the old always-open rail here made the terminal lose
+        // 220px before the chart even started.
+        marketList={null}
+        marketListFallback={null}
+        orderBook={
+          <PerpsOrderBook symbol={asset?.symbol ?? ""} price={markPrice} context={assetContext} />
         }
-        marketListFallback={
-          <div className="grid size-full place-items-center px-6 py-10 text-center text-sm font-normal text-white/55">
-            {t("loadingMarkets")}
+        mobileMarketHeader={
+          <div className="px-0 py-0">
+            <HyperliquidAssetPicker
+              compact
+              showSearch
+              searchClassName="w-[min(100%,460px)]"
+              pairClassName="max-w-[1600px]"
+              assets={trading.assets}
+              prices={trading.prices}
+              contexts={contexts}
+              selected={asset?.symbol ?? ""}
+              onSelect={setSelectedSymbol}
+              loading={trading.assetsLoading}
+              trailing={
+                <div className="ml-auto grid w-full grid-cols-3 gap-3 border-t border-white/8 pt-3 sm:w-auto sm:min-w-[470px] sm:grid-cols-[1.35fr_1fr_1fr_1fr_auto] sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
+                  <div className="text-right">
+                    <div className="text-[10px] tracking-[0.12em] text-white/40 uppercase">
+                      Price
+                    </div>
+                    <div className="tnum mt-1 text-[16px] font-semibold text-white sm:text-[20px]">
+                      {markPrice > 0 ? formatUsd(markPrice) : "—"}
+                    </div>
+                    <div
+                      className={`tnum text-[12px] font-semibold ${
+                        changeDirection === "up"
+                          ? "text-up"
+                          : changeDirection === "down"
+                            ? "text-down"
+                            : "text-white/45"
+                      }`}
+                    >
+                      {changeLabel ?? "—"}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] tracking-[0.12em] text-white/40 uppercase">
+                      24h high
+                    </div>
+                    <div className="tnum mt-1 text-[13px] font-medium text-white/80 sm:text-[15px]">
+                      {marketStats.high24h != null ? formatUsd(marketStats.high24h) : "—"}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] tracking-[0.12em] text-white/40 uppercase">
+                      24h low
+                    </div>
+                    <div className="tnum mt-1 text-[13px] font-medium text-white/80 sm:text-[15px]">
+                      {marketStats.low24h != null ? formatUsd(marketStats.low24h) : "—"}
+                    </div>
+                  </div>
+                  <div className="col-span-3 flex items-center justify-between border-t border-white/8 pt-2 text-right sm:col-span-1 sm:block sm:border-t-0 sm:pt-0">
+                    <div className="text-[10px] tracking-[0.12em] text-white/40 uppercase">
+                      24h volume
+                    </div>
+                    <div className="tnum mt-1 text-[13px] font-medium text-white/75">
+                      {assetContext ? formatCompactUsd(Number(assetContext.dayVolumeUsd)) : "—"}
+                    </div>
+                  </div>
+                </div>
+              }
+            />
           </div>
         }
         // SLOT LEFT EMPTY: ticketHeader. The design puts a market-select
@@ -679,7 +874,7 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
         // six-stat strip that cannot fit the 470px ticket, and the compact
         // asset picker's dropdown would be clipped by the ticket's own
         // overflow. The market identity and mark price are carried by the
-        // market card at the top of the left column, which is the only copy of
+        // pair picker above the chart, which is the only copy of
         // them in the panel: the chart panel used to repeat all three and the
         // user asked for that repeat to go. Fullscreen is the exception, and it
         // is handled on the chart slot below. The pair pill PerpOrderTicket
@@ -689,26 +884,23 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
         // anywhere in perps. PerpModeSwitch is orphaned (perp-mode.tsx).
         //
         // The toggle and the chart are two slots, and the layout puts both in
-        // the left column under the market list. Closing the chart also drops
+        // the chart column under the pair picker. Closing the chart also drops
         // fullscreen: the control that would bring the user back out of it
         // lives in the chart's own header.
-        chartToggle={
-          <ChartPanelToggle
-            open={chartOpen}
-            onOpenChange={(open) => {
-              setChartOpen(open);
-              if (!open) setChartFullscreen(false);
-            }}
-            label={chartOpen ? t("closeChart") : t("showChart")}
-          />
-        }
-        chartOpen={chartOpen}
+        chartToggle={null}
+        chartOpen={true}
         chart={
           <ChartPanelShell
             // Fullscreen lifts the panel out of the column onto a fixed
             // backdrop. The element is not swapped out, only re-styled, so the
             // TradingView iframe is not torn down and rebuilt on every toggle.
-            className={chartFullscreen ? "fixed inset-0 z-50 bg-black p-4" : undefined}
+            // Dashboard chrome uses z-60/z-110, so z-50 left the supposedly
+            // fullscreen chart underneath the topbar and sidebar. This is a
+            // true app-level overlay: edge-to-edge, clipped, and above every
+            // shared navigation layer.
+            className={
+              chartFullscreen ? "fixed inset-0 z-[9999] overflow-hidden bg-black p-0" : undefined
+            }
             height={
               chartFullscreen && chartFullscreenHeight > 0 ? chartFullscreenHeight : undefined
             }
@@ -721,35 +913,24 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
               expand: expandChartLabel,
               exitFullscreen: exitChartFullscreenLabel,
             }}
-            // The market identity, in FULLSCREEN ONLY. In the panel the market
-            // card sits directly above the chart, so repeating the pair, the
-            // change and the mark price under it was the duplicate the user
-            // asked to remove, and the shell raises its header row on the
-            // fullscreen control alone, so leaving these out there costs no
-            // affordance. Fullscreen lifts the panel onto a backdrop that card
-            // is not on, which leaves the chart with no identity at all unless
-            // it carries its own. Hence the gate rather than either extreme.
+            // The market identity is a fullscreen-only thing. In the panel the market
+            // list itself sits directly above the chart, so repeating the pair, the
+            // change and the mark price in the chart header was the duplicate the user
+            // asked to remove, and the shell raises its header row on the fullscreen
+            // control alone, so leaving these out there costs no affordance. Fullscreen
+            // lifts the panel onto a backdrop that list is not on, which leaves the
+            // chart with no identity at all unless it carries its own. Hence the gate
+            // rather than either extreme.
             //
-            // The pair used to be a badge here, because the only picker was the
-            // market card behind the overlay and a trigger with nothing to open
-            // is worse than no trigger. The user asked to be able to change
-            // market from fullscreen, so the picker comes onto the overlay
-            // instead: the same HyperliquidAssetPicker the column renders, on
-            // the same assets, the same contexts and the same onSelect, so this
-            // is one picker in two places rather than two pickers. The pill's
-            // chrome is on the wrapper so the header keeps the shape it had.
-            //
-            // Not gated on `asset`, unlike the price and the change below. The
-            // shell pins its header out of flow when it is handed no identity
-            // at all, which on a fixed overlay parks the exit control above the
-            // top of the viewport; before markets load there was nothing to
-            // hand it. The picker is always something, and it says "Loading…"
-            // or "No markets" itself.
+            // The picker itself only comes onto the overlay in fullscreen too: the
+            // panel's market list is already the picker, and a second search box in
+            // the chart header would read as a control that filters the chart, not the
+            // market.
             marketPicker={
               chartFullscreen ? (
                 <div
                   ref={fullscreenPickerRef}
-                  className="bg-surface border-hairline flex h-10 min-w-0 items-center rounded-2xl border-[1.7px] px-[11px]"
+                  className="flex h-9 min-w-0 items-center rounded-lg border border-white/10 bg-white/[0.035] px-2"
                 >
                   <HyperliquidAssetPicker
                     key={fullscreenPickerRun}
@@ -943,8 +1124,9 @@ export function HyperliquidProPerps({ initialSymbol = "" }: HyperliquidProPerpsP
           )
         }
         ticketFallback={
-          <div className="grid place-items-center px-6 py-10 text-center text-sm font-normal text-white/55">
-            {t("signInToTrade")}
+          <div className="grid place-items-center gap-4 px-6 py-10 text-center">
+            <p className="text-sm font-normal text-white/55">{t("signInToTrade")}</p>
+            <SignInButton variant="trade" />
           </div>
         }
         // SLOTS LEFT EMPTY: orderSummary and directionActions. PerpOrderTicket

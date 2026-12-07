@@ -4,12 +4,14 @@ import { useTranslations } from "next-intl";
 import { openSignIn } from "@/hooks/use-sign-in";
 
 // Sits where the account button goes while signed out.
-export function SignInButton({ variant }: { variant: "rail" | "topbar" }) {
+export function SignInButton({ variant }: { variant: "rail" | "topbar" | "trade" }) {
   const t = useTranslations("auth");
   const shape =
     variant === "rail"
       ? "w-full justify-center rounded-xl px-3 py-3 text-[14px]"
-      : "rounded-full px-4 py-2 text-[13.5px] md:hidden";
+      : variant === "trade"
+        ? "w-full justify-center rounded-xl px-4 py-3 text-[14px]"
+        : "rounded-full px-4 py-2 text-[13.5px] md:hidden";
   return (
     <button
       type="button"

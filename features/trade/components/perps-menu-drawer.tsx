@@ -154,8 +154,10 @@ export function PerpsMenuDrawer({ open, onOpenChange, title }: PerpsMenuDrawerPr
         ref={drawerRef}
         inert={!open}
         onKeyDown={trapTab}
-        className={`motion-reduce:[&>aside]:transition-none [&>aside]:md:z-[110] [&>aside]:md:w-[280px] [&>aside>div:first-child>button]:md:grid [&>div]:md:block ${
-          open ? "[&>aside]:md:translate-x-0" : "[&>aside]:md:-translate-x-full"
+        className={`perps-menu-drawer [&>aside]:fixed [&>aside]:top-0 [&>aside]:bottom-0 [&>aside]:left-0 [&>aside]:z-[120] [&>aside]:w-[280px] motion-reduce:[&>aside]:transition-none [&>aside>div:first-child>button]:md:grid ${
+          open
+            ? "[&>aside]:translate-x-0 [&>aside]:md:translate-x-0"
+            : "[&>aside]:-translate-x-full [&>aside]:md:-translate-x-full"
         }`}
       >
         <Sidebar
@@ -164,6 +166,7 @@ export function PerpsMenuDrawer({ open, onOpenChange, title }: PerpsMenuDrawerPr
           onNavigate={(id) => navigate(id)}
           open={open}
           onClose={close}
+          collapsible
         />
       </div>
     </>

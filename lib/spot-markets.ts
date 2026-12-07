@@ -1,4 +1,4 @@
-import { buyableLogos, buyableSymbols, type BuyRoute } from "@/lib/buy";
+import { buyableLogos, destinationSymbols, type BuyRoute } from "@/lib/buy";
 import { isSpotStable } from "@/lib/spot-chart";
 import { swapRouteSymbols } from "@/lib/spot-swap";
 import type { MarketToken } from "@/lib/market-catalog";
@@ -18,6 +18,9 @@ export interface SpotMarket {
   // means we chart via TradingView or not at all).
   coingeckoId: string | null;
   marketCap: number;
+  high24h?: number | null;
+  low24h?: number | null;
+  volume24h?: number | null;
 }
 
 // Markets taken off the spot desk on the maintainers' instruction
@@ -45,8 +48,8 @@ export const SPOT_DELISTED: ReadonlySet<string> = new Set([
 // a same-chain swap instead (see lib/spot-swap.ts): currently just DOGE, which
 // Dextopus does not offer on any chain; minus the delisted markets.
 export function spotSymbolsFor(destinations: BuyRoute[]): string[] {
-  const dextopus = buyableSymbols(destinations);
-  return [...new Set([...dextopus, ...swapRouteSymbols()])].filter(
+  const catalog = destinationSymbols(destinations);
+  return [...new Set([...catalog, ...swapRouteSymbols()])].filter(
     (s) => !isSpotStable(s) && !SPOT_DELISTED.has(s.toUpperCase())
   );
 }
@@ -71,6 +74,9 @@ export function composeSpotMarkets(
       logo: f?.logo ?? logos.get(sym) ?? null,
       coingeckoId: f?.id ?? null,
       marketCap: f?.marketCap ?? 0,
+      high24h: f?.high24h ?? null,
+      low24h: f?.low24h ?? null,
+      volume24h: f?.volume24h ?? null,
     };
   });
   return rows.sort((a, b) => b.marketCap - a.marketCap || a.symbol.localeCompare(b.symbol));

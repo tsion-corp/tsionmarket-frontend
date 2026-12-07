@@ -1,168 +1,300 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { CandlestickChart, Gauge, Landmark, Rocket, X } from "lucide-react";
 import { guardNavigation } from "@/lib/navigation-guard";
-import { ClockIcon } from "@/components/ui/icons";
+import { BriefcaseIcon, DiceIcon, GridIcon } from "@/components/ui/icons";
 import type { SectionId } from "@/lib/sections";
-import type { NavItem } from "@/components/layout/nav-items";
 
 type IconProps = { size?: number };
-
-function PortfolioIcon({ size = 24 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="50 53.5 22 22.5" fill="none">
-      <path
-        d="M57.9993 75L57.7487 71.4911C57.6139 69.6046 59.108 68 60.9993 68C62.8906 68 64.3847 69.6046 64.25 71.4911L63.9993 75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M51.3514 66.2135C50.9984 63.9162 50.8219 62.7676 51.2562 61.7494C51.6905 60.7311 52.654 60.0344 54.5811 58.6411L56.021 57.6C58.4183 55.8667 59.6169 55 61 55C62.3831 55 63.5817 55.8667 65.979 57.6L67.4189 58.6411C69.346 60.0344 70.3095 60.7311 70.7438 61.7494C71.1781 62.7676 71.0016 63.9162 70.6486 66.2135L70.3476 68.1724C69.8471 71.4289 69.5969 73.0572 68.429 74.0286C67.2611 75 65.5537 75 62.1388 75H59.8612C56.4463 75 54.7389 75 53.571 74.0286C52.4031 73.0572 52.1529 71.4289 51.6524 68.1724L51.3514 66.2135Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function MarketIcon({ size = 24 }: IconProps) {
-  return (
-    <svg width={size} height={(size * 15) / 17} viewBox="121 32.5 18 16" fill="none">
-      <path
-        d="M122.973 47.8717H138.865M124.959 47.8717V37.9393M128.932 47.8717V33.9663M132.905 47.8717V40.919M136.878 47.8717V36.946"
-        stroke="currentColor"
-        strokeWidth="1.78784"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function CasinoIcon({ size = 24 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="277 30 22 22" fill="none">
-      <path
-        d="M285.192 40.9811V44.5322"
-        stroke="currentColor"
-        strokeWidth="1.48988"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M287.004 42.7561H283.381"
-        stroke="currentColor"
-        strokeWidth="1.48988"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M291.373 41.0892H291.271"
-        stroke="currentColor"
-        strokeWidth="1.48988"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M293.092 44.4782H292.99"
-        stroke="currentColor"
-        strokeWidth="1.48988"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M284.457 31.2014C284.463 31.9107 285.044 32.4796 285.754 32.4729H286.755C287.85 32.4644 288.746 33.3425 288.761 34.4377V35.438"
-        stroke="currentColor"
-        strokeWidth="1.48988"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        d="M297.665 42.8017C297.665 37.2793 295.294 35.4379 288.182 35.4379C281.068 35.4379 278.698 37.2793 278.698 42.8017C278.698 48.3251 281.068 50.1656 288.182 50.1656C295.294 50.1656 297.665 48.3251 297.665 42.8017Z"
-        stroke="currentColor"
-        strokeWidth="1.48988"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-interface Tab {
-  key: string;
+type Tab = {
+  key: "overview" | "portfolio" | "trade" | "casino" | "menu";
   label: string;
-  // The section this tab lights up on, when it maps to one.
   section?: SectionId;
   Icon: (props: IconProps) => React.ReactElement;
+};
+
+function MenuIcon({ size = 24 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4 7h16M4 12h16M4 17h16"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
 }
 
-// The bar's four destinations, left to right, fixed — no reordering.
+function TradeLogoIcon({ size = 25 }: IconProps) {
+  return (
+    <span
+      className="relative block shrink-0 overflow-hidden rounded-full"
+      style={{ width: size, height: size }}
+    >
+      <Image
+        src="/icons/icon-maskable-512.png"
+        alt=""
+        fill
+        sizes={`${size}px`}
+        className="object-cover"
+      />
+    </span>
+  );
+}
+
+function SpotOptionIcon({ size = 20 }: IconProps) {
+  return <CandlestickChart size={size} strokeWidth={1.8} />;
+}
+
+function LeverageOptionIcon({ size = 20 }: IconProps) {
+  return <Gauge size={size} strokeWidth={1.8} />;
+}
+
+function RealAssetOptionIcon({ size = 20 }: IconProps) {
+  return <Landmark size={size} strokeWidth={1.8} />;
+}
+
+function MemeOptionIcon({ size = 20 }: IconProps) {
+  return <Rocket size={size} strokeWidth={1.8} />;
+}
+
 const TABS: Tab[] = [
-  { key: "portfolio", label: "Home", section: "portfolio", Icon: PortfolioIcon },
-  { key: "market", label: "Market", section: "spot", Icon: MarketIcon },
-  { key: "casino", label: "Arkade", section: "casino", Icon: CasinoIcon },
-  { key: "activity", label: "Activity", section: "activity", Icon: ClockIcon },
+  { key: "overview", label: "Overview", section: "portfolio", Icon: GridIcon },
+  { key: "portfolio", label: "Portfolio", section: "portfolio", Icon: BriefcaseIcon },
+  { key: "trade", label: "Trade", Icon: TradeLogoIcon },
+  { key: "casino", label: "Arkade", section: "casino", Icon: DiceIcon },
+  { key: "menu", label: "Menu", Icon: MenuIcon },
+];
+
+const TRADE_OPTIONS: Array<{
+  id: SectionId;
+  label: string;
+  description: string;
+  Icon: (props: IconProps) => React.ReactElement;
+}> = [
+  { id: "spot", label: "Spot", description: "Buy and sell crypto", Icon: SpotOptionIcon },
+  {
+    id: "perps",
+    label: "Leverage trading",
+    description: "Trade perpetual markets",
+    Icon: LeverageOptionIcon,
+  },
+  {
+    id: "rwa",
+    label: "Real assets",
+    description: "Explore tokenised assets",
+    Icon: RealAssetOptionIcon,
+  },
+  { id: "meme", label: "Meme coins", description: "Trade the latest memes", Icon: MemeOptionIcon },
 ];
 
 interface TabBarProps {
-  // Used only to localize each tab's label; Market keeps its own ("Market"
-  // is this bar's name for the page, not the "Spot" section name it maps to).
-  items: NavItem[];
   activeSection: SectionId;
   onNavigate: (id: SectionId) => void;
+  onOpenMenu?: () => void;
 }
 
-/**
- * The phone bottom tab bar: four fixed destinations, one active at a time.
- * Mobile only.
- *
- * Market is the one special case: it maps to the "spot" section for the
- * purpose of lighting up, but it navigates to its own standalone phone page
- * (`/market`) rather than the section's normal route (`/spot`, the desktop
- * shell's page) — see app/(session)/market/page.tsx's own comment. Every
- * other tab goes through `onNavigate`, which already knows how to route or
- * scroll-spy and already asks the navigation guard before leaving a screen.
- */
-export function TabBar({ items, activeSection, onNavigate }: TabBarProps) {
+/** The mobile-only primary bar. Desktop navigation remains in the sidebar. */
+export function TabBar({ activeSection, onNavigate, onOpenMenu }: TabBarProps) {
   const router = useRouter();
+  const [tradeOpen, setTradeOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (!tradeOpen) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setTradeOpen(false);
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [tradeOpen]);
 
   const onTap = (tab: Tab) => {
-    if (tab.key === "market") {
-      if (guardNavigation("/market")) return;
-      router.push("/market");
+    if (tab.key === "trade") {
+      setTradeOpen((open) => !open);
+      return;
+    }
+    if (tab.key === "menu") {
+      onOpenMenu?.();
+      return;
+    }
+    if (tab.key === "overview") {
+      if (guardNavigation("/portfolio")) return;
+      router.push("/portfolio");
       return;
     }
     if (tab.section) onNavigate(tab.section);
   };
 
   return (
-    <nav
-      aria-label="Primary"
-      className="fixed bottom-0 left-0 z-90 flex w-screen justify-around border-t border-white/8 bg-black/95 pb-[max(8px,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden"
-    >
-      {TABS.map((tab) => {
-        const active = tab.section !== undefined && tab.section === activeSection;
-        const label =
-          tab.key === "market"
-            ? tab.label
-            : (items.find((i) => i.id === tab.section)?.label ?? tab.label);
-        return (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => onTap(tab)}
-            aria-current={active ? "page" : undefined}
-            className={`flex flex-1 flex-col items-center gap-1 py-2.5 ${
-              active ? "text-white" : "text-white/50"
-            }`}
+    <>
+      <nav
+        aria-label="Primary"
+        className="fixed bottom-0 left-0 z-90 flex w-screen items-end justify-around border-t border-white/8 bg-black/95 px-1 pb-[max(8px,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden"
+      >
+        {TABS.map((tab) => {
+          const active =
+            tab.key !== "overview" && tab.section !== undefined && tab.section === activeSection;
+          const isTrade = tab.key === "trade";
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => onTap(tab)}
+              aria-current={active ? "page" : undefined}
+              aria-haspopup={isTrade ? "dialog" : undefined}
+              aria-expanded={isTrade ? tradeOpen : undefined}
+              className={
+                isTrade
+                  ? "-mt-6 flex flex-1 flex-col items-center gap-1 text-white"
+                  : `flex flex-1 flex-col items-center gap-1 py-2.5 ${active ? "text-white" : "text-white/50"}`
+              }
+            >
+              {isTrade ? (
+                <motion.span
+                  animate={
+                    tradeOpen
+                      ? {
+                          scale: 1.04,
+                          boxShadow:
+                            "0 0 0 6px rgba(254,224,103,0.10), 0 8px 30px rgba(0,0,0,0.45)",
+                        }
+                      : {
+                          scale: 1,
+                          boxShadow: "0 5px 25px rgba(0,0,0,0.35)",
+                        }
+                  }
+                  transition={
+                    reduceMotion
+                      ? { duration: 0 }
+                      : { type: "spring", stiffness: 420, damping: 28, mass: 0.7 }
+                  }
+                  whileHover={reduceMotion ? undefined : { scale: 1.07 }}
+                  whileTap={reduceMotion ? undefined : { scale: 0.94 }}
+                  className="grid size-[64px] place-items-center overflow-hidden rounded-full bg-black"
+                >
+                  <tab.Icon size={64} />
+                </motion.span>
+              ) : (
+                <tab.Icon size={23} />
+              )}
+              <span
+                className={`text-[11px] font-medium whitespace-nowrap ${isTrade ? "text-white" : ""}`}
+              >
+                {tab.label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <AnimatePresence>
+        {tradeOpen ? (
+          <motion.div
+            key="trade-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: "easeOut" }}
+            className="fixed inset-0 z-[300] flex items-end justify-center bg-black/65 p-4 pb-[calc(82px+env(safe-area-inset-bottom))] backdrop-blur-sm md:items-center md:pb-4"
+            onClick={() => setTradeOpen(false)}
           >
-            <tab.Icon size={23} />
-            <span className="text-[11px] font-medium whitespace-nowrap">{label}</span>
-          </button>
-        );
-      })}
-    </nav>
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Choose a market"
+              initial={reduceMotion ? false : { opacity: 0, y: 32, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 20, scale: 0.98 }}
+              transition={
+                reduceMotion
+                  ? { duration: 0 }
+                  : { type: "spring", stiffness: 420, damping: 32, mass: 0.85 }
+              }
+              className="relative w-full max-w-md overflow-hidden rounded-[24px] border border-white/12 bg-[#171717] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.55)]"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-[radial-gradient(circle_at_50%_100%,rgba(254,224,103,0.16),transparent_68%)]"
+              />
+              <div className="relative z-10 mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
+              <div className="relative z-10 mb-4 flex items-start justify-between">
+                <div>
+                  <p className="text-lg font-semibold text-white">Trade</p>
+                  <p className="mt-1 text-sm text-white/55">Choose a market to get started.</p>
+                </div>
+                <motion.button
+                  type="button"
+                  onClick={() => setTradeOpen(false)}
+                  aria-label="Close trade menu"
+                  whileHover={reduceMotion ? undefined : { rotate: 90, scale: 1.06 }}
+                  whileTap={reduceMotion ? undefined : { scale: 0.9 }}
+                  className="grid size-9 place-items-center rounded-full text-white/50 transition-colors hover:bg-white/8 hover:text-white"
+                >
+                  <X size={19} strokeWidth={1.8} />
+                </motion.button>
+              </div>
+              <motion.div
+                className="relative z-10 grid gap-2"
+                initial="hidden"
+                animate="show"
+                variants={{
+                  hidden: {},
+                  show: {
+                    transition: reduceMotion
+                      ? undefined
+                      : { delayChildren: 0.06, staggerChildren: 0.055 },
+                  },
+                }}
+              >
+                {TRADE_OPTIONS.map(({ id, label, description, Icon }) => (
+                  <motion.button
+                    key={id}
+                    type="button"
+                    variants={{
+                      hidden: { opacity: 0, y: 12 },
+                      show: { opacity: 1, y: 0 },
+                    }}
+                    whileHover={reduceMotion ? undefined : { y: -2, scale: 1.01 }}
+                    whileTap={reduceMotion ? undefined : { scale: 0.98 }}
+                    transition={
+                      reduceMotion
+                        ? { duration: 0 }
+                        : { type: "spring", stiffness: 460, damping: 28 }
+                    }
+                    onClick={() => {
+                      setTradeOpen(false);
+                      onNavigate(id);
+                    }}
+                    className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-3 py-3 text-left transition-colors hover:border-[#FEE067]/60 hover:bg-[#FEE067]/10"
+                  >
+                    <motion.span
+                      whileHover={reduceMotion ? undefined : { rotate: -5, scale: 1.08 }}
+                      className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#FEE067] text-black shadow-[0_5px_18px_rgba(254,224,103,0.12)]"
+                    >
+                      <Icon size={20} />
+                    </motion.span>
+                    <span>
+                      <span className="block text-sm font-semibold text-white">{label}</span>
+                      <span className="block text-xs text-white/50 transition-colors group-hover:text-white/65">
+                        {description}
+                      </span>
+                    </span>
+                  </motion.button>
+                ))}
+              </motion.div>
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </>
   );
 }

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SearchIcon } from "@/components/ui/icons";
-import { AssetChart } from "@/components/ui/asset-chart";
+import { MemeChart } from "@/features/trade/components/meme-chart";
 import {
   LiquidityUnknownNote,
   MemeCoin,
@@ -20,9 +20,7 @@ import {
   useMemeSearch,
   useMemeToken,
 } from "@/features/trade/hooks/use-meme-tokens";
-import { useCoingeckoId } from "@/hooks/use-coingecko-id";
 import { visibleWarnings, compactUsd, type MemeToken } from "@/lib/meme/api";
-import { chartUp } from "@/lib/meme/format";
 
 // The desk interface: provider-backed search (name, symbol or contract
 // address), the server-paginated catalog table with liquidity/volume/mcap,
@@ -82,9 +80,6 @@ export function MemeProView() {
   // it takes the listed row rather than a bare address.
   const { token } = useMemeToken(listedRow);
   const shown = token ?? listedRow;
-
-  // Long-tail Base tokens chart through the CoinGecko contract resolver.
-  const resolved = useCoingeckoId(shown ? "base" : null, shown?.address ?? null);
 
   const openCoin = (addr: string) => {
     setSelectedAddress(addr);
@@ -280,19 +275,7 @@ export function MemeProView() {
             </div>
 
             <div className="ws-card p-4">
-              {resolved.id ? (
-                <AssetChart
-                  coingeckoId={resolved.id}
-                  allowCandles
-                  defaultType="candles"
-                  height={260}
-                  up={chartUp(shown.priceChange24hPercent)}
-                />
-              ) : (
-                <div className="grid h-[260px] place-items-center text-center text-[13px] font-normal text-white/45">
-                  {resolved.loading ? t("loading") : t("noChart")}
-                </div>
-              )}
+              <MemeChart token={shown} height={260} />
             </div>
           </>
         ) : null}
@@ -369,19 +352,7 @@ export function MemeProView() {
                   </div>
                 </div>
                 <div className="px-2">
-                  {resolved.id ? (
-                    <AssetChart
-                      coingeckoId={resolved.id}
-                      allowCandles={false}
-                      defaultType="area"
-                      height={110}
-                      up={chartUp(shown.priceChange24hPercent)}
-                    />
-                  ) : (
-                    <div className="grid h-[110px] place-items-center text-center text-[13px] font-normal text-white/45">
-                      {resolved.loading ? t("loading") : t("noChart")}
-                    </div>
-                  )}
+                  <MemeChart token={shown} height={110} />
                 </div>
               </div>
             ) : null}

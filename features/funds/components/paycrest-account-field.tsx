@@ -29,19 +29,26 @@ export function PaycrestAccountField({
   currency,
   onChange,
   disabled,
+  initialAccount,
 }: {
   currency: string;
   onChange: (account: ResolvedAccount | null) => void;
   disabled?: boolean;
+  initialAccount?: ResolvedAccount | null;
 }) {
   const t = useTranslations("paycrest");
   const institutions = usePaycrestInstitutions(currency);
   const verify = useVerifyPaycrestAccount();
   const [query, setQuery] = useState("");
   const [picking, setPicking] = useState(false);
-  const [bank, setBank] = useState<PaycrestInstitution | null>(null);
-  const [account, setAccount] = useState("");
-  const [manualName, setManualName] = useState("");
+  const [bank, setBank] = useState<PaycrestInstitution | null>(() =>
+    initialAccount
+      ? { code: initialAccount.institution, name: initialAccount.institutionName, type: "bank" }
+      : null
+  );
+  const [account, setAccount] = useState(initialAccount?.accountIdentifier ?? "");
+  const [manualName, setManualName] = useState(initialAccount?.accountName ?? "");
+  const [restored, setRestored] = useState(Boolean(initialAccount));
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -49,9 +56,14 @@ export function PaycrestAccountField({
     return (q ? list.filter((i) => i.name.toLowerCase().includes(q)) : list).slice(0, 40);
   }, [query, institutions.data]);
 
-  const verified = verify.isSuccess && verify.variables?.accountIdentifier === account;
-  const resolvedName = verified ? (verify.data.accountName ?? manualName.trim()) : "";
-  const needsManualName = verified && verify.data.accountName === null;
+  const verified =
+    restored || (verify.isSuccess && verify.variables?.accountIdentifier === account);
+  const resolvedName = restored
+    ? (initialAccount?.accountName ?? "")
+    : verified
+      ? (verify.data?.accountName ?? manualName.trim())
+      : "";
+  const needsManualName = verified && !restored && verify.data?.accountName === null;
 
   const bankCode = bank?.code ?? null;
   const bankName = bank?.name ?? "";
@@ -71,6 +83,7 @@ export function PaycrestAccountField({
   }, [onChange, bankCode, bankName, account, verified, resolvedName]);
 
   const pick = (next: PaycrestInstitution) => {
+    setRestored(false);
     setBank(next);
     setPicking(false);
     setQuery("");
@@ -81,6 +94,7 @@ export function PaycrestAccountField({
 
   const onAccount = (raw: string) => {
     const next = raw.replace(/\D/g, "").slice(0, ACCOUNT_DIGITS);
+    setRestored(false);
     setAccount(next);
     setManualName("");
     verify.reset();
@@ -177,8 +191,11 @@ export function PaycrestAccountField({
             <CheckIcon size={16} className="text-accent shrink-0" />
           ) : null}
         </div>
-        {verified && verify.data.accountName ? (
-          <div className="mt-1.5 text-[13px] font-medium text-white">{verify.data.accountName}</div>
+        {verified &&
+        (verify.data?.accountName ?? (restored ? initialAccount?.accountName : null)) ? (
+          <div className="mt-1.5 text-[13px] font-medium text-white">
+            {verify.data?.accountName ?? initialAccount?.accountName}
+          </div>
         ) : verify.isError ? (
           <p className="text-down mt-1.5 text-[12.5px]">
             {friendlyError(verify.error, t("verifyFailed"))}

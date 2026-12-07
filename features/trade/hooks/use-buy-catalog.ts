@@ -5,24 +5,26 @@ import { apiFetch } from "@/lib/api";
 import { PERSISTED_GC_TIME } from "@/lib/query-persist";
 import { BUY_ORIGIN, toBuyRoutes, type BuyRoute } from "@/lib/buy";
 
-const ONE_HOUR = 60 * 60 * 1000;
+const TEN_MINUTES = 10 * 60 * 1000;
 
-// The buyable catalog barely changes and is persisted to localStorage, so keep
-// it a day in memory, never refetch on focus or remount, and rehydrate it
-// instantly on the next visit. Mirrors the deposit catalog options.
+// Dextopus refreshes its destination catalog on roughly the same cadence as
+// this query. Persisting the last response is useful for an instant first
+// paint, but the catalog must still refresh on mount: otherwise a user could
+// keep yesterday's smaller pair set for the entire persistence window.
 const CATALOG_OPTIONS = {
-  staleTime: ONE_HOUR,
+  staleTime: TEN_MINUTES,
   gcTime: PERSISTED_GC_TIME,
   refetchOnWindowFocus: false,
-  refetchOnReconnect: false,
-  refetchOnMount: false,
+  refetchOnReconnect: true,
+  refetchOnMount: true,
 } as const;
 
 // Origin is fixed to USDC on Base, so the buyable set is the destinations
 // Dextopus can deliver that origin to. Keyed by origin so a future origin change
 // gets its own cache entry.
 export const BUY_DESTINATIONS_KEY = [
-  "buy-destinations",
+  // v2 deliberately avoids hydrating the old, narrow persisted catalog.
+  "buy-destinations-v2",
   BUY_ORIGIN.chainId,
   BUY_ORIGIN.asset,
 ] as const;

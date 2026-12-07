@@ -23,7 +23,7 @@ export const PERSISTED_PREFIXES = new Set([
   // the card paints the last figure instantly on reload instead of a spinner;
   // the refresh on opening the card lands behind it.
   "kash",
-  "buy-destinations",
+  "buy-destinations-v2",
   "rwa-assets",
   "rwa-categories",
   "fx-rates",

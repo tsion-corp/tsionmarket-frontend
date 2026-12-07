@@ -23,8 +23,10 @@ function refuse(status: number, code: string, message: string) {
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ network: string }> }) {
   const claims = await verifyRequest(req);
-  // Decane sessions only: a Privy token is on its way out and must not reach a wallet.
-  if (!claims || claims.provider !== "decane")
+  // Decane and Clerk sessions only: a Privy token is on its way out and must
+  // not reach a wallet. The sender check below is uid-keyed, so it works for
+  // either provider's session.
+  if (!claims || (claims.provider !== "decane" && claims.provider !== "clerk"))
     return refuse(401, "UNAUTHORIZED", "Sign in to continue.");
 
   // The network is resolved against the registry and an operator's switch, never used as a host.

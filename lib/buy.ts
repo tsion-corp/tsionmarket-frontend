@@ -219,6 +219,21 @@ export function buyableSymbols(destinations: BuyRoute[]): Set<string> {
   return out;
 }
 
+// Every distinct destination ticker the provider publishes. This is separate
+// from buyableSymbols because the Markets screen should be able to show the
+// full spot universe even when a token's route lands on a chain our portfolio
+// indexer does not currently cover. The execution hooks still use
+// routesForSymbol/isOfferable, so an unsupported route cannot be submitted by
+// accident; this only prevents the pair picker from hiding market data.
+export function destinationSymbols(destinations: BuyRoute[]): Set<string> {
+  const out = new Set<string>();
+  for (const destination of destinations) {
+    const symbol = destination.symbol.trim().toUpperCase();
+    if (symbol) out.add(DISPLAY_ALIAS[symbol] ?? symbol);
+  }
+  return out;
+}
+
 // Display symbol -> Dextopus token icon url, for markets the price feed doesn't
 // cover. Keyed by the same display ticker as buyableSymbols; the first offerable
 // route with a logo wins.
@@ -285,28 +300,50 @@ export interface RawDestination {
   logoUrl?: string;
 }
 
-// The destinations catalog as our routes. The body is either a bare array or
-// `{ destinations: [...] }`, and a row without a currency, a symbol or a chain
-// id cannot be traded, so it is dropped here rather than crashing a table.
-// Shared by the browser's catalog hook and the dashboard feed on the server.
+// The destinations catalog as our routes. The provider has returned both a
+// top-level `{ destinations: [...] }` body and an envelope with that object
+// under `data`, so unwrap those shapes here rather than silently turning a
+// valid response into an empty/small market list. A row without a currency,
+// symbol or chain id cannot be traded, so it is dropped here rather than
+// crashing a table. Shared by the browser's catalog hook and the dashboard
+// feed on the server.
 export function toBuyRoutes(data: unknown): BuyRoute[] {
-  const body = data as { destinations?: unknown } | null;
-  const rows: RawDestination[] = Array.isArray(data)
-    ? (data as RawDestination[])
-    : Array.isArray(body?.destinations)
-      ? (body.destinations as RawDestination[])
-      : [];
-  return rows
-    .filter(
-      (d): d is Required<Pick<RawDestination, "currency" | "symbol">> & RawDestination =>
-        Boolean(d.currency) && Boolean(d.symbol) && Number.isFinite(d.destinationChainId)
-    )
-    .map((d) => ({
-      destinationChainId: d.destinationChainId,
-      chainName: d.blockchain ?? "",
-      asset: d.currency,
-      symbol: d.symbol,
-      decimals: d.decimals ?? 18,
-      logoUrl: d.logoUrl ?? null,
-    }));
+  const rows = destinationRows(data);
+  const seen = new Set<string>();
+  const routes: BuyRoute[] = [];
+
+  for (const value of rows) {
+    if (!value || typeof value !== "object") continue;
+    const row = value as RawDestination;
+    const chainId = Number(row.destinationChainId);
+    const asset = typeof row.currency === "string" ? row.currency.trim() : "";
+    const symbol = typeof row.symbol === "string" ? row.symbol.trim() : "";
+    if (!asset || !symbol || !Number.isFinite(chainId)) continue;
+
+    const route = {
+      destinationChainId: chainId,
+      chainName: typeof row.blockchain === "string" ? row.blockchain.trim() : "",
+      asset,
+      symbol,
+      decimals: Number.isFinite(Number(row.decimals)) ? Number(row.decimals) : 18,
+      logoUrl: typeof row.logoUrl === "string" && row.logoUrl.trim() ? row.logoUrl : null,
+    } satisfies BuyRoute;
+    const key = `${route.destinationChainId}:${route.asset.toLowerCase()}:${route.symbol.toUpperCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    routes.push(route);
+  }
+
+  return routes;
+}
+
+function destinationRows(data: unknown): unknown[] {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== "object") return [];
+
+  const body = data as { destinations?: unknown; data?: unknown; result?: unknown };
+  if (Array.isArray(body.destinations)) return body.destinations;
+  if (body.data !== undefined) return destinationRows(body.data);
+  if (body.result !== undefined) return destinationRows(body.result);
+  return [];
 }

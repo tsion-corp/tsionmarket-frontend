@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { clerkClient } from "@clerk/nextjs/server";
 import type { User } from "@privy-io/node";
-import { extractAccessToken, getRequestUser, verifyRequest } from "@/lib/server/auth";
+import {
+  extractAccessToken,
+  getRequestUser,
+  verifyRequest,
+  type AccessClaims,
+} from "@/lib/server/auth";
 import {
   DecanePreferencesError,
   readDecanePreferences,
@@ -15,11 +21,12 @@ import { wsapiService } from "@/lib/wsapi-base";
 //
 // The record lives on the account itself: in the user's preferences record
 // on Decane for a Decane session, written with the caller's own token
-// (lib/server/decane.ts), or as custom metadata on the Privy user for a
-// session from the migration window. Either way a terms acceptance is tied
-// to the account rather than to a browser. A marketing yes is also passed to
-// the platform's subscriber list so the address is there for campaigns that
-// read that list — for a Privy session only: Decane keeps no email (the
+// (lib/server/decane.ts), in privateMetadata on the Clerk user for a Clerk
+// session (migrated and new users), or as custom metadata on the Privy user
+// for a session from the migration window. Either way a terms acceptance is
+// tied to the account rather than to a browser. A marketing yes is also passed
+// to the platform's subscriber list so the address is there for campaigns that
+// read that list — for Privy and Clerk sessions: Decane keeps no email (the
 // backend holds an HMAC and a masked identifier), so a Decane account's yes
 // is recorded and nothing is subscribed here.
 //
@@ -122,6 +129,10 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  if (claims.provider === "clerk") {
+    return recordClerkConsent(claims, body);
+  }
+
   const user = await getRequestUser(req, claims);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -173,6 +184,17 @@ export async function GET(req: NextRequest) {
     } catch (error) {
       return decaneFailure("read from", error);
     }
+  } else if (claims.provider === "clerk") {
+    if (!claims.providerSubject)
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    try {
+      const client = await clerkClient();
+      const clerkUser = await client.users.getUser(claims.providerSubject);
+      meta = (clerkUser.privateMetadata ?? {}) as Record<string, unknown>;
+    } catch (error) {
+      console.error("[consent] could not read from the Clerk account:", error);
+      return NextResponse.json({ error: "Couldn't save that right now." }, { status: 502 });
+    }
   } else {
     const user = await getRequestUser(req, claims);
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -193,4 +215,40 @@ function decaneFailure(verb: string, error: unknown) {
   }
   console.error(`[consent] could not ${verb} the account:`, error);
   return NextResponse.json({ error: "Couldn't save that right now." }, { status: 502 });
+}
+
+// A Clerk account keeps its consent in privateMetadata — server-side only,
+// never exposed to the browser. updateUser replaces the whole object, so the
+// existing keys are carried over untouched, exactly like the Privy path.
+async function recordClerkConsent(claims: AccessClaims, body: ConsentBody) {
+  if (!claims.providerSubject) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const now = new Date().toISOString();
+  let email: string | null = null;
+  try {
+    const client = await clerkClient();
+    const user = await client.users.getUser(claims.providerSubject);
+    await client.users.updateUser(claims.providerSubject, {
+      privateMetadata: {
+        ...(user.privateMetadata ?? {}),
+        [CONSENT_KEYS.termsVersion]: body.termsVersion,
+        [CONSENT_KEYS.termsAcceptedAt]: body.acceptedAt,
+        [CONSENT_KEYS.marketingOptIn]: body.marketing,
+        [CONSENT_KEYS.consentUpdatedAt]: now,
+      },
+    });
+    const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
+    const address = primary?.emailAddress ?? user.emailAddresses[0]?.emailAddress;
+    if (body.marketing && address && isValidEmail(address)) email = normalizeEmail(address);
+  } catch (error) {
+    console.error("[consent] could not record on the Clerk account:", error);
+    return NextResponse.json({ error: "Couldn't save that right now." }, { status: 502 });
+  }
+  if (email) await subscribe(email);
+  return NextResponse.json({
+    ok: true,
+    termsVersion: body.termsVersion,
+    termsAcceptedAt: body.acceptedAt,
+    marketing: body.marketing,
+    subscribed: email !== null,
+  });
 }

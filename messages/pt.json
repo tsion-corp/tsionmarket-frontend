@@ -168,10 +168,14 @@
     "marketCap": "Cap. de mercado",
     "volume24h": "Volume (24h)",
     "liquidity": "Liquidez",
-    "fdv": "FDV"
+    "fdv": "FDV",
+    "viewLabel": "Vista de memecoins",
+    "viewCurated": "Selecionados",
+    "viewAll": "Todos"
   },
   "spot": {
     "balance": "Saldo {amount} {symbol}",
+    "addFunds": "Adicionar fundos",
     "buy": "Comprar",
     "cancel": "Cancelar",
     "confirmBuy": "Confirmar compra",
@@ -284,7 +288,11 @@
     "slice_realAssets": "Ativos reais",
     "slice_tokens": "Tokens",
     "takeTour": "Fazer o tour",
-    "portfolioAllocation": "Alocação da carteira"
+    "portfolioAllocation": "Alocação da carteira",
+    "refresh": "Refresh",
+    "readyToSpendUnknown": "Ready to spend",
+    "quickActions": "Quick actions",
+    "closeQuickActions": "Close quick actions"
   },
   "remitBanner": {
     "title": "Envie dinheiro para o estrangeiro",
@@ -510,7 +518,24 @@
     "checkEmailTitle": "Verifique o seu e-mail",
     "portfolioSignInTitle": "Inicie sessão para ver o seu portfólio",
     "portfolioSignInBody": "O seu saldo, ativos e transações ficam disponíveis depois de iniciar sessão.",
-    "portfolioSignInCta": "Iniciar sessão"
+    "portfolioSignInCta": "Iniciar sessão",
+    "newAccountCta": "Criar uma nova conta",
+    "newAccountNote": "Novo por aqui? Configure sua conta e uma carteira que só você pode abrir, em poucos minutos.",
+    "existingAccountSignIn": "Já tem uma conta? Entrar",
+    "signIn": "Entrar",
+    "gate": {
+      "play": "Entre para jogar",
+      "buy": "Entre para comprar",
+      "sell": "Entre para vender",
+      "bet": "Entre para apostar",
+      "trade": "Entre para negociar",
+      "fund": "Entre para adicionar fundos",
+      "withdraw": "Entre para levantar",
+      "send": "Entre para enviar",
+      "claim": "Entre para resgatar",
+      "history": "Entre para ver o seu histórico",
+      "submit": "Entre para enviar"
+    }
   },
   "landingNav": {
     "markets": "Mercados",
@@ -763,7 +788,15 @@
     "noChart": "Ainda sem histórico de preços.",
     "arkStorePitch": "Baixe o nosso app",
     "arkStoreTagline": "na ArkStore",
-    "arkStoreAria": "Baixe o nosso app na ArkStore"
+    "arkStoreAria": "Baixe o nosso app na ArkStore",
+    "valuationUnavailable": "Valuation unavailable",
+    "gasBalanceLabel": "Taxa de rede",
+    "gasBalanceLowBody": "Pode precisar de um pouco de ETH para mover ativos na Base.",
+    "gasBalanceTopUp": "Adicionar gas",
+    "hideSmallBalances": "Ocultar saldos pequenos",
+    "holdingsViewsLabel": "Vistas dos ativos",
+    "holdingsViewCoins": "Moedas",
+    "holdingsViewMemecoins": "Memecoins"
   },
   "markets": {
     "title": "Mercados",
@@ -1649,6 +1682,9 @@
       "badgeComingSoon": "EM BREVE",
       "badgePopular": "POPULAR",
       "badgeNew": "NOVO",
+      "badgeMostPlayed": "MAIS JOGADO",
+      "badgeHot": "EM ALTA",
+      "badgeNewSoft": "NOVO",
       "presencePlaying": "{count} jogando",
       "presenceQueue": "{count} na fila",
       "presenceBeFirst": "Seja o primeiro",
@@ -1676,6 +1712,10 @@
         "chicken": {
           "name": "Pilot Chicken",
           "note": "Atravesse cada faixa e levante antes da queda"
+        },
+        "spin-da-bottle": {
+          "name": "Spin Da Bottle",
+          "note": "Escolha para cima ou para baixo e gire a garrafa"
         },
         "arkball": {
           "name": "ArkBall",
@@ -2513,6 +2553,14 @@
     "sendTitle": "Enviar Kash+",
     "sendSubtitle": "Envie KASH para qualquer endereço. Sem taxas.",
     "sendRecipient": "Endereço do destinatário",
+    "sendRecipientPlaceholder": "Enter a {brand} ID",
+    "sendAddressRefused": "Raw addresses aren't supported. Enter a {brand} ID.",
+    "sendArkChecking": "Checking {name}…",
+    "sendArkSelf": "That's your own {brand} ID.",
+    "sendArkFound": "{name} found.",
+    "sendArkInvalid": "Couldn't resolve {name}.",
+    "sendArkBuyNow": "Get a {brand} ID",
+    "sendArkHint": "Use a {brand} ID so you can confirm who you're sending to.",
     "sendBadAddress": "Isso não parece um endereço válido.",
     "sendToSelf": "Esse é o seu próprio endereço.",
     "sendUnavailableOffchain": "O envio abre quando o KASH for lançado. Por enquanto os saldos são créditos de pré-lançamento que não podem sair da plataforma.",
@@ -2860,7 +2908,36 @@
     "reconnecting": "A reconectar…"
   },
   "carousel": {
-    "goToSlide": "Ir para o slide {index}"
+    "goToSlide": "Ir para o slide {index}",
+    "play": "Play",
+    "pause": "Pause"
+  },
+  "supportChat": {
+    "headerTitle": "Support",
+    "onlineStatus": "Online",
+    "responseEstimate": "Usually replies in a few minutes",
+    "minimize": "Minimize chat",
+    "close": "Close chat",
+    "greetingMessage": "Hi! How can we help?",
+    "defaultAgentReply": "I couldn't complete that just now. Please try again.",
+    "welcomeTitle": "How can we help?",
+    "welcomeSubtitle": "Ask us anything about your account, funds, or trades.",
+    "suggestedTopics": "Suggested topics",
+    "faqDeposit": "Deposits",
+    "faqDepositPrompt": "How do I add funds?",
+    "faqTrade": "Trading",
+    "faqTradePrompt": "How do I place a trade?",
+    "faqSecurity": "Account security",
+    "faqSecurityPrompt": "How is my account protected?",
+    "faqBugReport": "Report a problem",
+    "faqBugPrompt": "I found a problem.",
+    "fileTooLarge": "This file is too large. Maximum size is {max}.",
+    "formatBold": "Bold",
+    "formatItalic": "Italic",
+    "attachFile": "Attach a file",
+    "attach": "Attach",
+    "placeholder": "Write a message…",
+    "send": "Send message"
   },
   "discovery": {
     "promoRailCarousel": "Promoções",
@@ -2954,7 +3031,11 @@
     "predictionSeeMore": "Em que apostar a seguir?",
     "lastManMarathonLead": "Last Man",
     "lastManMarathonTitle": "Marathon",
-    "lastManJoinNow": "Entrar"
+    "lastManJoinNow": "Entrar",
+    "arkadeTitle": "A <accent>Arkade</accent>",
+    "arkadeCarousel": "Jogos da Arkade",
+    "matchdayAria": "Mercado de previsão para {fight}",
+    "matchdayTitle": "<strong>{fight}</strong>"
   },
   "walletSecurity": {
     "lockedTitle": "A sua nova carteira está bloqueada",

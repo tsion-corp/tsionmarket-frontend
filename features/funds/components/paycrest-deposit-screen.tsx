@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { useModalScreen } from "@/components/ui/modal-shell";
@@ -35,6 +35,57 @@ const BOX =
   "focus-within:border-accent/45 flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#1b1b1b] px-4 py-3.5 transition-colors";
 const INPUT =
   "w-full bg-transparent font-sans text-[14px] text-white outline-none placeholder:text-white/40";
+const STEP_ACCENT = "#FEE067";
+const DRAFT_KEY = "wsws.paycrest.deposit.v1";
+
+type DepositStep = 1 | 2 | 3 | 4;
+
+interface DepositDraft {
+  step: DepositStep;
+  amountInput: string;
+  account: ResolvedAccount | null;
+  birthDate: string;
+  idType: PaycrestIdType;
+  idNumber: string;
+  order: PaycrestOrder | null;
+}
+
+const EMPTY_DRAFT: DepositDraft = {
+  step: 1,
+  amountInput: "",
+  account: null,
+  birthDate: "",
+  idType: "BVN",
+  idNumber: "",
+  order: null,
+};
+
+function readDraft(): DepositDraft {
+  if (typeof window === "undefined") return EMPTY_DRAFT;
+  try {
+    const raw = window.sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return EMPTY_DRAFT;
+    const parsed = JSON.parse(raw) as Partial<DepositDraft>;
+    return {
+      ...EMPTY_DRAFT,
+      ...parsed,
+      step: parsed.step && parsed.step >= 1 && parsed.step <= 4 ? parsed.step : 1,
+      idType: parsed.idType === "nationalID" ? "nationalID" : "BVN",
+      account: parsed.account ?? null,
+      order: parsed.order ?? null,
+    };
+  } catch {
+    return EMPTY_DRAFT;
+  }
+}
+
+function writeDraft(draft: DepositDraft): void {
+  try {
+    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Private browsing or a full storage quota should not block funding.
+  }
+}
 
 function naira(text: string): string {
   return `₦${groupDecimal(text)}`;
@@ -43,7 +94,8 @@ function naira(text: string): string {
 // Add USDC on Base from a Nigerian bank over Paycrest. Paycrest requires the
 // customer's KYC on every deposit: the verified name on their own refund
 // account is the KYC full name (Paycrest rejects a mismatch anyway), plus date
-// of birth and BVN or NIN. These are sent with the order and never stored.
+// of birth and BVN or NIN. They are sent with the order and kept in the
+// browser draft so a refresh does not erase an in-progress funding flow.
 // The order returns a virtual account; the user pays the exact amount into it
 // and the USDC arrives in their wallet.
 export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
@@ -52,31 +104,35 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
   const { evmAddress } = useAuthSession();
   const { refetch: refetchPortfolio } = usePortfolio();
   const create = useCreatePaycrestOnramp();
-
-  const [amountInput, setAmountInput] = useState("");
-  const [account, setAccount] = useState<ResolvedAccount | null>(null);
-  const [birthDate, setBirthDate] = useState("");
-  const [idType, setIdType] = useState<PaycrestIdType>("BVN");
-  const [idNumber, setIdNumber] = useState("");
-  const [order, setOrder] = useState<PaycrestOrder | null>(null);
+  const [draft, setDraft] = useState<DepositDraft>(readDraft);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  const status = usePaycrestOrder(order?.id ?? null, "onramp");
-  const live = status.data ?? order;
+  useEffect(() => writeDraft(draft), [draft]);
 
-  const amountUnits = parseUnits(amountInput || "0", FIAT_DECIMALS) ?? 0n;
-  const adult = isAdult(birthDate);
-  const idValid = idNumber.length === ID_DIGITS;
+  const update = useCallback((next: Partial<DepositDraft>) => {
+    setDraft((current) => ({ ...current, ...next }));
+  }, []);
+  const handleAccountChange = useCallback(
+    (account: ResolvedAccount | null) => update({ account }),
+    [update]
+  );
+
+  const status = usePaycrestOrder(draft.order?.id ?? null, "onramp");
+  const live = status.data ?? draft.order;
+
+  const amountUnits = parseUnits(draft.amountInput || "0", FIAT_DECIMALS) ?? 0n;
+  const adult = isAdult(draft.birthDate);
+  const idValid = draft.idNumber.length === ID_DIGITS;
   const ready =
     amountUnits > 0n &&
-    Boolean(account) &&
+    Boolean(draft.account) &&
     adult &&
     idValid &&
     Boolean(evmAddress) &&
     !create.isPending;
 
   const submit = async () => {
-    if (!ready || !account) return;
+    if (!ready || !draft.account) return;
     setFeedback(null);
     try {
       const created = await create.mutateAsync({
@@ -84,20 +140,23 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
         token: "USDC",
         currency: FIAT,
         refundAccount: {
-          institution: account.institution,
-          accountIdentifier: account.accountIdentifier,
-          accountName: account.accountName,
+          institution: draft.account.institution,
+          accountIdentifier: draft.account.accountIdentifier,
+          accountName: draft.account.accountName,
         },
-        kyc: { fullName: account.accountName, birthDate, idType, idNumber },
+        kyc: {
+          fullName: draft.account.accountName,
+          birthDate: draft.birthDate,
+          idType: draft.idType,
+          idNumber: draft.idNumber,
+        },
         reference: paycrestReference("onramp"),
       });
       if (created.deposit?.kind !== "fiat") {
         setFeedback(asError(t("unexpectedDeposit")));
         return;
       }
-      // The ID number has done its job; drop it from memory.
-      setIdNumber("");
-      setOrder(created);
+      update({ order: created });
     } catch (e) {
       setFeedback(asError(friendlyError(e, t("createFailed"))));
     }
@@ -105,7 +164,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
 
   // The deposit instructions stay on screen for the life of the order. The
   // first response carries them; later polls may not, so keep the first.
-  const deposit = order?.deposit?.kind === "fiat" ? order.deposit : null;
+  const deposit = draft.order?.deposit?.kind === "fiat" ? draft.order.deposit : null;
   if (live && deposit) {
     const progress = paycrestProgress(live.status, "onramp");
     return (
@@ -116,99 +175,174 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
         usdc={live.amount}
         onFinish={() => {
           refetchPortfolio();
+          update({ order: null, step: 1 });
           onBack();
         }}
       />
     );
   }
 
+  const goBack = () => update({ step: draft.step === 1 ? 1 : ((draft.step - 1) as DepositStep) });
+  const continueStep = () => update({ step: (draft.step + 1) as DepositStep });
+  const canContinue =
+    draft.step === 1
+      ? amountUnits > 0n
+      : draft.step === 2
+        ? Boolean(draft.account)
+        : draft.step === 3
+          ? adult
+          : idValid;
+
   return (
-    <div>
-      <SheetNav title={t("depositTitle")} subtitle={t("depositSubtitle")} />
-
-      <div className="mt-6 rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 pt-4 pb-5">
-        <div className="mb-3 text-[13.5px] font-medium text-white/50">{t("amountNgn")}</div>
-        <input
-          inputMode="decimal"
-          value={amountInput}
-          aria-label={t("amountNgn")}
-          disabled={create.isPending}
-          onChange={(e) => {
-            const raw = e.target.value.replace(/,/g, "");
-            if (AMOUNT_INPUT.test(raw)) {
-              setFeedback(null);
-              setAmountInput(raw);
-            }
-          }}
-          placeholder="0"
-          className="ws-display tnum w-full border-none bg-transparent text-[38px] text-white outline-none placeholder:text-white/40"
-        />
-      </div>
-
-      <div className="mt-6 text-[13px] font-medium text-white/70">{t("yourAccount")}</div>
-      <p className="mt-1 mb-3 text-[12px] leading-[1.5] text-white/45">{t("yourAccountHint")}</p>
-      <PaycrestAccountField currency={FIAT} onChange={setAccount} disabled={create.isPending} />
-
-      <div className="mt-6 text-[13px] font-medium text-white/70">{t("identity")}</div>
-      <p className="mt-1 mb-3 text-[12px] leading-[1.5] text-white/45">{t("identityHint")}</p>
-      <div className="flex flex-col gap-3">
-        <DateField
-          label={t("birthDate")}
-          required
-          value={birthDate}
-          error={birthDate && !adult ? t("mustBeAdult") : null}
-          onChange={setBirthDate}
-          disabled={create.isPending}
-        />
-        <div className="flex gap-2" role="radiogroup" aria-label={t("idType")}>
-          {(["BVN", "nationalID"] as const).map((type) => (
-            <button
-              key={type}
-              type="button"
-              role="radio"
-              aria-checked={idType === type}
-              onClick={() => setIdType(type)}
-              className={`flex-1 cursor-pointer rounded-full border px-3 py-2.5 text-[13px] font-medium transition-colors ${
-                idType === type
-                  ? "border-white/60 bg-white/10 text-white"
-                  : "border-white/12 text-white/55 hover:text-white/80"
-              }`}
-            >
-              {type === "BVN" ? t("bvn") : t("nin")}
-            </button>
-          ))}
-        </div>
-        <label className={BOX}>
-          <input
-            {...MASK_ATTRIBUTE}
-            inputMode="numeric"
-            autoComplete="off"
-            value={idNumber}
-            disabled={create.isPending}
-            onChange={(e) => setIdNumber(e.target.value.replace(/\D/g, "").slice(0, ID_DIGITS))}
-            placeholder={idType === "BVN" ? t("bvnNumber") : t("ninNumber")}
-            aria-label={idType === "BVN" ? t("bvnNumber") : t("ninNumber")}
-            className={`tnum ${INPUT}`}
+    <div className="pb-2">
+      <SheetNav
+        title={t("depositTitle")}
+        subtitle="Add money from your bank account."
+        onBack={draft.step === 1 ? onBack : goBack}
+      />
+      <div className="mb-6 flex items-center gap-2" aria-label={`Step ${draft.step} of 4`}>
+        {[1, 2, 3, 4].map((step) => (
+          <span
+            key={step}
+            className="h-1.5 flex-1 rounded-full transition-colors"
+            style={{ backgroundColor: step <= draft.step ? STEP_ACCENT : "rgba(255,255,255,.14)" }}
           />
-        </label>
+        ))}
+        <span className="ml-1 text-[12px] font-medium text-white/55">{draft.step} of 4</span>
       </div>
+
+      {draft.step === 1 ? (
+        <Step
+          title="How much do you want to add?"
+          body="Choose the amount you want to send from your bank account."
+        >
+          <div className="rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 pt-4 pb-5">
+            <div className="mb-3 text-[13.5px] font-medium text-white/50">Amount (NGN)</div>
+            <input
+              inputMode="decimal"
+              value={draft.amountInput}
+              aria-label="Amount (NGN)"
+              disabled={create.isPending}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/,/g, "");
+                if (AMOUNT_INPUT.test(raw)) {
+                  setFeedback(null);
+                  update({ amountInput: raw });
+                }
+              }}
+              placeholder="0"
+              className="ws-display tnum w-full border-none bg-transparent text-[38px] text-white outline-none placeholder:text-white/40"
+            />
+          </div>
+        </Step>
+      ) : draft.step === 2 ? (
+        <Step
+          title="Your bank account"
+          body="Use an account that belongs to you so your payment can be matched safely."
+        >
+          <div className="rounded-2xl border border-white/12 bg-[#1b1b1b] p-4">
+            <div className="mb-3 text-[13px] font-medium text-white/70">Your bank account</div>
+            <PaycrestAccountField
+              currency={FIAT}
+              initialAccount={draft.account}
+              onChange={handleAccountChange}
+              disabled={create.isPending}
+            />
+            <p className="mt-4 text-[12.5px] leading-[1.5] text-white/60">
+              Pay from this account. It must be in your own name, and refunds come back here.
+            </p>
+          </div>
+        </Step>
+      ) : draft.step === 3 ? (
+        <Step title="Your date of birth" body="Enter your date of birth to continue.">
+          <DateField
+            label="Date of birth"
+            required
+            value={draft.birthDate}
+            error={draft.birthDate && !adult ? "You must be 18 or over." : null}
+            onChange={(birthDate) => update({ birthDate })}
+            disabled={create.isPending}
+          />
+        </Step>
+      ) : (
+        <Step
+          title="Your BVN or NIN"
+          body="Choose one and enter the number linked to your identity."
+        >
+          <div className="flex flex-col gap-3">
+            <div className="flex gap-2" role="radiogroup" aria-label="ID type">
+              {(["BVN", "nationalID"] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  role="radio"
+                  aria-checked={draft.idType === type}
+                  onClick={() => update({ idType: type, idNumber: "" })}
+                  className="flex-1 cursor-pointer rounded-full border px-3 py-2.5 text-[13px] font-medium transition-colors"
+                  style={
+                    draft.idType === type
+                      ? { borderColor: STEP_ACCENT, backgroundColor: STEP_ACCENT, color: "#000" }
+                      : undefined
+                  }
+                >
+                  {type === "BVN" ? "BVN" : "NIN"}
+                </button>
+              ))}
+            </div>
+            <label className={BOX}>
+              <input
+                {...MASK_ATTRIBUTE}
+                inputMode="numeric"
+                autoComplete="off"
+                value={draft.idNumber}
+                disabled={create.isPending}
+                onChange={(e) =>
+                  update({ idNumber: e.target.value.replace(/\D/g, "").slice(0, ID_DIGITS) })
+                }
+                placeholder={draft.idType === "BVN" ? "11-digit BVN" : "11-digit NIN"}
+                aria-label={draft.idType === "BVN" ? "11-digit BVN" : "11-digit NIN"}
+                className={`tnum ${INPUT}`}
+              />
+            </label>
+          </div>
+        </Step>
+      )}
 
       <FormFeedback feedback={feedback} />
-
       <button
-        onClick={submit}
-        disabled={!ready}
-        className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        onClick={draft.step === 4 ? submit : continueStep}
+        disabled={!canContinue || create.isPending}
+        className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-black font-sans text-[15px] font-semibold text-[#FEE067] ring-1 ring-[#FEE067]/35 hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-40"
       >
         {create.isPending ? (
           <>
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#181818]/30 border-t-[#181818]" />
-            {t("processing")}
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-[#FEE067]" />
+            Getting payment details…
           </>
+        ) : draft.step === 4 ? (
+          "Get payment details"
         ) : (
-          t("getAccount")
+          "Continue"
         )}
       </button>
+    </div>
+  );
+}
+
+function Step({
+  title,
+  body,
+  children,
+}: {
+  title: string;
+  body: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <div className="ws-display text-[24px] tracking-[-0.01em]">{title}</div>
+      <p className="mt-2 mb-5 text-[13.5px] leading-[1.5] text-white/60">{body}</p>
+      {children}
     </div>
   );
 }

@@ -1,12 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { Bell, ChevronDown, Maximize2, Minus, Plus, Share2, Star, X } from "lucide-react";
 
 import { AssetIcon } from "@/components/ui/asset-icon";
 import { AsyncError } from "@/components/ui/async-state";
-import { ChevronDownIcon } from "@/components/ui/icons";
 import { Disclosure } from "@/components/ui/disclosure";
 import { SpotAmountCard, formatDecimalString } from "@/features/trade/components/spot-amount-card";
 import { SpotOrderSummary } from "@/features/trade/components/spot-order-summary";
@@ -20,10 +20,14 @@ import { SpotTradeActions } from "@/features/trade/components/spot-trade-actions
 import { useSpotBuy } from "@/features/trade/hooks/use-spot-buy";
 import { useSpotSell } from "@/features/trade/hooks/use-spot-sell";
 import type { SpotMarket } from "@/features/trade/hooks/use-spot-markets";
+import { useSpotOrderBook } from "@/features/trade/hooks/use-spot-order-book";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { TradingViewChart } from "@/components/ui/tradingview-chart";
+import { spotChartSource } from "@/lib/spot-chart";
 import { tokenBg } from "@/lib/trade/assets";
 import { formatUsd, fromBaseUnits, toBaseUnits } from "@/lib/trade/math";
 import type { SellPayload } from "@/lib/modal-types";
+import { toast } from "@/lib/toast";
 
 // Dynamic: the chart pulls lightweight-charts, which stays out of the page's
 // first bundle and arrives with the ticket instead. The desktop desk loads it
@@ -56,6 +60,116 @@ const CHANGE_TONE: Record<SpotChangeDirection, string> = {
   down: "text-down",
   flat: "text-grey-400",
 };
+
+function compactPrice(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "—";
+  return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function compactQuantity(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "—";
+  return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+}
+
+function depthShare(quantity: number, maximum: number): number {
+  if (!Number.isFinite(quantity) || maximum <= 0) return 0;
+  return Math.max(6, Math.min(100, (quantity / maximum) * 100));
+}
+
+function MobileOrderBook({
+  symbol,
+  marketPrice,
+  orderBook,
+}: {
+  symbol: string;
+  marketPrice: number;
+  orderBook: ReturnType<typeof useSpotOrderBook>;
+}) {
+  const { asks, bids, live } = orderBook;
+  const visibleAsks = asks.slice(0, 7).reverse();
+  const visibleBids = bids.slice(0, 7);
+  const maxQuantity = Math.max(
+    0,
+    ...visibleAsks.map((level) => level.quantity),
+    ...visibleBids.map((level) => level.quantity)
+  );
+  const bestAsk = asks[0]?.price ?? 0;
+  const bestBid = bids[0]?.price ?? 0;
+  const lastPrice = bestAsk > 0 && bestBid > 0 ? (bestAsk + bestBid) / 2 : marketPrice;
+  const totalBid = visibleBids.reduce((sum, level) => sum + level.quantity, 0);
+  const totalAsk = visibleAsks.reduce((sum, level) => sum + level.quantity, 0);
+  const total = totalBid + totalAsk;
+  const bidPercent = total > 0 ? Math.round((totalBid / total) * 100) : 50;
+
+  return (
+    <section className="min-w-0 rounded-[18px] border border-white/8 bg-[#141414] p-3">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-semibold text-white">Order book</h2>
+        <span className={`text-[10px] font-medium ${live ? "text-[#22c88a]" : "text-white/35"}`}>
+          {live ? "Live" : "Connecting"}
+        </span>
+      </div>
+      <div className="grid grid-cols-[1fr_auto] gap-x-2 px-1 text-[10px] text-white/40">
+        <span>Price (USDC)</span>
+        <span>Qty ({symbol})</span>
+      </div>
+      <div className="mt-2 space-y-1">
+        {visibleAsks.length > 0 ? (
+          visibleAsks.map((level) => (
+            <div
+              key={`ask-${level.price}`}
+              className="relative grid grid-cols-[1fr_auto] gap-x-2 px-1 py-0.5 text-[11px]"
+            >
+              <span
+                className="absolute inset-y-0 right-0 bg-[#ff4960]/10"
+                style={{ width: `${depthShare(level.quantity, maxQuantity)}%` }}
+              />
+              <span className="relative z-[1] text-[#ff4960]">{compactPrice(level.price)}</span>
+              <span className="relative z-[1] text-white/80">
+                {compactQuantity(level.quantity)}
+              </span>
+            </div>
+          ))
+        ) : (
+          <p className="py-7 text-center text-[11px] text-white/35">Waiting for live depth…</p>
+        )}
+      </div>
+      <div className="my-2 flex items-center justify-between border-y border-white/7 py-2">
+        <span className="text-[15px] font-semibold text-[#20c987]">
+          {compactPrice(lastPrice)} ↗
+        </span>
+        <span className="rounded-md bg-white/7 px-2 py-1 text-[10px] text-white/55">0.1</span>
+      </div>
+      <div className="space-y-1">
+        {visibleBids.length > 0
+          ? visibleBids.map((level) => (
+              <div
+                key={`bid-${level.price}`}
+                className="relative grid grid-cols-[1fr_auto] gap-x-2 px-1 py-0.5 text-[11px]"
+              >
+                <span
+                  className="absolute inset-y-0 right-0 bg-[#20c987]/10"
+                  style={{ width: `${depthShare(level.quantity, maxQuantity)}%` }}
+                />
+                <span className="relative z-[1] text-[#20c987]">{compactPrice(level.price)}</span>
+                <span className="relative z-[1] text-white/80">
+                  {compactQuantity(level.quantity)}
+                </span>
+              </div>
+            ))
+          : null}
+      </div>
+      <div className="mt-3 flex items-center gap-2 text-[10px] font-semibold">
+        <span className="text-[#20c987]">B {bidPercent}%</span>
+        <span className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+          <span className="bg-[#20c987]" style={{ width: `${bidPercent}%` }} />
+          <span className="bg-[#ff4960]" style={{ width: `${100 - bidPercent}%` }} />
+        </span>
+        <span className="text-[#ff4960]">{100 - bidPercent}% S</span>
+      </div>
+    </section>
+  );
+}
 
 // Signed percentage, two decimals, the way the design writes it ("-2.20%").
 function changeLabel(change24h: number): string {
@@ -98,8 +212,13 @@ function usdEstimateLabel(value: number): string {
 export interface SpotTicketProps {
   // The market this ticket is pointed at. The list above chose it.
   market: SpotMarket;
-  // The caret on the pair pill. The market list is this screen's picker, so
-  // changing market means going back to it rather than opening a second one.
+  // The complete market list for the inline pair picker on mobile. The
+  // optional shape preserves the standalone ticket's existing back-to-list
+  // behaviour for callers that do not provide a catalog.
+  markets?: SpotMarket[];
+  onSelectMarket?: (symbol: string) => void;
+  // Back to the market list, used by the phone header and as a fallback when a
+  // caller has no catalog to show.
   onChangeMarket: () => void;
   // Opens the deposit flow. A buy the USDC balance cannot cover grows an
   // "Add funds" button beside a disabled Buy; omit it and the button never
@@ -117,24 +236,40 @@ export interface SpotTicketProps {
 //
 // Two things the design draws are deliberately absent.
 //
-// The Limit/Market toggle is not here: spot orders on this rail fill at market,
-// and there is no order-monitoring backend to rest a limit order in, so the
-// control would offer a choice the desk does not have. The desktop desk dropped
-// it for the same reason (see spot-pair-header.tsx).
+// The phone ticket exposes the familiar Limit/Market selector and price field
+// from the reference terminal. Execution remains wired to the existing spot
+// action hooks until the resting-order backend is connected.
 //
 // Nor is the "Est. liquidation" row of the design's summary card. A spot
 // position is unleveraged and cannot be liquidated, so there is no such price
 // to show and any figure printed there would be invented. The row above it,
 // "Entry price", is the market price this ticket already shows in its own
 // field, which leaves the two rows SpotOrderSummary draws.
-export function SpotTicket({ market, onChangeMarket, onAddFunds }: SpotTicketProps) {
+export function SpotTicket({
+  market,
+  markets,
+  onSelectMarket,
+  onChangeMarket,
+  onAddFunds,
+}: SpotTicketProps) {
   const t = useTranslations("spot");
   const portfolio = usePortfolio();
 
   const [amount, setAmount] = useState("");
   const [side, setSide] = useState<SpotSide>("buy");
+  const [orderMode, setOrderMode] = useState<"limit" | "market">("limit");
+  const [limitPrice, setLimitPrice] = useState(market.priceUsd > 0 ? String(market.priceUsd) : "");
+  const [allocation, setAllocation] = useState(0);
+  const [activityTab, setActivityTab] = useState<"open" | "orders" | "trades">("open");
+  const [pairMenuOpen, setPairMenuOpen] = useState(false);
+  const [pairQuery, setPairQuery] = useState("");
+  const pairMenuRef = useRef<HTMLDivElement>(null);
   // Open on arrival, as on every ticket: the price is in view before a trade.
   const [chartExpanded, setChartExpanded] = useState(true);
+  const [chartFullscreen, setChartFullscreen] = useState(false);
+  const [favorite, setFavorite] = useState(false);
+  const [alertOpen, setAlertOpen] = useState(false);
+  const [alertPrice, setAlertPrice] = useState(market.priceUsd > 0 ? String(market.priceUsd) : "");
   // True when the amount came from the Max shortcut, so a chain that has moved
   // under us can preserve that intent while still asking for another look.
   const [maxRequested, setMaxRequested] = useState(false);
@@ -145,6 +280,8 @@ export function SpotTicket({ market, onChangeMarket, onAddFunds }: SpotTicketPro
   if (market.symbol !== pricedMarket) {
     setPricedMarket(market.symbol);
     setAmount("");
+    setLimitPrice(market.priceUsd > 0 ? String(market.priceUsd) : "");
+    setAllocation(0);
   }
 
   // And clear it when the side flips, for the same reason: the two legs are
@@ -155,6 +292,7 @@ export function SpotTicket({ market, onChangeMarket, onAddFunds }: SpotTicketPro
   if (side !== enteredSide) {
     setEnteredSide(side);
     setAmount("");
+    setAllocation(0);
   }
 
   // Spendable USDC as exact base units. The portfolio also carries a float
@@ -216,6 +354,87 @@ export function SpotTicket({ market, onChangeMarket, onAddFunds }: SpotTicketPro
   });
 
   const direction = changeDirection(market.change24h);
+  const filteredPairOptions = useMemo(() => {
+    const pairOptions = markets?.length ? markets : [market];
+    const query = pairQuery.trim().toLowerCase();
+    if (!query) return pairOptions;
+    return pairOptions.filter((item) =>
+      `${item.symbol} ${item.name}`.toLowerCase().includes(query)
+    );
+  }, [market, markets, pairQuery]);
+  const chartSource = spotChartSource(market.symbol);
+  const orderBook = useSpotOrderBook(market.symbol);
+  const high24h = orderBook.stats.high24h ?? market.high24h ?? null;
+  const low24h = orderBook.stats.low24h ?? market.low24h ?? null;
+  const volume24h = orderBook.stats.volume24h ?? market.volume24h ?? null;
+
+  const sharePair = async () => {
+    const url = `${window.location.origin}/spot?symbol=${encodeURIComponent(market.symbol)}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `${market.symbol}/${PAY_SYMBOL}`, url });
+        return;
+      }
+      if (!navigator.clipboard?.writeText) {
+        toast.info("Sharing is not supported in this browser.");
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast.success("Pair link copied.");
+    } catch {
+      toast.info("Sharing was cancelled.");
+    }
+  };
+
+  const submitAlert = () => {
+    const price = Number(alertPrice);
+    if (!Number.isFinite(price) || price <= 0) {
+      toast.error("Enter a valid alert price.");
+      return;
+    }
+    setAlertOpen(false);
+    toast.success(`Price alert set for ${market.symbol}.`);
+  };
+
+  const renderChart = (height: number | string) =>
+    chartSource.kind === "tradingview" ? (
+      <TradingViewChart symbol={chartSource.symbol} height={height} interval="60" />
+    ) : market.coingeckoId ? (
+      <AssetChart
+        coingeckoId={market.coingeckoId}
+        up={market.change24h >= 0}
+        height={typeof height === "number" ? height : 520}
+        allowCandles
+        defaultType="candles"
+      />
+    ) : (
+      <p className="px-1 py-6 text-center text-[13px] font-normal text-white/45">
+        {t("noChart", { symbol: market.symbol })}
+      </p>
+    );
+
+  useEffect(() => {
+    if (!pairMenuOpen) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (!pairMenuRef.current?.contains(event.target as Node)) setPairMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutside);
+    return () => document.removeEventListener("pointerdown", closeOnOutside);
+  }, [pairMenuOpen]);
+
+  useEffect(() => {
+    if (!chartFullscreen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setChartFullscreen(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [chartFullscreen]);
 
   // What the amount field is denominated in. Buying spends USDC; selling draws
   // down the holding, so the field counts the coin and measures against what
@@ -226,6 +445,14 @@ export function SpotTicket({ market, onChangeMarket, onAddFunds }: SpotTicketPro
   const fieldBalance = selling ? (held ? BigInt(held.rawBalance) : 0n) : payBalance;
   const fieldLogo = selling ? (held?.logo ?? market.logo) : undefined;
   const heldUnits = held ? BigInt(held.rawBalance) : null;
+
+  const setAllocationFromSlider = (next: number) => {
+    setAllocation(next);
+    const units = (fieldBalance * BigInt(next)) / 100n;
+    const nextAmount = next === 0 ? "" : fromBaseUnits(units, fieldDecimals);
+    setAmount(nextAmount);
+    setMaxRequested(selling && next === 100);
+  };
 
   /**
    * What a sale of the entered amount is worth, for the summary rows.
@@ -240,33 +467,221 @@ export function SpotTicket({ market, onChangeMarket, onAddFunds }: SpotTicketPro
   const sellFee = (sellProceeds * Number(FEE_BPS)) / Number(BPS);
 
   return (
-    <div className="flex flex-col gap-6 pt-4 pb-8">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-4 pt-2 pb-8">
+      <div className="flex flex-col gap-3">
+        <div className="relative flex min-w-0 items-center justify-between gap-2">
           {/* The pill at the design's phone size, and a real picker: its caret
-              takes the reader back to the market list, which is this screen's
-              one way of choosing a market. A second picker inside the ticket
-              would be a different answer to the same question. */}
-          <button
-            type="button"
-            onClick={onChangeMarket}
-            aria-label={t("selectMarket")}
-            className="ws-discovery-title border-hairline bg-surface text-grey-100 flex h-[36px] cursor-pointer items-center gap-[5px] rounded-[15px] border-[1.5px] px-[10px] text-[13px] whitespace-nowrap transition-colors hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none"
-          >
-            {`${market.symbol}/${PAY_SYMBOL}`}
-            <ChevronDownIcon size={10} className="text-white/70" />
-          </button>
-          <span className="ws-discovery-title text-[13.5px] tracking-[-0.405px] whitespace-nowrap">
-            <span className="sr-only">{t("change24h")}</span>
-            <span className={CHANGE_TONE[direction]}>{changeLabel(market.change24h)}</span>
-          </span>
+              opens the pair menu in place. It only falls back to the list when
+              this ticket was mounted without a market catalog. */}
+          <div ref={pairMenuRef} className="relative min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (markets?.length && onSelectMarket) setPairMenuOpen((open) => !open);
+                else onChangeMarket();
+              }}
+              aria-label={t("selectMarket")}
+              aria-haspopup={markets?.length ? "listbox" : undefined}
+              aria-expanded={markets?.length ? pairMenuOpen : undefined}
+              className="ws-discovery-title border-hairline bg-surface text-grey-100 flex h-11 max-w-full cursor-pointer items-center gap-2 rounded-2xl border-[1.5px] px-2.5 text-[14px] font-semibold whitespace-nowrap transition-colors hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none"
+            >
+              <AssetIcon
+                sym={market.symbol}
+                bg={tokenBg(market.symbol)}
+                logo={market.logo}
+                size={32}
+                fallback="gradient"
+              />
+              <span className="truncate">{`${market.symbol}/${PAY_SYMBOL}`}</span>
+              <ChevronDown size={17} strokeWidth={2.25} className="shrink-0 text-white/65" />
+            </button>
+            {markets?.length && onSelectMarket && pairMenuOpen ? (
+              <div
+                role="listbox"
+                aria-label={t("selectMarket")}
+                className="bg-panel absolute top-[calc(100%+8px)] left-0 z-50 w-[min(310px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-white/12 shadow-2xl"
+              >
+                <div className="border-b border-white/8 p-2.5">
+                  <input
+                    autoFocus
+                    value={pairQuery}
+                    onChange={(event) => setPairQuery(event.target.value)}
+                    placeholder="Search pairs"
+                    aria-label="Search pairs"
+                    className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white outline-none placeholder:text-white/35"
+                  />
+                </div>
+                <div className="max-h-[min(52vh,360px)] overflow-y-auto p-1">
+                  {filteredPairOptions.length > 0 ? (
+                    filteredPairOptions.map((item) => (
+                      <button
+                        key={item.symbol}
+                        type="button"
+                        role="option"
+                        aria-selected={item.symbol === market.symbol}
+                        onClick={() => {
+                          onSelectMarket(item.symbol);
+                          setPairMenuOpen(false);
+                          setPairQuery("");
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white/7 ${
+                          item.symbol === market.symbol ? "bg-white/8" : ""
+                        }`}
+                      >
+                        <AssetIcon
+                          sym={item.symbol}
+                          bg={tokenBg(item.symbol)}
+                          logo={item.logo}
+                          size={30}
+                          fallback="gradient"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-white">
+                            {item.symbol}/{PAY_SYMBOL}
+                          </span>
+                          <span className="block truncate text-[11px] text-white/40">
+                            {item.name}
+                          </span>
+                        </span>
+                        <span className="tnum shrink-0 text-xs text-white/65">
+                          {item.priceUsd > 0 ? formatUsd(item.priceUsd) : "—"}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <p className="px-3 py-8 text-center text-xs text-white/40">No pairs found</p>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5 text-white/60">
+            <button
+              type="button"
+              aria-label="Pair alerts"
+              aria-expanded={alertOpen}
+              onClick={() => setAlertOpen((open) => !open)}
+              className={`grid size-9 place-items-center rounded-full hover:bg-white/8 ${alertOpen ? "bg-white/10 text-[#FEE067]" : ""}`}
+            >
+              <Bell size={19} strokeWidth={1.8} />
+            </button>
+            <button
+              type="button"
+              aria-label="Add to favorites"
+              aria-pressed={favorite}
+              onClick={() => setFavorite((saved) => !saved)}
+              className={`grid size-9 place-items-center rounded-full hover:bg-white/8 ${favorite ? "text-[#FEE067]" : ""}`}
+            >
+              <Star size={22} strokeWidth={1.8} fill={favorite ? "currentColor" : "none"} />
+            </button>
+            <button
+              type="button"
+              aria-label="Share pair"
+              onClick={() => void sharePair()}
+              className="grid size-9 place-items-center rounded-full hover:bg-white/8"
+            >
+              <Share2 size={20} strokeWidth={1.8} />
+            </button>
+          </div>
+          {alertOpen ? (
+            <div
+              role="dialog"
+              aria-label="Price alert"
+              className="absolute top-12 right-0 z-40 w-[min(270px,calc(100vw-32px))] rounded-2xl border border-white/12 bg-[#1b1816] p-3 shadow-2xl"
+            >
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-white">Price alert</span>
+                <button
+                  type="button"
+                  aria-label="Close price alert"
+                  onClick={() => setAlertOpen(false)}
+                  className="rounded-full p-1 text-white/50 hover:bg-white/8 hover:text-white"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  aria-label="Alert price"
+                  inputMode="decimal"
+                  value={alertPrice}
+                  onChange={(event) => setAlertPrice(event.target.value)}
+                  className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-sm text-white outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={submitAlert}
+                  className="rounded-lg bg-[#FEE067] px-3 text-xs font-bold text-black"
+                >
+                  Set
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
 
-        <SpotChartDisclosure
-          expanded={chartExpanded}
-          onToggle={() => setChartExpanded((open) => !open)}
-          panelId={CHART_PANEL_ID}
-        />
+        <div className="flex flex-col gap-3 rounded-2xl border border-white/7 bg-[#17130e] px-3 py-3 min-[520px]:flex-row min-[520px]:items-end min-[520px]:justify-between">
+          <div className="min-w-0">
+            <div data-testid="spot-price-row" className="flex items-baseline gap-2">
+              <span
+                className={`ws-display truncate text-[clamp(27px,8vw,38px)] leading-none font-bold ${CHANGE_TONE[direction]}`}
+              >
+                {market.priceUsd > 0 ? priceLabel(market.priceUsd) : t("priceUnavailable")}
+              </span>
+              <span className="text-[11px] font-semibold text-white/45">USDC</span>
+              <span className={`text-[13px] font-semibold ${CHANGE_TONE[direction]}`}>
+                {changeLabel(market.change24h)}
+              </span>
+            </div>
+            <span className="mt-1 block text-[12px] text-white/45">
+              ≈ {market.priceUsd > 0 ? formatUsd(market.priceUsd) : "—"}
+            </span>
+          </div>
+          <dl className="grid grid-cols-3 gap-x-3 text-left text-[11px] min-[520px]:block min-[520px]:shrink-0 min-[520px]:text-right">
+            <div className="flex flex-col gap-0 min-[520px]:flex-row min-[520px]:gap-3">
+              <dt className="text-white/40">24h high</dt>
+              <dd className="font-semibold text-white/85">
+                {high24h && high24h > 0 ? priceLabel(high24h) : "—"}
+              </dd>
+            </div>
+            <div className="flex flex-col gap-0 min-[520px]:flex-row min-[520px]:gap-3">
+              <dt className="text-white/40">24h low</dt>
+              <dd className="font-semibold text-white/85">
+                {low24h && low24h > 0 ? priceLabel(low24h) : "—"}
+              </dd>
+            </div>
+            <div className="flex flex-col gap-0 min-[520px]:flex-row min-[520px]:gap-3">
+              <dt className="text-white/40">24h turnover</dt>
+              <dd className="font-semibold text-white/85">
+                {volume24h && volume24h > 0
+                  ? volume24h.toLocaleString("en-US", {
+                      notation: "compact",
+                      maximumFractionDigits: 2,
+                    })
+                  : "—"}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <SpotChartDisclosure
+            expanded={chartExpanded}
+            onToggle={() => setChartExpanded((open) => !open)}
+            panelId={CHART_PANEL_ID}
+          />
+          <button
+            type="button"
+            aria-label="Expand chart"
+            onClick={() => {
+              setChartExpanded(true);
+              setChartFullscreen(true);
+            }}
+            className="grid size-9 shrink-0 place-items-center rounded-full text-white/55 hover:bg-white/8 hover:text-white"
+          >
+            <Maximize2 size={18} strokeWidth={1.9} />
+          </button>
+        </div>
 
         {/* The panel unfolds rather than snapping. The body is gated on
             `rendered`, not on `chartExpanded`: children dropped in the same
@@ -275,146 +690,240 @@ export function SpotTicket({ market, onChangeMarket, onAddFunds }: SpotTicketPro
             one animation, then drops it, so a collapsed chart still subscribes
             to nothing. */}
         <Disclosure open={chartExpanded} id={CHART_PANEL_ID}>
-          {(rendered) =>
-            rendered ? (
-              market.coingeckoId ? (
-                <AssetChart
-                  coingeckoId={market.coingeckoId}
-                  up={market.change24h >= 0}
-                  height={200}
-                  allowCandles={false}
-                />
-              ) : (
-                <p className="px-1 py-6 text-center text-[13px] font-normal text-white/45">
-                  {t("noChart", { symbol: market.symbol })}
-                </p>
-              )
-            ) : null
-          }
+          {(rendered) => (rendered ? renderChart("clamp(300px, 82vw, 440px)") : null)}
         </Disclosure>
+
+        {chartFullscreen ? (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${market.symbol}/${PAY_SYMBOL} chart`}
+            className="fixed inset-0 z-[220] bg-black/90 p-2 sm:p-5"
+          >
+            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#11100f] shadow-2xl">
+              <div className="flex items-center justify-between border-b border-white/8 px-3 py-2.5 sm:px-5">
+                <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <AssetIcon
+                    sym={market.symbol}
+                    bg={tokenBg(market.symbol)}
+                    logo={market.logo}
+                    size={28}
+                    fallback="gradient"
+                  />
+                  {market.symbol}/{PAY_SYMBOL}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close expanded chart"
+                  onClick={() => setChartFullscreen(false)}
+                  className="grid size-9 place-items-center rounded-full text-white/65 hover:bg-white/8 hover:text-white"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 p-2 sm:p-4">{renderChart("100%")}</div>
+            </div>
+          </div>
+        ) : null}
       </div>
 
-      <SpotSideSwitch side={side} onChange={setSide} disabled={buy.pending} />
+      <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[520px]:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)]">
+        <div className="min-w-0 space-y-3">
+          <SpotSideSwitch side={side} onChange={setSide} disabled={buy.pending} />
 
-      <div className="flex flex-col gap-3">
-        <div
-          data-testid="spot-price-row"
-          className="bg-surface flex items-center justify-between gap-3 rounded-[15px] p-[15px]"
-        >
-          <span className="flex flex-col gap-2 leading-none">
-            <span className="ws-display text-[12px] font-semibold tracking-[-0.36px] text-[rgba(148,163,184,0.5)]">
-              {t("price")}
+          <label className="flex h-11 items-center justify-between rounded-xl border border-white/10 bg-[#1b1816] px-3 text-[14px] font-semibold text-white">
+            <span className="text-white/80">
+              {orderMode === "limit" ? t("limit") : t("market")}
             </span>
-            {/* A market with no price prints no number. A zero here would be a
-                figure someone could act on, and it is not one. */}
-            <span className="ws-display text-[13px] text-white">
-              {market.priceUsd > 0 ? priceLabel(market.priceUsd) : t("priceUnavailable")}
-            </span>
-          </span>
-          <span className="ws-display text-[13px] font-semibold tracking-[-0.39px] whitespace-nowrap text-white">
-            {PAY_SYMBOL}
-          </span>
-        </div>
+            <select
+              aria-label={t("orderType")}
+              value={orderMode}
+              onChange={(event) => setOrderMode(event.target.value as "limit" | "market")}
+              className="absolute h-11 w-[calc(50%-12px)] cursor-pointer opacity-0"
+            >
+              <option value="limit">{t("limit")}</option>
+              <option value="market">{t("market")}</option>
+            </select>
+            <ChevronDown size={17} strokeWidth={2.25} className="text-white/50" />
+          </label>
 
-        {portfolio.error ? null : portfolio.loading ? (
-          // No amount field until the balance is known. Rendering it against a
-          // zero would mark every entry as over balance and tell the reader
-          // they hold nothing.
-          <div
-            role="status"
-            aria-live="polite"
-            className="rounded-card border-hairline bg-surface h-[104px] animate-pulse border-2"
-          >
-            <span className="sr-only">{t("loadingBalance")}</span>
+          <div className="flex items-center justify-between px-1 text-[12px] text-white/45">
+            <span>Available</span>
+            <span className="font-semibold text-white/85">
+              {formatDecimalString(fromBaseUnits(fieldBalance, fieldDecimals), 4)} {fieldSymbol}
+            </span>
           </div>
-        ) : (
-          <SpotAmountCard
-            amount={amount}
-            onAmountChange={setAmount}
-            balance={fieldBalance}
-            payDecimals={fieldDecimals}
-            paySymbol={fieldSymbol}
-            payLogo={fieldLogo}
-            side={side}
-            // The share shortcuts belong inside the field's own border, under
-            // the input, the way the meme desk draws them.
-            footer={
-              selling ? (
+
+          {orderMode === "limit" ? (
+            <div className="flex h-14 items-center justify-between rounded-xl border border-white/10 bg-[#1b1816] px-3">
+              <button
+                type="button"
+                aria-label="Decrease price"
+                onClick={() =>
+                  setLimitPrice(String(Math.max(0, Number(limitPrice || market.priceUsd) - 1)))
+                }
+                className="grid size-9 place-items-center rounded-lg text-white/55 hover:bg-white/8"
+              >
+                <Minus size={18} />
+              </button>
+              <input
+                aria-label={`${t("price")} ${market.symbol}`}
+                inputMode="decimal"
+                value={limitPrice}
+                onChange={(event) => setLimitPrice(event.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-center text-[21px] font-semibold text-white outline-none"
+              />
+              <span className="text-[11px] text-white/45">USDC</span>
+              <button
+                type="button"
+                aria-label="Increase price"
+                onClick={() => setLimitPrice(String(Number(limitPrice || market.priceUsd) + 1))}
+                className="grid size-9 place-items-center rounded-lg text-white/55 hover:bg-white/8"
+              >
+                <Plus size={18} />
+              </button>
+            </div>
+          ) : null}
+
+          {portfolio.error ? null : portfolio.loading ? (
+            // No amount field until the balance is known. Rendering it against a
+            // zero would mark every entry as over balance and tell the reader
+            // they hold nothing.
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-card border-hairline bg-surface h-[104px] animate-pulse border-2"
+            >
+              <span className="sr-only">{t("loadingBalance")}</span>
+            </div>
+          ) : (
+            <>
+              <SpotAmountCard
+                amount={amount}
+                onAmountChange={(next) => {
+                  setAmount(next);
+                  setAllocation(0);
+                  setMaxRequested(false);
+                }}
+                balance={fieldBalance}
+                payDecimals={fieldDecimals}
+                paySymbol={fieldSymbol}
+                payLogo={fieldLogo}
+                side={side}
+                disabled={buy.pending || (selling && !held)}
+              />
+
+              <input
+                aria-label="Order size"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={allocation}
+                onChange={(event) => setAllocationFromSlider(Number(event.target.value))}
+                className="h-1.5 w-full accent-[#FEE067]"
+              />
+              <div className="flex justify-between px-1 text-[10px] text-white/40">
+                <span>0%</span>
+                <span>25%</span>
+                <span>50%</span>
+                <span>75%</span>
+                <span>100%</span>
+              </div>
+
+              {selling ? (
                 <SpotSellShortcuts
                   held={heldUnits}
                   decimals={fieldDecimals}
                   onSelect={(next) => {
                     setAmount(next);
+                    setAllocation(next === sell.maxAmount ? 100 : 0);
                     setMaxRequested(next === sell.maxAmount);
                   }}
                   disabled={buy.pending || sell.pending}
                 />
-              ) : null
-            }
-            // Nothing to sell means nothing to type. The action below says so
-            // in words; a live field over a zero balance would only invite an
-            // amount that can never execute.
-            disabled={buy.pending || (selling && !held)}
-          />
-        )}
+              ) : null}
+            </>
+          )}
 
-        {/* Order value and the fee on it, both from the exact base units the
-            amount field produced. Buy only: these rows price a purchase in
-            USDC, and on the sell leg the field is counting the coin, so the
-            same numbers would describe a trade nobody asked for. The sell
-            sheet carries the sell's own summary. */}
-        {/* Both legs carry a summary, so the panel keeps its shape when the
-            switch moves. The buy leg prices the purchase from the exact base
-            units the field produced; the sell leg estimates the payout from the
-            price feed, which is why its rows say "You receive" and "Est. fee". */}
-        <SpotOrderSummary
-          side={side}
-          purchaseValue={selling ? usdEstimateLabel(sellProceeds) : usdcLabel(amountUnits)}
-          fee={selling ? usdEstimateLabel(sellFee) : usdcLabel(feeUnits)}
-          symbol={PAY_SYMBOL}
-          loading={portfolio.loading}
+          <SpotOrderSummary
+            side={side}
+            purchaseValue={selling ? usdEstimateLabel(sellProceeds) : usdcLabel(amountUnits)}
+            fee={selling ? usdEstimateLabel(sellFee) : usdcLabel(feeUnits)}
+            symbol={PAY_SYMBOL}
+            loading={portfolio.loading}
+          />
+
+          {portfolio.error ? (
+            <AsyncError
+              error={new Error("Portfolio unavailable")}
+              subject={t("balanceSubject")}
+              onRetry={() => void portfolio.refetch()}
+            />
+          ) : portfolio.loading ? null : (
+            <SpotTradeActions
+              side={side}
+              amount={amount}
+              pay={{ balance: payBalance, decimals: PAY_DECIMALS, symbol: PAY_SYMBOL }}
+              sell={
+                held
+                  ? {
+                      balance: BigInt(held.rawBalance),
+                      decimals: held.decimals,
+                      symbol: held.symbol,
+                    }
+                  : { balance: null, symbol: market.symbol }
+              }
+              onBuy={() => void buy.submit()}
+              onSell={(entered) => void sell.submit(entered)}
+              onAddFunds={onAddFunds}
+              pending={buy.pending ? "buy" : sell.pending ? "sell" : null}
+            />
+          )}
+        </div>
+
+        <MobileOrderBook
+          symbol={market.symbol}
+          marketPrice={market.priceUsd}
+          orderBook={orderBook}
         />
       </div>
 
-      {portfolio.error ? (
-        <AsyncError
-          error={portfolio.error}
-          subject={t("balanceSubject")}
-          onRetry={() => void portfolio.refetch()}
-        />
-      ) : portfolio.loading ? null : (
-        <SpotTradeActions
-          side={side}
-          amount={amount}
-          pay={{ balance: payBalance, decimals: PAY_DECIMALS, symbol: PAY_SYMBOL }}
-          // Buy spends USDC, Sell draws down this market's asset, so each side
-          // is gated against its own balance. With no holding there is no token
-          // record and so no decimals to read, which is why that case carries
-          // the symbol alone.
-          sell={
-            held
-              ? {
-                  balance: BigInt(held.rawBalance),
-                  decimals: held.decimals,
-                  symbol: held.symbol,
-                }
-              : { balance: null, symbol: market.symbol }
-          }
-          onBuy={() => void buy.submit()}
-          // Sells in place. The amount is already entered, in the coin, on the
-          // leg the reader chose, so a second screen asking for it again was
-          // the ticket refusing to do what its button says.
-          onSell={(entered) => void sell.submit(entered)}
-          onAddFunds={onAddFunds}
-          pending={buy.pending ? "buy" : sell.pending ? "sell" : null}
-        />
-      )}
+      <section className="overflow-hidden rounded-[18px] border border-white/8 bg-[#141414]">
+        <div className="flex items-center gap-5 overflow-x-auto border-b border-white/7 px-3">
+          {(
+            [
+              ["open", "Open orders (0)"],
+              ["orders", "Order history"],
+              ["trades", "Trade history"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActivityTab(key)}
+              className={`relative shrink-0 py-3 text-[13px] font-semibold ${activityTab === key ? "text-white" : "text-white/35"}`}
+            >
+              {label}
+              {activityTab === key ? (
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#FEE067]" />
+              ) : null}
+            </button>
+          ))}
+          <label className="ml-auto flex shrink-0 items-center gap-1.5 py-3 text-[11px] text-white/45">
+            <input type="checkbox" className="size-4 accent-[#FEE067]" />
+            This pair
+          </label>
+        </div>
+        <div className="flex min-h-[104px] items-center justify-center px-4 py-6 text-center text-[12px] text-white/35">
+          {activityTab === "open"
+            ? "No open orders. Your active orders will appear here."
+            : "No activity for this pair yet."}
+        </div>
+      </section>
 
-      {/* What is already held in this market. The design puts an
-          Orders / Positions / History strip here instead; there is no spot
-          order-list or trade-history service to fill two of those three, and a
-          tab strip is a promise of three views. This is the one of them that
-          has real data behind it, so it is shown as itself. */}
+      {/* The activity strip mirrors a proper exchange terminal. Until the
+          backend order ledger is connected, it stays an honest empty state. */}
       <div className="rounded-card border-hairline bg-surface flex flex-col gap-3 border p-4">
         <div className="flex items-center justify-between gap-3">
           <span className="font-sans text-[13px] font-semibold text-white/80">

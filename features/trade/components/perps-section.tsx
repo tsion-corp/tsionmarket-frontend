@@ -42,7 +42,7 @@ export function PerpsSection({ gutter = true, heading = true }: PerpsSectionProp
   // inside a media query, so an unprefixed `pt-0` after it would lose at that
   // width and the padding would come back on exactly the screens this is meant
   // to reclaim space on.
-  const vertical = heading ? "py-4 sm:py-6 lg:py-8" : "pb-4 sm:pb-6 lg:pb-8";
+  const vertical = heading ? "py-4 sm:py-6 lg:py-8" : "pt-3 pb-3 sm:pt-4 sm:pb-4 lg:pt-5 lg:pb-5";
   return (
     <div
       className={`mx-auto w-full max-w-[1920px] ${vertical} sm:px-6 lg:px-8 ${

@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
 import { markKnownUser } from "@/lib/known-user";
 import { Topbar } from "@/components/layout/topbar";
@@ -67,6 +68,10 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
   useClaimReferralFromLink();
 
   const navigate = useAppNavigate();
+  const pathname = usePathname();
+  const compactRail = ["/spot", "/perps", "/rwa", "/meme"].some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`)
+  );
 
   return (
     <div className="min-h-screen bg-black">
@@ -76,11 +81,14 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
         onNavigate={(id) => navigate(id)}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
+        compact={compactRail}
       />
 
       {/* The tab bar sits at the bottom on a phone, so the last section needs
           room to clear it. */}
-      <main className="min-h-screen pb-[92px] md:ml-[248px] md:pb-0">
+      <main
+        className={`min-h-screen pb-[92px] md:pb-0 ${compactRail ? "md:ml-[72px]" : "md:ml-[248px]"}`}
+      >
         <div className="sticky top-0 z-[60]">
           <Topbar onOpenAccount={() => setAccountOpen(true)} />
         </div>
@@ -91,7 +99,11 @@ export function DashboardShell({ nav, activeSection, children }: DashboardShellP
           the note in the component for why it is not one per panel. */}
       <ConnectionBanner />
 
-      <TabBar items={nav} activeSection={activeSection} onNavigate={navigate} />
+      <TabBar
+        activeSection={activeSection}
+        onNavigate={navigate}
+        onOpenMenu={() => setMenuOpen(true)}
+      />
 
       <SupportButton />
 

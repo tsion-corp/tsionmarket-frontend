@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssetIcon } from "@/components/ui/asset-icon";
 import { SearchIcon } from "@/components/ui/icons";
 import { FlashPrice } from "@/features/trade/components/flash-price";
@@ -26,6 +26,14 @@ interface HyperliquidAssetPickerProps {
   /** Real measured width of the chart column (compact mode only) — the
    *  dropdown matches it instead of a fixed guessed width. */
   dropdownWidth?: number;
+  /** Adds Spot-style persistent search above the pair card. */
+  showSearch?: boolean;
+  /** Optional live price/change content rendered inside the pair card. */
+  trailing?: ReactNode;
+  /** Constrains the persistent search field without constraining the pair card. */
+  searchClassName?: string;
+  /** Constrains the market card while keeping the search field independent. */
+  pairClassName?: string;
 }
 
 interface MarketRow {
@@ -70,7 +78,12 @@ export function HyperliquidAssetPicker({
   loading,
   compact = false,
   dropdownWidth,
+  showSearch = false,
+  trailing,
+  searchClassName,
+  pairClassName,
 }: HyperliquidAssetPickerProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("all");
@@ -88,6 +101,32 @@ export function HyperliquidAssetPicker({
 
   const asset = assets.find((a) => a.symbol === selected) ?? assets[0] ?? null;
   const mark = asset ? Number(prices[asset.symbol] ?? 0) : 0;
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+      setSearch("");
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      setSearch("");
+    };
+    const closeOnWindowBlur = () => {
+      setOpen(false);
+      setSearch("");
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePress, true);
+    document.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("blur", closeOnWindowBlur);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePress, true);
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("blur", closeOnWindowBlur);
+    };
+  }, [open]);
 
   const rows = useMemo(() => {
     const built: MarketRow[] = assets.map((a) => {
@@ -122,12 +161,40 @@ export function HyperliquidAssetPicker({
   };
 
   return (
-    <div className={compact ? "relative" : "ws-card relative p-4 sm:p-5"}>
-      <div className="flex items-center gap-3">
+    <div
+      ref={rootRef}
+      className={
+        showSearch ? "relative w-full" : compact ? "relative" : "ws-card relative p-4 sm:p-5"
+      }
+    >
+      {showSearch ? (
+        <div
+          className={`flex h-12 items-center gap-2 rounded-full border border-white/15 bg-white/[0.035] px-4 text-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ${searchClassName ?? "w-full"}`}
+        >
+          <SearchIcon size={18} />
+          <input
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            placeholder="Search markets"
+            aria-label="Search markets"
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-white outline-none placeholder:text-white/45"
+          />
+        </div>
+      ) : null}
+
+      <div
+        className={`flex w-full flex-wrap items-center gap-3 ${pairClassName ?? ""} ${
+          showSearch ? "mt-3 rounded-2xl border border-white/12 bg-white/[0.025] px-4 py-3.5" : ""
+        }`}
+      >
         <AssetIcon
           sym={asset?.symbol ?? "?"}
           bg={tokenBg(asset?.symbol ?? "?")}
-          size={compact ? 28 : 34}
+          size={compact && showSearch ? 36 : compact ? 28 : 34}
           fallback="gradient"
         />
         <button
@@ -143,12 +210,19 @@ export function HyperliquidAssetPicker({
           className="flex min-w-0 cursor-pointer items-center gap-2 text-left disabled:cursor-default"
         >
           {compact ? (
-            <div className="flex items-center gap-1.5 font-sans text-[15px] font-semibold whitespace-nowrap sm:text-[17px]">
-              {asset ? hlPairLabel(asset.symbol) : loading ? "Loading…" : "No markets"}
-              {assets.length > 0 ? (
-                <span aria-hidden className="text-white/40">
-                  ▾
-                </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 font-sans text-[15px] font-semibold whitespace-nowrap sm:text-[17px]">
+                {asset ? hlPairLabel(asset.symbol) : loading ? "Loading…" : "No markets"}
+                {assets.length > 0 ? (
+                  <span aria-hidden className="text-white/40">
+                    ▾
+                  </span>
+                ) : null}
+              </div>
+              {showSearch ? (
+                <div className="mt-0.5 text-[11px] text-white/45 sm:text-xs">
+                  Perpetual market{asset ? ` · ${asset.maxLeverage}x max leverage` : ""}
+                </div>
               ) : null}
             </div>
           ) : (
@@ -167,32 +241,37 @@ export function HyperliquidAssetPicker({
             </div>
           )}
         </button>
-        {compact ? null : (
-          <div className="ml-auto text-right">
-            <FlashPrice value={mark} className="ws-display tnum block text-[16px] sm:text-[19px]">
-              {mark > 0 ? formatUsd(mark) : "—"}
-            </FlashPrice>
-          </div>
-        )}
+        {trailing ??
+          (!compact ? (
+            <div className="ml-auto text-right">
+              <FlashPrice value={mark} className="ws-display tnum block text-[16px] sm:text-[19px]">
+                {mark > 0 ? formatUsd(mark) : "—"}
+              </FlashPrice>
+            </div>
+          ) : null)}
       </div>
 
       {open ? (
         <div
           style={compact && dropdownWidth ? { width: dropdownWidth } : undefined}
           className={`bg-panel absolute top-full z-20 mt-2 overflow-hidden rounded-2xl border border-white/12 shadow-[0_28px_70px_-24px_rgba(0,0,0,0.9)] ${
-            compact ? `left-0 max-w-[90vw] ${dropdownWidth ? "" : "w-[600px]"}` : "inset-x-4"
+            compact
+              ? `left-0 max-w-[calc(100vw-24px)] ${dropdownWidth ? "" : "w-[min(600px,calc(100vw-24px))]"}`
+              : "inset-x-4"
           }`}
         >
-          <div className="flex items-center gap-2 border-b border-white/8 px-3.5 py-2.5">
-            <SearchIcon />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search markets"
-              autoFocus
-              className="min-w-0 flex-1 bg-transparent text-[13.5px] font-normal text-white outline-none"
-            />
-          </div>
+          {!showSearch ? (
+            <div className="flex items-center gap-2 border-b border-white/8 px-3.5 py-2.5">
+              <SearchIcon />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search markets"
+                autoFocus
+                className="min-w-0 flex-1 bg-transparent text-[13.5px] font-normal text-white outline-none"
+              />
+            </div>
+          ) : null}
           {availableCategories.length > 1 ? (
             <div className="flex items-center gap-1.5 overflow-x-auto border-b border-white/8 px-3.5 py-2">
               <button
@@ -218,15 +297,15 @@ export function HyperliquidAssetPicker({
               ))}
             </div>
           ) : null}
-          <div className="overflow-x-auto">
-            <div className="min-w-[560px]">
-              <div className="grid grid-cols-[1.6fr_1fr_1fr_0.9fr_1fr_1fr] gap-2 px-3.5 py-2 text-[10.5px] font-normal text-white/40">
+          <div className="min-w-0 overflow-x-hidden">
+            <div className="min-w-0 sm:min-w-[560px]">
+              <div className="grid grid-cols-[minmax(0,1.4fr)_auto_auto] gap-2 px-3.5 py-2 text-[10.5px] font-normal text-white/40 sm:grid-cols-[1.6fr_1fr_1fr_0.9fr_1fr_1fr]">
                 <span>Market</span>
                 <span className="text-right">Last Price</span>
                 <span className="text-right">24h Change</span>
-                <span className="text-right">Funding</span>
-                <span className="text-right">Volume</span>
-                <span className="text-right">Open Interest</span>
+                <span className="hidden text-right sm:block">Funding</span>
+                <span className="hidden text-right sm:block">Volume</span>
+                <span className="hidden text-right sm:block">Open Interest</span>
               </div>
               <div className="max-h-[320px] overflow-y-auto">
                 {rows.length === 0 ? (
@@ -238,7 +317,7 @@ export function HyperliquidAssetPicker({
                     <button
                       key={row.asset.id}
                       onClick={() => pick(row.asset.symbol)}
-                      className="grid w-full cursor-pointer grid-cols-[1.6fr_1fr_1fr_0.9fr_1fr_1fr] items-center gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-white/6"
+                      className="grid w-full cursor-pointer grid-cols-[minmax(0,1.4fr)_auto_auto] items-center gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-white/6 sm:grid-cols-[1.6fr_1fr_1fr_0.9fr_1fr_1fr]"
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
                         <AssetIcon
@@ -268,7 +347,7 @@ export function HyperliquidAssetPicker({
                           : "—"}
                       </span>
                       <span
-                        className={`tnum text-right text-[12px] ${
+                        className={`tnum hidden text-right text-[12px] sm:block ${
                           row.fundingPct == null
                             ? "text-white/40"
                             : row.fundingPct >= 0
@@ -278,10 +357,10 @@ export function HyperliquidAssetPicker({
                       >
                         {row.fundingPct != null ? `${row.fundingPct.toFixed(4)}%` : "—"}
                       </span>
-                      <span className="tnum text-right text-[12.5px] text-white/70">
+                      <span className="tnum hidden text-right text-[12.5px] text-white/70 sm:block">
                         {row.volumeUsd != null ? formatCompactUsd(row.volumeUsd) : "—"}
                       </span>
-                      <span className="tnum text-right text-[12.5px] text-white/70">
+                      <span className="tnum hidden text-right text-[12.5px] text-white/70 sm:block">
                         {row.openInterestUsd != null ? formatCompactUsd(row.openInterestUsd) : "—"}
                       </span>
                     </button>

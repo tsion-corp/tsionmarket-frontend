@@ -1,10 +1,10 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { useRequireSession } from "@/hooks/use-require-session";
 import { useSignedIn } from "@/hooks/use-signed-in";
 import { useTranslations } from "next-intl";
+import { MemeChart } from "@/features/trade/components/meme-chart";
 
 import {
   MemeDesktopBoard,
@@ -37,7 +37,6 @@ import {
   type TradePhase,
 } from "@/features/trade/hooks/use-meme-trade";
 import { useRiskConsent } from "@/features/trade/hooks/use-risk-consent";
-import { useCoingeckoId } from "@/hooks/use-coingecko-id";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useMarketHandoff } from "@/hooks/use-market-handoff";
 import { usePortfolio } from "@/hooks/use-portfolio";
@@ -54,9 +53,8 @@ import { scopeOf } from "@/lib/portfolio/fresh-scope";
 import { displaySymbol } from "@/lib/buy";
 import { friendlyError } from "@/lib/errors";
 import { compactUsd, isValidTradeAmount, type MemeToken, type SwapPreview } from "@/lib/meme/api";
-import { chartUp, platformFeeText } from "@/lib/meme/format";
-import { SOLANA_CHAIN_ID, chainSlug, networkOf } from "@/lib/meme/chain";
-import { memeChartSource } from "@/lib/meme/chart-source";
+import { platformFeeText } from "@/lib/meme/format";
+import { SOLANA_CHAIN_ID, networkOf } from "@/lib/meme/chain";
 import { buyFunding, estimateReceive, type BuyFunding } from "@/lib/meme/funding";
 import { exceedsHeld } from "@/lib/meme/sell-amount";
 import { toast } from "@/lib/toast";
@@ -82,19 +80,8 @@ const PREVIEW_DEBOUNCE_MS = 600;
 // decimals, whatever the coin's own precision.
 const USD_DECIMALS = 6;
 
-// The drawing area, and the height the whole chart area comes to once
-// AssetChart's own range row is counted on top of it. The second figure is only
-// ever used to hold that much space open while the coin's chart id resolves and
-// when there is no chart to draw, so the rail does not jump as either settles.
+// The drawing area used by the embedded pool terminal.
 const CHART_DRAW_HEIGHT = 186;
-const CHART_AREA_HEIGHT = 248;
-
-// The chart pulls lightweight-charts (~168KB), so it loads as its own chunk
-// after the desk rather than inside the page's first bundle. The spot desk and
-// the modal host load their charts the same way.
-const AssetChart = dynamic(() => import("@/components/ui/asset-chart").then((m) => m.AssetChart), {
-  ssr: false,
-});
 
 // compactUsd renders an em dash for anything it cannot show, null included, and
 // a dash in the metrics panel reads as a real figure rather than as a missing
@@ -110,59 +97,13 @@ function pairLabelFor(token: MemeToken): string {
   return `${displaySymbol(token.symbol ?? "") || "?"}/USDC`;
 }
 
-// A coin's chart, mounted only while the rail's chart row is open, so a
-// collapsed chart resolves no id and subscribes to no series.
-//
-// Nothing is drawn around it. The rail is already a bordered panel, so the card
-// this used to sit in (ChartPanelShell paints a surface, a hairline border, a
-// rounded corner and an inset top highlight) read as a card inside a card. The
-// spot desk mounts AssetChart straight into its ticket panel, and that is the
-// reading asked for here, so the shell is gone from this screen.
-//
-// Its states are not. Two of them belonged to the id lookup and are drawn here:
-// the lookup in flight, and a coin CoinGecko does not list. The shell's error
-// state was already unreachable, because the resolver answers { id: null } on
-// every failure rather than throwing, and that null lands in the same place as
-// a miss. Everything past the id, the series loading, failing or coming back
-// empty, is AssetChart's own, and it also draws the range row the design puts
-// above the chart.
+// A coin's chart, mounted only while the rail's chart row is open. Pool-backed
+// tokens use the exact pool source through our own chart renderer; CoinGecko
+// remains the fallback for listed tokens without a pool.
 function MemeDeskChart({ token }: { token: MemeToken }) {
-  const t = useTranslations("meme");
-  // CoinGecko's asset platform ids are the same two slugs the trade service
-  // uses for these chains.
-  const { id, loading: resolving } = useCoingeckoId(chainSlug(token.chainId), token.address);
-  // The pool charts whether or not the listing lookup lands, so the chart no
-  // longer waits on it: a token with a pairAddress has a source from the first
-  // render. Only a token with neither a pool nor an id waits, and only to find
-  // out which of "no chart" and "not yet" it is.
-  const source = memeChartSource(token, id);
-  const loading = source === null && resolving;
-  // A change the service did not publish is not a gain: the chart draws neutral.
-  const up = chartUp(token.priceChange24hPercent);
-
   return (
     <div data-region="meme-chart">
-      {loading ? (
-        <div role="status" aria-live="polite" style={{ height: CHART_AREA_HEIGHT }}>
-          <span className="sr-only">{t("loading")}</span>
-          <div aria-hidden="true" className="size-full animate-pulse rounded-[14px] bg-white/6" />
-        </div>
-      ) : source ? (
-        <AssetChart
-          coingeckoId={null}
-          source={source}
-          up={up}
-          height={CHART_DRAW_HEIGHT}
-          allowCandles={false}
-        />
-      ) : (
-        <div
-          style={{ height: CHART_AREA_HEIGHT }}
-          className="grid place-items-center px-5 text-center text-[13.5px] font-normal text-white/45"
-        >
-          {t("noChart")}
-        </div>
-      )}
+      <MemeChart token={token} height={CHART_DRAW_HEIGHT} />
     </div>
   );
 }

@@ -146,6 +146,35 @@ body {
   overflow-x: hidden;
 }
 
+/* The exchange terminal gives the chart every pixel left by the viewport.
+   Keep this selector in CSS rather than encoding an attribute selector inside
+   a Tailwind arbitrary utility: PostCSS/Tailwind can otherwise emit an invalid
+   selector when the attribute value contains an equals sign. */
+.perps-chart-stretch > * {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+.perps-chart-stretch > * > *,
+.perps-chart-stretch [data-region="chart-panel-frame"] > * {
+  min-height: 0;
+}
+
+.perps-chart-stretch [data-region="chart-panel-frame"] {
+  height: 100% !important;
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+.perps-chart-stretch [data-region="chart-panel-frame"] iframe {
+  display: block;
+  height: 100% !important;
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
 /* The Chess setup dialog is rendered inside an iframe. Parent-level floating
    controls must yield while it is open or they cover its close and submit actions. */
 body:has([data-chess-setup-open]) [data-support-launcher] {
@@ -1460,6 +1489,49 @@ body:has([data-chess-setup-open]) [data-support-launcher] {
 
 @media (prefers-reduced-motion: reduce) {
   .ws-name-float {
+    animation: none;
+  }
+}
+
+/* The portfolio balance card's cloud bank is a living background, not a
+   sticker. The layer is overscanned in the card so it can travel visibly
+   without exposing an edge or a seam. */
+@keyframes ws-portfolio-cloud-drift {
+  0%,
+  100% {
+    transform: translate3d(-3%, 0, 0);
+  }
+  50% {
+    transform: translate3d(3%, 0, 0);
+  }
+}
+
+.ws-portfolio-clouds-drift {
+  animation: ws-portfolio-cloud-drift 10s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Mobile carries the full sky in one image. A little extra width gives this
+   image room to glide inside the clipped card while keeping the card edges
+   covered throughout the loop. */
+@keyframes ws-portfolio-sky-drift {
+  0%,
+  100% {
+    transform: translate3d(-4%, 0, 0);
+  }
+  50% {
+    transform: translate3d(4%, 0, 0);
+  }
+}
+
+.ws-portfolio-sky-drift {
+  animation: ws-portfolio-sky-drift 12s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-portfolio-clouds-drift,
+  .ws-portfolio-sky-drift {
     animation: none;
   }
 }

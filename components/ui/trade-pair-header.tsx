@@ -1,7 +1,8 @@
 "use client";
 
 import type { ChangeDirection } from "@/components/ui/asset-table-row";
-import { ChartLineIcon, ChevronDownIcon, ChevronDownSoftIcon } from "@/components/ui/icons";
+import { ChartLine } from "lucide-react";
+import { ChevronDownIcon } from "@/components/ui/icons";
 
 // Gain and loss use the semantic price tokens, not the Buy/Sell action colours.
 //
@@ -98,7 +99,7 @@ export function PairSelector({ pair, onSelectPair, menuOpen = false, label }: Pa
     >
       {pair}
       <span className="sr-only">{label}</span>
-      <ChevronDownIcon size={11} className="text-white/70" />
+      <ChevronDownIcon size={11.2425} className="text-white/70" />
     </button>
   );
 }
@@ -121,7 +122,7 @@ export function ChartDisclosure({ expanded, onToggle, panelId, label }: ChartDis
           is --color-kash. The label beside them stays white. */}
       <span className="flex items-center gap-[4.5px]">
         <span aria-hidden className="bg-kash size-[3.5px] shrink-0 rounded-full" />
-        <ChartLineIcon className="text-kash shrink-0" />
+        <ChartLine size={15} strokeWidth={2} className="text-kash shrink-0" />
         {label}
       </span>
       {/* The chevron gets a box wider than the mark, so the row keeps the
@@ -133,7 +134,7 @@ export function ChartDisclosure({ expanded, onToggle, panelId, label }: ChartDis
         aria-hidden
         className={`flex size-[17.988px] shrink-0 items-center justify-center transition-transform ${expanded ? "rotate-180" : "rotate-0"}`}
       >
-        <ChevronDownSoftIcon size={11.2425} className="text-white/70" />
+        <ChevronDownIcon size={11.2425} className="text-white/70" />
       </span>
     </button>
   );

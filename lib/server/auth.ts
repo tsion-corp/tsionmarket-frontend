@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import type { User } from "@privy-io/node";
 import { getPrivyClient } from "@/lib/server/privy";
 import { decaneConfigured, getDecaneClient } from "@/lib/server/decane";
+import { clerkConfigured, clerkWalletAddresses, verifyClerkAccessToken } from "@/lib/server/clerk";
 
 export interface AccessClaims {
   /**
@@ -13,11 +14,17 @@ export interface AccessClaims {
    * that rots. Mirrors IdentityContext.provider in the backend's shared
    * verifier.
    */
-  provider: "privy" | "decane";
+  provider: "privy" | "decane" | "clerk";
   userId: string;
   sessionId: string;
   issuedAt: number;
   expiration: number;
+  /**
+   * The provider's own id for the user when it differs from userId (Clerk's
+   * `user_…` id; userId is the platform uid from the `uid` claim). Only the
+   * routes that talk to the provider's own API need it.
+   */
+  providerSubject?: string;
 }
 
 // The cookie Privy's browser SDK sets alongside the access token it keeps in
@@ -34,11 +41,20 @@ export const ACCESS_TOKEN_COOKIE = "privy-token";
 // client-side by DecaneTokenBridge.
 export const DECANE_ACCESS_TOKEN_COOKIE = "decane-token";
 
+// Clerk sets its session cookie itself (Path=/), so document navigations —
+// the chess iframe included — carry a Clerk session with no bridge to write.
+export const CLERK_SESSION_COOKIE = "__session";
+
 // The session token a cookie jar carries, whichever provider wrote it. One
 // helper so the three readers (this module, lib/server/session, the chess
 // proxy's forwardAuthHeaders) cannot drift apart.
 export function accessTokenFromCookie(read: (name: string) => string | undefined): string | null {
-  return read(ACCESS_TOKEN_COOKIE) ?? read(DECANE_ACCESS_TOKEN_COOKIE) ?? null;
+  return (
+    read(ACCESS_TOKEN_COOKIE) ??
+    read(DECANE_ACCESS_TOKEN_COOKIE) ??
+    read(CLERK_SESSION_COOKIE) ??
+    null
+  );
 }
 const IDENTITY_TOKEN_COOKIE = "privy-id-token";
 
@@ -123,15 +139,19 @@ async function verifyWithDecane(token: string): Promise<AccessClaims | null> {
   }
 }
 
-// Verifies an access token from either issuer. During the Privy to Decane
-// migration window both are trusted: Decane first, since it is the app's
-// identity, then Privy for the migration flow's legacy calls.
+// Verifies an access token from any trusted issuer. During the migration
+// windows all three are trusted: Decane first (the live sign-in for existing
+// users), then Clerk (migrated and new users), then Privy for the migration
+// flow's legacy calls.
 //
 // Shared by the request path below and the cookie path Server Components use
-// (lib/server/session.ts), so both accept exactly the same tokens — including
-// Decane ones, which is why this is not Privy-only as it was on main.
+// (lib/server/session.ts), so both accept exactly the same tokens.
 export async function verifyAccessToken(token: string): Promise<AccessClaims | null> {
-  return (await verifyWithDecane(token)) ?? verifyWithPrivy(token);
+  return (
+    (await verifyWithDecane(token)) ??
+    (await verifyClerkAccessToken(token)) ??
+    verifyWithPrivy(token)
+  );
 }
 
 // Verifies the caller's access token. Returns null when the request carries no
@@ -227,6 +247,18 @@ export async function getRequestIdentity(
         // Address fetch failed; fall through to the Privy path, which will
         // return null for a Decane token and leave the caller unauthenticated
         // rather than half-identified.
+      }
+    }
+    if (clerkConfigured()) {
+      const clerkClaims = await verifyClerkAccessToken(token);
+      if (clerkClaims) {
+        const addresses = await clerkWalletAddresses(token);
+        if (!addresses) return null;
+        return {
+          userId: clerkClaims.userId,
+          evmAddress: addresses.evmAddress,
+          solanaAddress: addresses.solanaAddress,
+        };
       }
     }
     const user = await getRequestUser(req, claims);
