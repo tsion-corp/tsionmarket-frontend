@@ -50,13 +50,15 @@ function paramsFor(source: ChartSource, range: ChartRange, type: string): URLSea
   return params;
 }
 
-// The whole source, not just an id. Two sources can hold the same token and
-// must not share a cache entry.
+// The whole source, including the optional listing id. A pool can be asked
+// before its CoinGecko fallback resolves; when that id arrives the query must
+// get a new cache key so a failed/empty pool response does not permanently
+// suppress the listing fallback.
 function keyFor(source: ChartSource | null): unknown {
   if (source === null) return null;
   return source.kind === "coingecko"
     ? ["coingecko", source.id]
-    : ["pool", source.chain, source.pool, source.token];
+    : ["pool", source.chain, source.pool, source.token, source.id ?? null];
 }
 
 export function useChart(

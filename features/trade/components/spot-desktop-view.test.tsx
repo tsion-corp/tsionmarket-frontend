@@ -154,9 +154,7 @@ describe("SpotDesktopView chart", () => {
     renderDesk();
     const disclosure = within(ticket()).getByRole("button", { name: /View Chart/ });
     expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(
-      within(ticket()).getByText("No chart for T0 yet. You can still trade it.")
-    ).toBeInTheDocument();
+    expect(screen.getByText("No chart for T0 yet. You can still trade it.")).toBeInTheDocument();
 
     fireEvent.click(disclosure);
     expect(disclosure).toHaveAttribute("aria-expanded", "false");

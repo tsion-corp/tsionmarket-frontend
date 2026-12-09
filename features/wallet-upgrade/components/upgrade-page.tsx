@@ -1,15 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { UserButton, useAuth, useUser } from "@clerk/nextjs";
+import { useSocialAuth } from "decane-connect-kit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AccountAvatar } from "@/components/ui/account-avatar";
 import { ArkMark } from "@/components/ui/ark-mark";
+import { AppChromeProvider, useAppChrome } from "@/components/layout/app-chrome";
+import { Sidebar } from "@/components/layout/sidebar";
+import { TabBar } from "@/components/layout/tab-bar";
 import { BRAND } from "@/lib/brand";
-import { ArrowRightIcon, CheckIcon, LockIcon, ShieldIcon, WalletIcon } from "@/components/ui/icons";
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  LockIcon,
+  ShieldIcon,
+  WalletIcon,
+} from "@/components/ui/icons";
 import { useAuthSession } from "@/hooks/use-auth-session";
-import { openSignIn } from "@/hooks/use-sign-in";
+import { useAppNavigate } from "@/hooks/use-app-navigate";
+import { openSignInAs } from "@/hooks/use-sign-in";
 import type { WalletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
 import { useDecaneAccount } from "../hooks/use-decane-account";
 import { useMoveScan } from "../hooks/use-move-funds";
@@ -36,22 +49,53 @@ import { WalletPanel, useWalletState } from "./wallet-panel";
 
 export function UpgradePage({ config }: { config: WalletUpgradeConfig }) {
   return (
-    <main className="relative min-h-screen overflow-hidden bg-black text-white">
-      {/* A soft light from above, so the page has depth without a picture. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(70%_100%_at_50%_0%,rgba(212,212,216,0.14),transparent_72%)]"
+    <AppChromeProvider>
+      <UpgradeChrome config={config} />
+    </AppChromeProvider>
+  );
+}
+
+function UpgradeChrome({ config }: { config: WalletUpgradeConfig }) {
+  const { nav, activeSection } = useAppChrome();
+  const navigate = useAppNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const router = useRouter();
+  const goBack = () => {
+    if (window.history.length > 1) router.back();
+    else router.push("/portfolio");
+  };
+
+  return (
+    <div className="min-h-screen bg-black">
+      <Sidebar
+        items={nav}
+        activeSection={activeSection}
+        onNavigate={navigate}
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
       />
-      <div className="relative mx-auto w-full max-w-[1080px] px-5 pt-6 pb-24 sm:px-8 lg:pt-9">
-        {config.blockedReason ? (
-          <Blocked config={config} />
-        ) : config.auth === "clerk" ? (
-          <Flow config={config} />
-        ) : (
-          <DecaneFlow config={config} />
-        )}
-      </div>
-    </main>
+      <main className="relative min-h-screen overflow-hidden bg-black pb-[92px] text-white md:ml-[248px] md:pb-0">
+        {/* A soft light from above, so the page has depth without a picture. */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(70%_100%_at_50%_0%,rgba(212,212,216,0.14),transparent_72%)]"
+        />
+        <div className="relative mx-auto w-full max-w-[1080px] px-5 pt-6 pb-24 sm:px-8 lg:pt-9">
+          {config.blockedReason ? (
+            <Blocked config={config} onBack={goBack} />
+          ) : config.auth === "clerk" ? (
+            <Flow config={config} onBack={goBack} />
+          ) : (
+            <DecaneFlow config={config} onBack={goBack} />
+          )}
+        </div>
+      </main>
+      <TabBar
+        activeSection={activeSection}
+        onNavigate={navigate}
+        onOpenMenu={() => setMenuOpen(true)}
+      />
+    </div>
   );
 }
 
@@ -82,10 +126,26 @@ function EnvironmentPill({ config }: { config: WalletUpgradeConfig }) {
   );
 }
 
-function TopBar({ config, right }: { config: WalletUpgradeConfig; right?: React.ReactNode }) {
+function TopBar({
+  config,
+  right,
+  onBack,
+}: {
+  config: WalletUpgradeConfig;
+  right?: React.ReactNode;
+  onBack: () => void;
+}) {
   return (
     <header className="flex items-center justify-between gap-4">
       <div className="flex items-center gap-4">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back"
+          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-white/12 bg-white/6 text-white/75 transition-colors hover:bg-white/12 hover:text-white"
+        >
+          <ChevronLeftIcon size={18} />
+        </button>
         <ArkMark height={20} />
         <span className="hidden h-4 w-px bg-white/15 sm:block" />
         <span className="hidden text-[13px] text-white/45 sm:block">Wallet upgrade</span>
@@ -98,10 +158,10 @@ function TopBar({ config, right }: { config: WalletUpgradeConfig; right?: React.
   );
 }
 
-function Blocked({ config }: { config: WalletUpgradeConfig }) {
+function Blocked({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => void }) {
   return (
     <>
-      <TopBar config={config} />
+      <TopBar config={config} onBack={onBack} />
       <div className="mx-auto mt-24 max-w-md text-center">
         <h1 className={TITLE}>The wallet upgrade is switched off</h1>
         <p role="alert" className={`${NOTICE.error} mt-6 text-left`}>
@@ -149,7 +209,7 @@ function Trust() {
   );
 }
 
-function Flow({ config }: { config: WalletUpgradeConfig }) {
+function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => void }) {
   const clerk = useAuth();
   const { user } = useUser();
   const decane = useAuthSession();
@@ -215,6 +275,11 @@ function Flow({ config }: { config: WalletUpgradeConfig }) {
     status.isSuccess &&
     !status.data.linked;
 
+  // Do not make people understand that there are two providers. Once the new
+  // sign-in is complete, ask one plain-language question before showing the
+  // technical linking steps.
+  const needsAccountPath = showStartFresh && status.data.method === null;
+
   const stepNumber = next ? steps.findIndex((s) => s.id === next.id) + 1 : steps.length;
   // The wallet card stays on screen once it exists, as a quiet summary beside
   // whatever the current step is.
@@ -226,6 +291,7 @@ function Flow({ config }: { config: WalletUpgradeConfig }) {
       config={config}
       steps={steps}
       next={next}
+      onBack={onBack}
       right={
         <div className="flex items-center gap-2.5" data-testid="clerk-profile">
           {clerk.isLoaded && clerk.isSignedIn ? (
@@ -245,31 +311,42 @@ function Flow({ config }: { config: WalletUpgradeConfig }) {
         <Skeleton />
       ) : (
         <>
-          <Focus
-            config={config}
-            step={next}
-            stepNumber={stepNumber}
-            total={steps.length}
-            uid={uid}
-            link={{ pending: link.isPending, error: link.error, run: () => link.mutate() }}
-            moveFunds={
-              config.moveFundsAvailable && hasWallet && destinations && decane.authenticated ? (
-                <MoveFundsPanel
-                  config={config}
-                  linked={linkedAddresses}
-                  destinations={destinations}
-                />
-              ) : null
-            }
-          />
-          {next && ["clerk", "decane", "link"].includes(next.id) ? <Trust /> : null}
-          {showStartFresh ? (
-            <StartFresh
+          {needsAccountPath ? (
+            <AccountPathChoice
               pending={provision.isPending}
               error={provision.error}
-              run={() => provision.mutate()}
+              onMigrate={() => openSignInAs("decane")}
+              onStartFresh={() => provision.mutate()}
             />
-          ) : null}
+          ) : (
+            <>
+              <Focus
+                config={config}
+                step={next}
+                stepNumber={stepNumber}
+                total={steps.length}
+                uid={uid}
+                link={{ pending: link.isPending, error: link.error, run: () => link.mutate() }}
+                moveFunds={
+                  config.moveFundsAvailable && hasWallet && destinations && decane.authenticated ? (
+                    <MoveFundsPanel
+                      config={config}
+                      linked={linkedAddresses}
+                      destinations={destinations}
+                    />
+                  ) : null
+                }
+              />
+              {next && ["clerk", "decane", "link"].includes(next.id) ? <Trust /> : null}
+              {showStartFresh ? (
+                <StartFresh
+                  pending={provision.isPending}
+                  error={provision.error}
+                  run={() => provision.mutate()}
+                />
+              ) : null}
+            </>
+          )}
           {showWalletBelow && uid ? <WalletPanel uid={uid} /> : null}
           {status.isError ? (
             <p role="alert" className={NOTICE.warn}>
@@ -287,7 +364,7 @@ function Flow({ config }: { config: WalletUpgradeConfig }) {
  * account: the Decane session already carries the platform id, so the wallet
  * service reads it directly and nothing needs linking.
  */
-function DecaneFlow({ config }: { config: WalletUpgradeConfig }) {
+function DecaneFlow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => void }) {
   const session = useAuthSession();
   const account = useDecaneAccount();
   const uid = session.userId;
@@ -328,6 +405,7 @@ function DecaneFlow({ config }: { config: WalletUpgradeConfig }) {
       config={config}
       steps={steps}
       next={next}
+      onBack={onBack}
       right={session.authenticated ? <AccountChip session={session} /> : null}
     >
       {loading ? (
@@ -385,18 +463,20 @@ function Layout({
   config,
   steps,
   next,
+  onBack,
   right,
   children,
 }: {
   config: WalletUpgradeConfig;
   steps: ReadonlyArray<Step>;
   next: Step | null;
+  onBack: () => void;
   right?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <>
-      <TopBar config={config} right={right} />
+      <TopBar config={config} onBack={onBack} right={right} />
 
       <div className="mt-9 grid gap-9 lg:mt-14 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-16">
         <aside className="flex flex-col gap-8 lg:sticky lg:top-10 lg:self-start">
@@ -523,7 +603,7 @@ function Action({ step, link }: { step: Step; link: LinkAction }) {
   }
   if (step.id === "decane") {
     return (
-      <button type="button" onClick={openSignIn} className={PRIMARY}>
+      <button type="button" onClick={() => openSignInAs("decane")} className={PRIMARY}>
         {step.title} <ArrowRightIcon size={15} />
       </button>
     );
@@ -546,6 +626,28 @@ function Action({ step, link }: { step: Step; link: LinkAction }) {
 }
 
 function Complete({ config }: { config: WalletUpgradeConfig }) {
+  // The handoff: with Clerk as the sign-in, the upgrade ends by leaving the
+  // Decane session behind. Sign the kit out and reload the app onto the Clerk
+  // session — the auth seam picks it up and every route runs on the new
+  // identity. A rehearsal (dryRun) switches nothing.
+  const { disconnect } = useSocialAuth();
+  const handoff = config.auth === "clerk" && !config.dryRun;
+  useEffect(() => {
+    if (!handoff) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await disconnect();
+      } catch {
+        // The reload drops the kit's session regardless.
+      }
+      if (!cancelled) window.location.assign("/");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [handoff, disconnect]);
+
   return (
     <article className={`${PANEL} items-center text-center`}>
       <span className="bg-upgrade text-ink grid size-14 place-items-center rounded-full">
@@ -557,9 +659,15 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
           ? "That was a rehearsal: nothing was sent."
           : "Your wallet is yours alone now, and your funds are in it."}
       </p>
-      <Link href="/" className={`${SECONDARY} max-w-xs`}>
-        Back to your account
-      </Link>
+      {handoff ? (
+        <p className={SMALL} role="status">
+          Switching you to your new account…
+        </p>
+      ) : (
+        <Link href="/" className={`${SECONDARY} max-w-xs`}>
+          Back to your account
+        </Link>
+      )}
     </article>
   );
 }
@@ -604,5 +712,77 @@ function StartFresh({
         </p>
       ) : null}
     </div>
+  );
+}
+
+function AccountPathChoice({
+  pending,
+  error,
+  onMigrate,
+  onStartFresh,
+}: {
+  pending: boolean;
+  error: unknown;
+  onMigrate: () => void;
+  onStartFresh: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+
+  return (
+    <article className={PANEL}>
+      <div className="flex flex-col gap-3">
+        <div className={KICKER}>Welcome</div>
+        <h2 className={TITLE}>How should we set up your account?</h2>
+        <p className={BODY}>
+          Choose the option that matches you. Your existing account and balances stay untouched
+          until you confirm the move.
+        </p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <button type="button" onClick={onMigrate} className={`${SECONDARY} justify-between`}>
+          <span className="flex flex-col items-start gap-1 text-left">
+            <span className="font-semibold text-white">I already have an account</span>
+            <span className="text-[12px] text-white/45">Bring over my existing wallet</span>
+          </span>
+          <ArrowRightIcon size={15} />
+        </button>
+
+        {!confirming ? (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className={`${PRIMARY} justify-between`}
+          >
+            <span className="flex flex-col items-start gap-1 text-left">
+              <span className="font-semibold">I&apos;m new here</span>
+              <span className="text-[12px] text-black/60">Create a fresh account</span>
+            </span>
+            <ArrowRightIcon size={15} />
+          </button>
+        ) : (
+          <div className="flex flex-col gap-3 rounded-2xl border border-amber-200/20 bg-amber-200/8 p-4">
+            <p className="text-[13px] leading-snug text-white/75">
+              Choose this only if you have never had a {BRAND} account. Existing balances cannot be
+              connected after starting fresh.
+            </p>
+            <div className="flex gap-2">
+              <button type="button" disabled={pending} onClick={onStartFresh} className={PRIMARY}>
+                {pending ? "Creating…" : "Confirm"}
+              </button>
+              <button type="button" onClick={() => setConfirming(false)} className={SECONDARY}>
+                Back
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {error ? (
+        <p role="alert" className={NOTICE.error}>
+          {linkErrorMessage(error)}
+        </p>
+      ) : null}
+    </article>
   );
 }

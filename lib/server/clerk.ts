@@ -1,0 +1,96 @@
+import "server-only";
+
+import { verifyToken } from "@clerk/nextjs/server";
+import type { AccessClaims } from "@/lib/server/auth";
+import { walletServiceBase } from "@/lib/server/wallet-service";
+
+// Clerk is the session provider for migrated and new users (ADR-0016 in the
+// backend repo). The platform uid rides in the token's `uid` claim — the
+// Clerk user's external_id, set by the migration service's link/provision.
+// A token without it belongs to an account that has not been set up yet and
+// must never reach a money route: only the wallet-upgrade link/provision
+// routes accept such a session, and they read it via auth() directly.
+
+export function clerkConfigured(): boolean {
+  return Boolean(process.env.CLERK_SECRET_KEY && process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+}
+
+function authorizedParties(): string[] | undefined {
+  const value = process.env.CLERK_AUTHORIZED_PARTIES?.trim();
+  if (!value) return undefined;
+  const parties = value
+    .split(",")
+    .map((party) => party.trim())
+    .filter(Boolean);
+  return parties.length ? parties : undefined;
+}
+
+/**
+ * Verifies a Clerk session token. Fail-closed like the other issuers: any
+ * problem resolves to null. The userId is the PLATFORM uid (`uid` claim),
+ * not Clerk's `user_…` id, so rows and query keys match the backend's.
+ */
+export async function verifyClerkAccessToken(token: string): Promise<AccessClaims | null> {
+  if (!clerkConfigured()) return null;
+  try {
+    const payload = await verifyToken(token, {
+      secretKey: process.env.CLERK_SECRET_KEY,
+      ...(authorizedParties() ? { authorizedParties: authorizedParties() } : {}),
+    });
+    const uid = (payload as Record<string, unknown>).uid;
+    if (typeof uid !== "string" || !uid) return null;
+    return {
+      provider: "clerk",
+      userId: uid,
+      sessionId: typeof payload.sid === "string" ? payload.sid : (payload.sub ?? uid),
+      issuedAt: typeof payload.iat === "number" ? payload.iat : 0,
+      expiration: typeof payload.exp === "number" ? payload.exp : 0,
+      ...(payload.sub ? { providerSubject: payload.sub } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface ClerkWalletAddresses {
+  evmAddress: string | null;
+  solanaAddress: string | null;
+}
+
+/**
+ * A Clerk user's wallet is their self-custody package in crypto-wallet. Read
+ * it with the caller's own session (the same call the browser makes through
+ * /api/wallet-upgrade/wallet) and take the public addresses from the package.
+ *
+ * Three outcomes, kept apart: no wallet yet (404) → null addresses, the user
+ * is authenticated but has nothing to send from; an outage or a refused
+ * session → null overall, so the caller is treated as unauthenticated rather
+ * than half-identified; a package → its addresses.
+ */
+export async function clerkWalletAddresses(token: string): Promise<ClerkWalletAddresses | null> {
+  const base = walletServiceBase();
+  if (!base) return null;
+  let res: Response;
+  try {
+    res = await fetch(`${base}/wallets/me`, {
+      headers: { accept: "application/json", authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    return null;
+  }
+  if (res.status === 404) return { evmAddress: null, solanaAddress: null };
+  if (!res.ok) return null;
+  try {
+    const body = (await res.json()) as {
+      data?: { package?: { accounts?: Array<{ family?: string; address?: string }> } };
+    };
+    const accounts = body.data?.package?.accounts ?? [];
+    const find = (family: string): string | null =>
+      accounts.find((account) => account.family === family && account.address)?.address ?? null;
+    return { evmAddress: find("evm"), solanaAddress: find("solana") };
+  } catch {
+    return null;
+  }
+}

@@ -378,6 +378,7 @@ export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps)
   // that shrank below md lands the reader back on the tab they were on. Falls
   // back to Spot, and ignores anything that is not a real tab.
   const searchParams = useSearchParams();
+  const queryString = searchParams.toString();
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const wanted = searchParams.get("tab");
     return isOfferedTab(wanted) ? wanted : "spot";
@@ -400,11 +401,40 @@ export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps)
   // A market's own ticket opens in the list's place. The market is held by
   // symbol rather than by object, so a price tick that rebuilds the catalogue
   // does not leave the ticket pointed at a stale copy.
-  const [ticketSymbol, setTicketSymbol] = useState<string | null>(null);
+  const [ticketSymbol, setTicketSymbol] = useState<string | null>(() => {
+    const wanted = searchParams.get("symbol")?.trim().toUpperCase();
+    return wanted || null;
+  });
   const ticketMarket = useMemo(
     () => (ticketSymbol ? (markets.find((m) => m.symbol === ticketSymbol) ?? null) : null),
     [markets, ticketSymbol]
   );
+
+  // The selected pair is URL state, not only component state. That makes a
+  // detail ticket refresh-safe and also gives the browser a useful shareable
+  // address such as /market?symbol=ETH.
+  const setSpotUrl = useCallback(
+    (symbol: string | null) => {
+      const params = new URLSearchParams(queryString);
+      if (symbol) {
+        params.set("symbol", symbol.toUpperCase());
+        params.set("tab", "spot");
+      } else {
+        params.delete("symbol");
+      }
+      const query = params.toString();
+      router.replace(query ? `/market?${query}` : "/market");
+    },
+    [queryString, router]
+  );
+
+  useEffect(() => {
+    const wanted = new URLSearchParams(queryString).get("symbol")?.trim().toUpperCase() || null;
+    // Keep browser back/forward navigation in sync with the ticket. This is a
+    // deliberate URL-to-view synchronization, not derived rendering state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTicketSymbol((current) => (current === wanted ? current : wanted));
+  }, [queryString]);
 
   // The list is hidden rather than unmounted, and its scroll offset is put back
   // by hand on the way out: `hidden` takes the element out of layout, which
@@ -413,12 +443,27 @@ export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps)
   const listRef = useRef<HTMLDivElement>(null);
   const listScrollTop = useRef(0);
 
-  const openTicket = useCallback((m: SpotMarket) => {
-    listScrollTop.current = listRef.current?.scrollTop ?? 0;
-    setTicketSymbol(m.symbol);
-  }, []);
+  const openTicket = useCallback(
+    (m: SpotMarket) => {
+      listScrollTop.current = listRef.current?.scrollTop ?? 0;
+      setTicketSymbol(m.symbol);
+      setSpotUrl(m.symbol);
+    },
+    [setSpotUrl]
+  );
 
-  const closeTicket = useCallback(() => setTicketSymbol(null), []);
+  const closeTicket = useCallback(() => {
+    setTicketSymbol(null);
+    setSpotUrl(null);
+  }, [setSpotUrl]);
+
+  const selectTicketSymbol = useCallback(
+    (symbol: string) => {
+      setTicketSymbol(symbol.toUpperCase());
+      setSpotUrl(symbol);
+    },
+    [setSpotUrl]
+  );
 
   useLayoutEffect(() => {
     if (ticketMarket === null && listRef.current) {
@@ -558,9 +603,15 @@ export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps)
       }
       setActiveTab(id);
       setTicketSymbol(null);
+      const params = new URLSearchParams(queryString);
+      params.delete("symbol");
+      if (id === "spot") params.delete("tab");
+      else params.set("tab", id);
+      const query = params.toString();
+      router.replace(query ? `/market?${query}` : "/market");
       setMemeTicketToken(null);
     },
-    [router]
+    [queryString, router]
   );
 
   // The ticket's own trade state: which side, how much, and the trade
@@ -704,10 +755,8 @@ export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps)
   // desktop (centered, framed) instead of stretching edge to edge.
   return (
     <div className="fixed inset-0 mx-auto flex flex-col overflow-hidden bg-[#0f0f0f] md:max-w-[440px] md:border-x md:border-white/8">
-      {/* MARKET head on the ray fan. 52px: the head was taking a fifth of a
-          phone screen before the list even started. The ray art is a
-          background-image stretched with bg-size-[100%_100%], so it crops and
-          reflows with the box rather than distorting. */}
+      {/* Keep the existing Market chrome: the ticket changes the content below
+          this band, never the product navigation or brand treatment. */}
       <div className="relative flex h-[52px] shrink-0 items-center justify-center overflow-hidden bg-[#232323] bg-[url('/market/topbar-rays.svg')] bg-size-[100%_100%] bg-no-repeat">
         <button
           type="button"
@@ -749,7 +798,7 @@ export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps)
       {/* pb clears the curved bottom nav the Market page now carries (it is
           fixed over the foot of this full-screen view). Mobile only, since the
           bar is md:hidden. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5 pt-2 pb-[92px] md:pb-0">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pt-2 pb-[92px] sm:px-5 md:pb-0">
         <MarketTabs
           active={activeTab}
           onSelect={selectTab}
@@ -1083,6 +1132,8 @@ export function MobileMarketView({ rwaSlot, onAddFunds }: MobileMarketViewProps)
                 <div className="min-h-0 flex-1 [scrollbar-width:none] overflow-y-auto [&::-webkit-scrollbar]:hidden">
                   <SpotTicket
                     market={ticketMarket}
+                    markets={markets}
+                    onSelectMarket={selectTicketSymbol}
                     onChangeMarket={closeTicket}
                     onAddFunds={onAddFunds}
                   />

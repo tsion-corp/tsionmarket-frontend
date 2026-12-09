@@ -1,0 +1,90 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { useAuth, useClerk, useUser } from "@clerk/nextjs";
+import { registerClerkTokenSource } from "@/lib/auth-token";
+import { decodeClerkUserId } from "@/lib/clerk-user-id";
+import { setClerkSession } from "@/lib/clerk-session";
+import { rememberDisplayProfile } from "@/lib/display-profile";
+
+// Hands the Clerk session's token to the transport layer, so apiFetch (a plain
+// module, no React context) can attach it, and publishes the session to the
+// app-wide store the auth seam reads. Renders nothing; must sit inside
+// ClerkProvider.
+//
+// Clerk's getToken() is async while the transport's contract is synchronous,
+// so this bridge caches the token and registers a reader of the cache, the
+// same shape as the Decane bridge. Clerk sets its own __session cookie
+// (Path=/), so navigations — the chess iframe included — need no cookie sync
+// here.
+//
+// Only a MAPPED session is published: a Clerk account still mid-upgrade has
+// no uid claim yet, and letting its token win would retarget every ordinary
+// app request at a session the backend rejects. Until link/provision lands a
+// uid, the app keeps running on the Decane session.
+export function ClerkTokenBridge() {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { signOut } = useClerk();
+  const { user } = useUser();
+  const tokenRef = useRef<string | null>(null);
+  const signOutRef = useRef(signOut);
+
+  useEffect(() => {
+    signOutRef.current = signOut;
+  }, [signOut]);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) {
+      tokenRef.current = null;
+      registerClerkTokenSource(null);
+      setClerkSession({ loaded: isLoaded, uid: null, signOut: null });
+      return;
+    }
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const token = await getToken();
+        if (cancelled) return;
+        const uid = token ? decodeClerkUserId(token) : null;
+        tokenRef.current = uid ? token : null;
+        setClerkSession({
+          loaded: true,
+          uid,
+          signOut: uid ? () => signOutRef.current() : null,
+        });
+      } catch {
+        // Keep the last good token; Clerk refreshes it on the next tick.
+      }
+    };
+    registerClerkTokenSource(() => tokenRef.current);
+    void refresh();
+    // Clerk session tokens are short-lived (~60s); getToken() serves a cached
+    // one until it is due, then refreshes. Poll comfortably inside that.
+    const timer = setInterval(() => void refresh(), 20_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      tokenRef.current = null;
+      registerClerkTokenSource(null);
+      // Deliberately no session-store clear here: this effect re-runs on
+      // getToken identity changes, and wiping the store on every re-run
+      // flickered the whole app signed-out for a tick. A settled sign-out is
+      // handled by the !isSignedIn branch above.
+    };
+  }, [isLoaded, isSignedIn, getToken]);
+
+  // What Clerk knows about the person, kept device-side like the Decane
+  // profile so the shell can greet them before any query resolves.
+  useEffect(() => {
+    if (!isSignedIn || !user) return;
+    rememberDisplayProfile({
+      ...(user.fullName ? { name: user.fullName } : {}),
+      ...(user.primaryEmailAddress?.emailAddress
+        ? { email: user.primaryEmailAddress.emailAddress }
+        : {}),
+      ...(user.imageUrl ? { picture: user.imageUrl } : {}),
+    });
+  }, [isSignedIn, user]);
+
+  return null;
+}

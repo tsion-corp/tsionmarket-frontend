@@ -135,7 +135,7 @@ export function CreateWallet({
             <h2 className={TITLE}>Choose a passphrase</h2>
             <p className={BODY}>
               It locks your wallet on this device. We never see it and can&apos;t reset it, so pick
-              something you will remember: a few ordinary words strung together works well.
+              something you will remember.
             </p>
           </div>
           <div className="flex flex-col gap-3">

@@ -39,7 +39,6 @@ import { RwaSettlementTracker } from "@/features/rwa/components/rwa-settlement-t
 import { MemeSettlementTracker } from "@/features/trade/components/meme-settlement-tracker";
 // The desktop discovery shelves. Each falls back to a static editorial card
 // when the route has nothing live to feed it.
-import { ConversationRow } from "@/features/discovery/components/conversation-row";
 import { ArkadeRow } from "@/features/discovery/components/arkade-row";
 import { OwnMarketRow } from "@/features/discovery/components/own-market-row";
 import { TokenMovesRow } from "@/features/discovery/components/token-moves-row";
@@ -291,9 +290,6 @@ export function DashboardPage() {
           <ArkadeRow />
         </div>
         <div className="px-4">
-          <ConversationRow />
-        </div>
-        <div className="px-4">
           <PredictionStartsRow markets={predictionSpots} />
         </div>
         <div className="px-4">{realAssets}</div>
@@ -315,8 +311,8 @@ export function DashboardPage() {
       {/* Desktop: the same shelves in the same order as the phone. */}
       <div className="mx-auto hidden w-full max-w-[1520px] flex-col gap-11 px-4 pb-2 sm:px-6 md:flex lg:px-8">
         <ArkadeRow />
-        <ConversationRow />
         <PredictionStartsRow markets={predictionSpots} />
+
         {realAssets}
         <Next100xRow memecoins={memeSpots} onBuy={discoveryTrade.onBuyMeme} />
         <TokenMovesRow

@@ -39,11 +39,7 @@ export function Topbar({ onOpenAccount }: TopbarProps) {
   const tTour = useTranslations("tour");
   const router = useRouter();
   const pathname = usePathname();
-  // Phone rule only: home (portfolio) shows who you are, every other page puts
-  // the MARKET wordmark in the centre instead. From md up the name and the
-  // address are on every page, so this flag does nothing there.
   const isHome = pathname === "/portfolio";
-
   // Replays the walkthrough. The steps live on the portfolio, so any other
   // page parks a replay request and routes there first.
   const takeTour = () => {
@@ -77,8 +73,8 @@ export function Topbar({ onOpenAccount }: TopbarProps) {
       {/* Who you are signed in as. Tapping it opens the account modal.
           The desktop head carries the
           name on every screen, which is what the design repeats across all
-          seven. The phone keeps its own rule: the name on home, the centred
-          MARKET wordmark everywhere else. The wallet address is deliberately
+          seven. The phone keeps the centred MARKET wordmark on every app
+          route. The wallet address is deliberately
           absent from the chrome entirely; the deposit screen is where an
           address is shown, because that is where one is needed. */}
       {signedIn === "no" ? <SignInButton variant="topbar" /> : null}
@@ -100,9 +96,8 @@ export function Topbar({ onOpenAccount }: TopbarProps) {
           </span>
         </button>
       ) : null}
-      {isHome ? null : (
-        <MarketLogo className="pointer-events-none absolute top-1/2 left-1/2 h-[14px] w-auto -translate-x-1/2 -translate-y-1/2 md:hidden" />
-      )}
+      <MarketLogo className="pointer-events-none absolute top-1/2 left-1/2 hidden h-[22px] w-auto -translate-x-1/2 -translate-y-1/2 md:block" />
+      <MarketLogo className="pointer-events-none absolute top-1/2 left-1/2 h-[14px] w-auto -translate-x-1/2 -translate-y-1/2 md:hidden" />
 
       <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-[7.24px]">
         {/* Replay of the first-visit walkthrough on a phone: a labelled pill

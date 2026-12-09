@@ -49,7 +49,7 @@ export function WalletSecurityPrompt({ onUnlock }: WalletSecurityPromptProps) {
         </span>
       </button>
 
-      <ModalShell open={open} onClose={unlocking ? () => undefined : () => setOpen(false)}>
+      <ModalShell open={open} onClose={unlocking ? () => undefined : () => setOpen(false)} dialog>
         <div className="px-1 py-7 text-center sm:px-5 sm:py-9">
           <div className="bg-accent/15 text-accent mx-auto grid size-14 place-items-center rounded-2xl">
             <ShieldIcon size={27} />

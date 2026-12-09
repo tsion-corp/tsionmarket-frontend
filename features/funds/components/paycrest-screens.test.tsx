@@ -151,6 +151,7 @@ async function pickVerifiedAccount() {
 beforeEach(() => {
   apiFetch.mockReset();
   apiFetch.mockImplementation(async (path: string, init?: RequestInit) => routes(path, init));
+  window.sessionStorage.clear();
   sendToken.mockReset();
   sendToken.mockResolvedValue("0xhash");
   portfolio.rawBalance = "100000000";
@@ -248,8 +249,11 @@ describe("PaycrestDepositScreen", () => {
   async function fillForm() {
     renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await pickVerifiedAccount();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "1990-04-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("11-digit BVN"), { target: { value: "22212345678" } });
   }
 
@@ -284,9 +288,13 @@ describe("PaycrestDepositScreen", () => {
   });
 
   it("keeps the button off for anyone under 18", async () => {
-    await fillForm();
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await pickVerifiedAccount();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2015-01-01" } });
     expect(screen.getByText("You must be 18 or over.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Get payment details" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 });

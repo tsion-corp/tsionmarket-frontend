@@ -2,13 +2,13 @@
 
 import { resolveAuthTokens as resolvePrivyAuthTokens, type AuthTokens } from "@/lib/privy-token";
 
-// The one place the transport gets its bearer token. Two identities exist
-// during the Privy to Decane migration window and the caller names which one
-// it wants:
+// The one place the transport gets its bearer token. Three identities exist
+// during the migration windows and the caller names which one it wants:
 //
-// - "current": the app's identity. Decane first; Privy only when no Decane
-//   token source is registered at all (the prediction reclaim page mounts
-//   Privy without a Decane session).
+// - "current": the app's identity. Clerk first when a Clerk session is live
+//   (migrated and new users), then Decane; Privy only when no Decane token
+//   source is registered at all (the prediction reclaim page mounts Privy
+//   without a Decane session).
 // - "legacy": the OLD Privy identity, and nothing else. Used only by the
 //   migration flow, for calls that must act on the old wallets: the chess
 //   cashier withdrawal, the Kash points claim, the gas-sponsor service.
@@ -21,8 +21,10 @@ import { resolveAuthTokens as resolvePrivyAuthTokens, type AuthTokens } from "@/
 // Decane's getAccessToken() is synchronous and lives on the kit's React
 // context, so the provider tree registers it here at mount through
 // registerDecaneTokenSource (see components/providers/decane-token-bridge.tsx).
-// Decane has no identity-token equivalent; idToken is null for Decane sessions
-// and routes resolve the user from the verified claims instead.
+// Clerk's getToken() is ASYNC, so its bridge caches the token and registers a
+// synchronous reader of the cache (components/providers/clerk-token-bridge.tsx).
+// Neither Decane nor Clerk has an identity-token equivalent; idToken is null
+// for both and routes resolve the user from the verified claims instead.
 
 export type { AuthTokens };
 
@@ -34,6 +36,14 @@ let decaneTokenSource: DecaneTokenSource | null = null;
 
 export function registerDecaneTokenSource(source: DecaneTokenSource | null): void {
   decaneTokenSource = source;
+}
+
+type ClerkTokenSource = () => string | null;
+
+let clerkTokenSource: ClerkTokenSource | null = null;
+
+export function registerClerkTokenSource(source: ClerkTokenSource | null): void {
+  clerkTokenSource = source;
 }
 
 /**
@@ -52,6 +62,9 @@ interface AuthTokenResolverDeps {
   // from the source itself once one has.
   getDecaneToken: () => string | null;
   hasDecaneSource: () => boolean;
+  // The cached Clerk session token, or null when there is no live Clerk
+  // session (including while the bridge is still fetching its first token).
+  getClerkToken: () => string | null;
 }
 
 const NO_TOKENS: AuthTokens = { accessToken: null, idToken: null };
@@ -62,6 +75,7 @@ export function createAuthTokenResolver({
   resolvePrivyTokens,
   getDecaneToken,
   hasDecaneSource,
+  getClerkToken,
 }: AuthTokenResolverDeps): (identity?: AuthIdentity) => Promise<AuthTokens> {
   const privy = async (): Promise<AuthTokens> => {
     try {
@@ -75,6 +89,8 @@ export function createAuthTokenResolver({
 
   return async function resolveTokens(identity: AuthIdentity = "current"): Promise<AuthTokens> {
     if (identity === "legacy") return privy();
+    const clerkToken = getClerkToken();
+    if (clerkToken) return { accessToken: clerkToken, idToken: null };
     if (hasDecaneSource()) {
       const decaneToken = getDecaneToken();
       return decaneToken ? { accessToken: decaneToken, idToken: null } : NO_TOKENS;
@@ -88,4 +104,5 @@ export const resolveAuthTokens = createAuthTokenResolver({
   resolvePrivyTokens: resolvePrivyAuthTokens,
   getDecaneToken: () => (decaneTokenSource ? decaneTokenSource() : null),
   hasDecaneSource: () => decaneTokenSource !== null,
+  getClerkToken: () => (clerkTokenSource ? clerkTokenSource() : null),
 });

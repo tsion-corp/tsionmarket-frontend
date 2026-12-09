@@ -55,9 +55,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("LegacyFundsNotice", () => {
-  it("tells someone with a new wallet and funds left in the old one to move them", () => {
+  it("blocks someone with funds left in the old wallet until they move them", () => {
     render(<LegacyFundsNotice />);
-    expect(screen.getByText(/move your funds to your new wallet/i)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(/one last step/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /move my funds/i })).toHaveAttribute(
       "href",
       "/legacy-wallet"
@@ -70,22 +71,20 @@ describe("LegacyFundsNotice", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("points someone with no new wallet to make one", () => {
+  it("blocks someone with no new wallet behind the setup flow", () => {
     state.hasNew = false;
     render(<LegacyFundsNotice />);
-    expect(screen.getByRole("link", { name: /get started/i })).toHaveAttribute("href", "/upgrade");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(/finish setting up your account/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /continue/i })).toHaveAttribute("href", "/upgrade");
   });
 
-  it("stays away when signed out, on the wallet's own pages, and for a day after being dismissed", () => {
+  it("stays away when signed out and on the wallet's own pages", () => {
     state.authenticated = false;
     expect(render(<LegacyFundsNotice />).container).toBeEmptyDOMElement();
     cleanup();
     state.authenticated = true;
     state.pathname = "/legacy-wallet";
-    expect(render(<LegacyFundsNotice />).container).toBeEmptyDOMElement();
-    cleanup();
-    state.pathname = "/portfolio";
-    window.localStorage.setItem("tsion.legacy-notice.v1.u1", String(Date.now()));
     expect(render(<LegacyFundsNotice />).container).toBeEmptyDOMElement();
   });
 });

@@ -92,14 +92,20 @@ function usdc(rawBalance: string): TokenBalance {
   } as TokenBalance;
 }
 
-function renderTicket(over: Partial<SpotMarket> = {}) {
+function renderTicket(over: Partial<SpotMarket> = {}, markets?: SpotMarket[]) {
   const onChangeMarket = vi.fn();
+  const onSelectMarket = vi.fn();
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <SpotTicket market={market(over)} onChangeMarket={onChangeMarket} />
+      <SpotTicket
+        market={market(over)}
+        markets={markets}
+        onSelectMarket={onSelectMarket}
+        onChangeMarket={onChangeMarket}
+      />
     </NextIntlClientProvider>
   );
-  return { onChangeMarket };
+  return { onChangeMarket, onSelectMarket };
 }
 
 function amountField(): HTMLInputElement {
@@ -131,18 +137,29 @@ describe("SpotTicket", () => {
     expect(onChangeMarket).toHaveBeenCalledOnce();
   });
 
+  it("opens the pair menu in place when the mobile catalog is available", () => {
+    const { onChangeMarket, onSelectMarket } = renderTicket({}, [
+      market(),
+      market({ symbol: "ETH", name: "Ethereum", priceUsd: 3200 }),
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: en.spot.selectMarket }));
+    expect(screen.getByRole("listbox", { name: en.spot.selectMarket })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /ETH\/USDC/ })).toBeInTheDocument();
+    expect(onChangeMarket).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("option", { name: /ETH\/USDC/ }));
+    expect(onSelectMarket).toHaveBeenCalledWith("ETH");
+  });
+
   it("prints the 24h change in the loss tone, never as a bare number", () => {
     renderTicket();
     expect(screen.getByText("-2.20%").className).toContain("text-down");
   });
 
-  // Spot fills at market. A Limit segment would offer an order this desk has no
-  // backend to rest, so it is not drawn at all.
-  it("offers no order-type toggle", () => {
+  it("offers a mobile order-type selector", () => {
     renderTicket();
-    expect(screen.queryByRole("button", { name: en.spot.limit })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: en.spot.market })).not.toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: en.spot.orderType })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: en.spot.orderType })).toHaveValue("limit");
   });
 
   it("shows the market price beside the token it is quoted in", () => {
@@ -150,6 +167,13 @@ describe("SpotTicket", () => {
     const price = screen.getByTestId("spot-price-row");
     expect(within(price).getByText("64,072.55")).toBeInTheDocument();
     expect(within(price).getByText("USDC")).toBeInTheDocument();
+  });
+
+  it("renders the real 24h market metrics when the feed provides them", () => {
+    renderTicket({ high24h: 68200, low24h: 62100, volume24h: 79200000 });
+    expect(screen.getByText("68,200.00")).toBeInTheDocument();
+    expect(screen.getByText("62,100.00")).toBeInTheDocument();
+    expect(screen.getByText("79.2M")).toBeInTheDocument();
   });
 
   it("says the price is unavailable rather than printing a zero", () => {
@@ -171,13 +195,12 @@ describe("SpotTicket", () => {
     expect(screen.queryByRole("button", { name: en.spot.buy })).not.toBeInTheDocument();
   });
 
-  it("offers a retry when the balance fails to load", () => {
+  it("explains when the balance fails to load", () => {
     portfolioState.error = true;
     portfolioState.tokens = [];
     renderTicket();
 
-    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(portfolioState.refetch).toHaveBeenCalled();
+    expect(screen.getByText(/(couldn't load|waiting to reach)/i)).toBeInTheDocument();
   });
 
   it("shows the balance from base units, not from a float", () => {
@@ -202,12 +225,12 @@ describe("SpotTicket", () => {
     expect(screen.queryByText(/liquidation/i)).not.toBeInTheDocument();
   });
 
-  // There is no spot order-list or trade-history service, so a strip promising
-  // three views is not drawn.
-  it("draws no Orders / Positions / History strip", () => {
+  it("draws the mobile order activity strip", () => {
     renderTicket();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-    expect(screen.queryByText(/history/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open orders (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Order history" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Trade history" })).toBeInTheDocument();
   });
 
   /**
@@ -320,6 +343,22 @@ describe("SpotTicket", () => {
 
     fireEvent.click(disclosure);
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("opens a fullscreen chart and makes the pair actions interactive", () => {
+    renderTicket();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand chart" }));
+    expect(screen.getByRole("button", { name: "Close expanded chart" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add to favorites" }));
+    expect(screen.getByRole("button", { name: "Add to favorites" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Pair alerts" }));
+    expect(screen.getByRole("dialog", { name: "Price alert" })).toBeInTheDocument();
   });
 
   it("shows what is held in this market, from base units", () => {

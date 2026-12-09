@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const clerk = vi.hoisted(() => ({ verifyToken: vi.fn() }));
+vi.mock("@clerk/nextjs/server", () => ({ verifyToken: clerk.verifyToken }));
+
+import { clerkConfigured, clerkWalletAddresses, verifyClerkAccessToken } from "@/lib/server/clerk";
+import { accessTokenFromCookie, verifyAccessToken } from "@/lib/server/auth";
+
+const UID = "6f1d2c1e-9c7a-4b7e-8a2f-0d3c4e5f6a7b";
+const EVM = "0xabc0000000000000000000000000000000000001";
+const SOL = "So1ana11111111111111111111111111111111111";
+
+describe("clerk server verification", () => {
+  beforeEach(() => {
+    clerk.verifyToken.mockReset();
+    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_x");
+    vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk_test_x");
+    vi.stubEnv("CRYPTO_WALLET_API_URL", "http://crypto-wallet:8101");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("is unconfigured without both keys", () => {
+    vi.stubEnv("CLERK_SECRET_KEY", "");
+    expect(clerkConfigured()).toBe(false);
+  });
+
+  it("keys claims on the platform uid, not Clerk's user id", async () => {
+    clerk.verifyToken.mockResolvedValue({
+      sub: "user_2abc",
+      sid: "sess_1",
+      iat: 10,
+      exp: 20,
+      uid: UID,
+    });
+    const claims = await verifyClerkAccessToken("token");
+    expect(claims).toEqual({
+      provider: "clerk",
+      userId: UID,
+      sessionId: "sess_1",
+      issuedAt: 10,
+      expiration: 20,
+      providerSubject: "user_2abc",
+    });
+  });
+
+  it("rejects an unmapped token (no uid claim)", async () => {
+    clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", sid: "sess_1" });
+    expect(await verifyClerkAccessToken("token")).toBeNull();
+  });
+
+  it("fails closed when verification throws", async () => {
+    clerk.verifyToken.mockRejectedValue(new Error("bad signature"));
+    expect(await verifyClerkAccessToken("token")).toBeNull();
+  });
+
+  it("passes the authorized-party allowlist when configured", async () => {
+    vi.stubEnv("CLERK_AUTHORIZED_PARTIES", "https://app.example.com, https://www.example.com");
+    clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", uid: UID });
+    await verifyClerkAccessToken("token");
+    expect(clerk.verifyToken).toHaveBeenCalledWith(
+      "token",
+      expect.objectContaining({
+        authorizedParties: ["https://app.example.com", "https://www.example.com"],
+      })
+    );
+  });
+
+  it("the shared verifier accepts a Clerk cookie session", async () => {
+    clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", sid: "sess_2", uid: UID });
+    const token = accessTokenFromCookie((name) => (name === "__session" ? "clerk-jwt" : undefined));
+    expect(token).toBe("clerk-jwt");
+    const claims = await verifyAccessToken(token!);
+    expect(claims?.provider).toBe("clerk");
+    expect(claims?.userId).toBe(UID);
+  });
+});
+
+describe("clerk wallet addresses", () => {
+  beforeEach(() => {
+    vi.stubEnv("CRYPTO_WALLET_API_URL", "http://crypto-wallet:8101");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const packageResponse = () =>
+    Response.json({
+      success: true,
+      data: {
+        package: {
+          accounts: [
+            { family: "evm", address: EVM },
+            { family: "solana", address: SOL },
+          ],
+        },
+      },
+    });
+
+  it("reads the addresses from the caller's own package", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => packageResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await clerkWalletAddresses("clerk-jwt")).toEqual({
+      evmAddress: EVM,
+      solanaAddress: SOL,
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe("http://crypto-wallet:8101/wallets/me");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      headers: expect.objectContaining({ authorization: "Bearer clerk-jwt" }),
+    });
+  });
+
+  it("an account with no wallet yet has null addresses, not a failed identity", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 404 }))
+    );
+    expect(await clerkWalletAddresses("clerk-jwt")).toEqual({
+      evmAddress: null,
+      solanaAddress: null,
+    });
+  });
+
+  it("an outage is a null identity, never a half-identified caller", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("down", { status: 502 }))
+    );
+    expect(await clerkWalletAddresses("clerk-jwt")).toBeNull();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new Error("network")))
+    );
+    expect(await clerkWalletAddresses("clerk-jwt")).toBeNull();
+  });
+
+  it("is unconfigured without the wallet service address", async () => {
+    vi.stubEnv("CRYPTO_WALLET_API_URL", "");
+    expect(await clerkWalletAddresses("clerk-jwt")).toBeNull();
+  });
+});

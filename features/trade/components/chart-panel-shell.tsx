@@ -179,6 +179,8 @@ interface ChartPanelShellProps {
    * mechanism for its own card.
    */
   onFullscreenChange?: (fullscreen: boolean) => void;
+  /** Full-desk layouts may keep the expand control anchored to the chart frame. */
+  fullscreenControlPlacement?: "header" | "frame";
 
   className?: string;
 }
@@ -223,6 +225,7 @@ export function ChartPanelShell({
   toggleLabel,
   fullscreen = false,
   onFullscreenChange,
+  fullscreenControlPlacement = "header",
   className,
 }: ChartPanelShellProps) {
   // The fullscreen control lives in the header's top right, so a screen that
@@ -335,19 +338,19 @@ export function ChartPanelShell({
           <div className="flex shrink-0 items-center gap-3">
             {price && <span className="tnum text-[20px] font-extrabold text-white">{price}</span>}
             {headerAccessory}
-            {hasFullscreen && (
-              <button
-                type="button"
-                onClick={() => onFullscreenChange?.(!fullscreen)}
-                aria-pressed={fullscreen}
-                aria-controls={PANEL_ID}
-                aria-label={fullscreen ? (labels.exitFullscreen ?? labels.expand) : labels.expand}
-                className="ws-pressable shrink-0 cursor-pointer rounded-lg border border-white/10 bg-white/4 p-1.5 text-white/55 transition-colors hover:border-white/25 hover:text-white"
-              >
-                {fullscreen ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
-              </button>
-            )}
           </div>
+          {hasFullscreen && fullscreenControlPlacement === "header" && (
+            <button
+              type="button"
+              onClick={() => onFullscreenChange?.(!fullscreen)}
+              aria-pressed={fullscreen}
+              aria-controls={PANEL_ID}
+              aria-label={fullscreen ? (labels.exitFullscreen ?? labels.expand) : labels.expand}
+              className="ws-pressable shrink-0 cursor-pointer rounded-lg border border-white/10 bg-black/60 p-1.5 text-white/65 backdrop-blur-sm transition-colors hover:border-white/25 hover:text-white"
+            >
+              {fullscreen ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
+            </button>
+          )}
         </div>
       )}
 
@@ -444,7 +447,7 @@ export function ChartPanelShell({
             // before.
             //
             // Scanner rule again: space before the interpolation.
-            className={`bg-surface border-hairline rounded-card w-full overflow-hidden border shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] max-md:rounded-none max-md:border-0 max-md:shadow-none ${
+            className={`bg-surface border-hairline rounded-card relative w-full overflow-hidden border shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] max-md:rounded-none max-md:border-0 max-md:shadow-none ${
               hasTimeframes ? "" : panelLead
             }`}
           >
@@ -486,6 +489,18 @@ export function ChartPanelShell({
               </div>
             ) : (
               children
+            )}
+            {hasFullscreen && fullscreenControlPlacement === "frame" && (
+              <button
+                type="button"
+                onClick={() => onFullscreenChange?.(!fullscreen)}
+                aria-pressed={fullscreen}
+                aria-controls={PANEL_ID}
+                aria-label={fullscreen ? (labels.exitFullscreen ?? labels.expand) : labels.expand}
+                className="ws-pressable absolute top-2 right-12 z-20 shrink-0 cursor-pointer rounded-lg border border-white/10 bg-black/60 p-1.5 text-white/65 backdrop-blur-sm transition-colors hover:border-white/25 hover:text-white"
+              >
+                {fullscreen ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
+              </button>
             )}
           </div>
         </Disclosure>

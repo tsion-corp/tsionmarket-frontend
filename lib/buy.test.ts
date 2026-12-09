@@ -11,6 +11,7 @@ import {
   isOfferable,
   routesForSymbol,
   sortRoutes,
+  toBuyRoutes,
   type BuyRoute,
 } from "@/lib/buy";
 
@@ -69,6 +70,51 @@ describe("BUY_ORIGIN", () => {
     expect(BUY_ORIGIN.chainId).toBe(8453);
     expect(BUY_ORIGIN.decimals).toBe(6);
     expect(BUY_ORIGIN.asset.toLowerCase()).toBe("0x833589fcd6edb6e08f4c7c32d4f71b54bda02913");
+  });
+});
+
+describe("toBuyRoutes", () => {
+  it("keeps all valid destinations from the provider envelope", () => {
+    const routes = toBuyRoutes({
+      success: true,
+      destinations: [
+        { destinationChainId: 8453, blockchain: "base", currency: "0xAAA", symbol: "AAA" },
+        { destinationChainId: 1, blockchain: "ethereum", currency: "0xBBB", symbol: "BBB" },
+      ],
+    });
+    expect(routes.map((item) => item.symbol)).toEqual(["AAA", "BBB"]);
+  });
+
+  it("unwraps nested data and normalizes numeric catalog fields", () => {
+    expect(
+      toBuyRoutes({
+        data: {
+          destinations: [
+            {
+              destinationChainId: "8453",
+              blockchain: " base ",
+              currency: " 0xAAA ",
+              symbol: " aaa ",
+              decimals: "6",
+            },
+          ],
+        },
+      })
+    ).toEqual([
+      {
+        destinationChainId: 8453,
+        chainName: "base",
+        asset: "0xAAA",
+        symbol: "aaa",
+        decimals: 6,
+        logoUrl: null,
+      },
+    ]);
+  });
+
+  it("deduplicates the same destination returned twice", () => {
+    const row = { destinationChainId: 8453, currency: "0xAAA", symbol: "AAA" };
+    expect(toBuyRoutes({ destinations: [row, row] })).toHaveLength(1);
   });
 });
 

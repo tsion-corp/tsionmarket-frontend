@@ -56,6 +56,20 @@ export interface HlMarketContext {
   fundingRate: string;
 }
 
+/** OHLCV candle returned by the perp service's verified Hyperliquid snapshot. */
+export interface HlCandle {
+  t: number;
+  T: number;
+  s: string;
+  i: string;
+  o: string;
+  c: string;
+  h: string;
+  l: string;
+  v: string;
+  n: number;
+}
+
 // Market-wide funding sample — NOT a wallet's own funding payments (that's
 // a different, user-scoped Hyperliquid read this app doesn't currently
 // surface). Drives the chart panel's Funding tab.

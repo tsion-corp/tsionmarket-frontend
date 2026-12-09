@@ -152,6 +152,15 @@ vi.mock("@/features/trade/hooks/use-hyperliquid-trading", () => ({
 vi.mock("@/features/trade/hooks/use-hyperliquid-market-contexts", () => ({
   useHyperliquidMarketContexts: () => ({ contexts: marketContexts, loading: false }),
 }));
+vi.mock("@/features/trade/hooks/use-hyperliquid-order-book", () => ({
+  useHyperliquidOrderBook: () => ({ book: null, loading: false, error: false }),
+}));
+vi.mock("@/features/trade/hooks/use-hyperliquid-market-stats", () => ({
+  useHyperliquidMarketStats: () => ({ stats: { high24h: null, low24h: null }, loading: false }),
+}));
+vi.mock("@/features/trade/hooks/use-hyperliquid-recent-trades", () => ({
+  useHyperliquidRecentTrades: () => ({ trades: [], loading: false, error: false }),
+}));
 // tokens is here because the desk now renders HyperliquidFundModal beside the
 // ticket, and that modal looks for the user's Base USDC to fund a top up. The
 // desk itself only needs refetchFresh.
@@ -237,10 +246,10 @@ beforeEach(() => {
 });
 
 describe("HyperliquidProPerps", () => {
-  it("fills the market column, the ticket and the ledger", () => {
+  it("fills the pair selector, the ticket and the ledger", () => {
     const { container } = renderDesk();
 
-    expect(region(container, "market-list")).toHaveTextContent("BTC-USDC");
+    expect(region(container, "market-header")).toHaveTextContent("BTC-USDC");
     expect(region(container, "ticket")).not.toBeNull();
     expect(region(container, "order-entry")).toContainElement(screen.getByTestId("order-ticket"));
     expect(region(container, "ledger")).toContainElement(screen.getByTestId("positions-list"));
@@ -260,40 +269,31 @@ describe("HyperliquidProPerps", () => {
     // Over-balance must not disable the buttons on perps: placeOrder bridges
     // from Arbitrum and retries, so a short HyperCore balance is advisory.
     expect(props.overBalancePolicy).toBe("warn");
-    // The pair pill is a badge now, so there is no market-picker callback left
-    // to hand it. The picker is the market card in the left column.
+    // The pair picker owns market changes; the order ticket is not a second
+    // selector.
     expect(props.onSelectPair).toBeUndefined();
   });
 
-  it("keeps the order book and the trade tape off this surface", () => {
+  it("puts the order book beside the chart in the terminal grid", () => {
     renderDesk();
 
-    expect(screen.queryByText("Order Book")).not.toBeInTheDocument();
-    expect(screen.queryByText("Trades")).not.toBeInTheDocument();
+    // The terminal has a real order book and the same two-tab depth/tape switch
+    // as Spot.
+    expect(region(document.body, "order-book")).not.toBeNull();
+    expect(screen.getByText("Order book")).toBeInTheDocument();
+    expect(screen.getByText("Recent Trades")).toBeInTheDocument();
   });
 
-  it("collapses the chart from the toggle and brings it back", () => {
+  it("puts the chart beside the order book in the terminal grid", () => {
     const { container } = renderDesk();
 
-    expect(region(container, "chart")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /close chart/i }));
-    expect(region(container, "chart")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: /show chart/i }));
-    expect(region(container, "chart")).not.toBeNull();
-  });
-
-  it("puts the chart and its toggle in the left column, under the market list", () => {
-    const { container } = renderDesk();
-
-    const column = region(container, "market-column");
+    const column = region(container, "chart-column");
     expect(column).not.toBeNull();
-    expect(column).toContainElement(region(container, "market-list"));
     expect(column).toContainElement(region(container, "chart"));
-    expect(column).toContainElement(region(container, "chart-toggle"));
-    // Not in the ticket: this is the move the user asked for, so assert the
-    // chart left rather than only that it arrived.
+    // The chart is an adjacent cell of the terminal grid, beside the order book
+    // and not inside the ticket.
     expect(region(container, "ticket")).not.toContainElement(region(container, "chart"));
+    expect(column?.parentElement).toContainElement(region(container, "order-book"));
   });
 
   it("offers no interface switch anywhere on the desk", () => {
@@ -345,19 +345,10 @@ describe("HyperliquidProPerps", () => {
     );
   });
 
-  it("drops fullscreen when the chart is closed, which takes the way out with it", () => {
-    const { container } = renderDesk(messagesWithFullscreen);
-
-    fireEvent.click(screen.getByRole("button", { name: "Expand chart" }));
-    fireEvent.click(screen.getByRole("button", { name: /close chart/i }));
-    expect(region(container, "chart")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: /show chart/i }));
-    expect(screen.getByRole("button", { name: "Expand chart" })).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
-  });
+  // The chart is always open now: there is no toggle to close it, so
+  // "drops fullscreen when the chart is closed" is gone. Fullscreen itself
+  // still drops when the picker menu closes around it — the picker's menu
+  // owns Escape first, and leaving the overlay is a separate press.
 
   // The user's screenshot showed the pair pill, the 24h change and the mark
   // price twice down the left column: once on the market card, then again on
@@ -424,9 +415,12 @@ describe("HyperliquidProPerps", () => {
 
       openFullscreenPicker(container);
 
-      // The same searchable Market/Last Price/24h Change table the column's
-      // card opens, not a second list built for the overlay.
-      expect(screen.getByPlaceholderText("Search markets")).toBeInTheDocument();
+      // The same searchable picker the column's card opens, now on the
+      // overlay. The market column's own always-open search box is also in
+      // the document, so the search is looked for inside the header.
+      expect(
+        within(fullscreenHeader(container)).getByPlaceholderText("Search markets")
+      ).toBeInTheDocument();
       expect(within(fullscreenHeader(container)).getByText("Open Interest")).toBeInTheDocument();
     });
 
@@ -449,7 +443,12 @@ describe("HyperliquidProPerps", () => {
         "aria-pressed",
         "true"
       );
-      expect(screen.queryByPlaceholderText("Search markets")).not.toBeInTheDocument();
+      // The fullscreen picker's own menu closed on the pick; the market
+      // column's always-open search box is still there, so the assertion is
+      // scoped to the header rather than the whole document.
+      expect(
+        within(fullscreenHeader(container)).queryByPlaceholderText("Search markets")
+      ).not.toBeInTheDocument();
     });
 
     it("drives the desk's own market state, not a copy of it", () => {
@@ -469,7 +468,8 @@ describe("HyperliquidProPerps", () => {
 
       // And the desk is still on that market once the overlay is gone.
       fireEvent.click(screen.getByRole("button", { name: "Exit fullscreen" }));
-      expect(region(container, "market-list")).toHaveTextContent("ETH-USDC");
+      expect(region(container, "market-header")).toHaveTextContent("ETH-USDC");
+      expect(region(container, "market-header")).toHaveTextContent("$3,200");
     });
 
     // Escape already means "leave fullscreen" here. With a menu open it means
@@ -481,11 +481,15 @@ describe("HyperliquidProPerps", () => {
       const { container } = renderDesk(messagesWithFullscreen);
 
       openFullscreenPicker(container);
-      expect(screen.getByPlaceholderText("Search markets")).toBeInTheDocument();
+      expect(
+        within(fullscreenHeader(container)).getByPlaceholderText("Search markets")
+      ).toBeInTheDocument();
 
       fireEvent.keyDown(window, { key: "Escape" });
 
-      expect(screen.queryByPlaceholderText("Search markets")).not.toBeInTheDocument();
+      expect(
+        within(fullscreenHeader(container)).queryByPlaceholderText("Search markets")
+      ).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Exit fullscreen" })).toHaveAttribute(
         "aria-pressed",
         "true"
@@ -508,9 +512,9 @@ describe("HyperliquidProPerps", () => {
       trading.assets = [btc, eth];
       const { container } = renderDesk(messagesWithFullscreen);
 
-      const header = fullscreenHeader(container);
-      expect(header).not.toHaveTextContent("BTC-USDC");
-      const buttons = within(header).getAllByRole("button");
+      const frame = region(container, "chart-panel-frame") as HTMLElement;
+      expect(frame).not.toHaveTextContent("BTC-USDC");
+      const buttons = within(frame).getAllByRole("button");
       expect(buttons).toHaveLength(1);
       expect(buttons[0]).toHaveAttribute("aria-label", "Expand chart");
     });
@@ -519,15 +523,15 @@ describe("HyperliquidProPerps", () => {
   it("leaves the market identity on the market card, which is the one copy", () => {
     const { container } = renderDesk();
 
-    expect(region(container, "market-list")).toHaveTextContent("BTC-USDC");
-    expect(region(container, "market-list")).toHaveTextContent("$64,000");
+    expect(region(container, "market-header")).toHaveTextContent("BTC-USDC");
+    expect(region(container, "market-header")).toHaveTextContent("$64,000");
   });
 
-  it("keeps the fullscreen control in the chart header the identity props no longer raise", () => {
+  it("keeps the fullscreen control inside the chart frame", () => {
     const { container } = renderDesk();
 
-    const header = region(container, "chart-panel-header");
-    expect(header).toContainElement(screen.getByRole("button", { name: "Expand chart" }));
+    const frame = region(container, "chart-panel-frame");
+    expect(frame).toContainElement(screen.getByRole("button", { name: "Expand chart" }));
   });
 
   // CHANGE 1: the two account actions used to stack full width under the
@@ -720,29 +724,25 @@ describe("HyperliquidProPerps", () => {
     });
   });
 
-  // CHANGE 3, half one: the caret on the LEFT COLUMN market card stays, and
-  // this is why. That card is the only market picker on the desk, so its caret
-  // names a control that works. If this test ever fails because the column
-  // grew an always-open market table, the caret has become noise and can go.
-  it("keeps the market card as the live market picker", () => {
+  it("keeps the pair trigger as the live market picker", () => {
     const { container } = renderDesk();
 
-    const list = region(container, "market-list") as HTMLElement;
-    expect(screen.queryByPlaceholderText("Search markets")).not.toBeInTheDocument();
-
-    fireEvent.click(within(list).getByRole("button", { name: /BTC-USDC/ }));
+    const header = region(container, "market-header") as HTMLElement;
+    fireEvent.click(within(header).getByRole("button", { name: /BTC-USDC/ }));
 
     expect(screen.getByPlaceholderText("Search markets")).toBeInTheDocument();
-    expect(within(list).getByText("Open Interest")).toBeInTheDocument();
   });
 
   it("shows a visitor the markets and asks them to sign in to trade", () => {
     trading.authenticated = false;
     const { container } = renderDesk();
 
-    const list = region(container, "market-list") as HTMLElement;
-    expect(within(list).getByRole("button", { name: /BTC-USDC/ })).toBeInTheDocument();
-    expect(region(container, "ticket")).toHaveTextContent("Sign in to trade with leverage.");
+    const header = region(container, "market-header") as HTMLElement;
+    expect(within(header).getByRole("button", { name: /BTC-USDC/ })).toBeInTheDocument();
+    expect(region(container, "ticket")).toHaveTextContent("Sign in to trade perps.");
+    expect(
+      within(region(container, "ticket") as HTMLElement).getByRole("button", { name: "Sign in" })
+    ).toBeInTheDocument();
     expect(region(container, "order-entry")).toBeNull();
     expect(region(container, "ledger")).toBeNull();
     expect(screen.queryByTestId("order-form")).not.toBeInTheDocument();
@@ -753,6 +753,6 @@ describe("HyperliquidProPerps", () => {
     trading.assetsLoading = true;
     const { container } = renderDesk();
 
-    expect(region(container, "market-list")).toHaveTextContent("Loading markets…");
+    expect(region(container, "market-header")).toHaveTextContent("Loading…");
   });
 });

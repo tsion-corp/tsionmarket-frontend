@@ -31,4 +31,7 @@ export interface MarketToken {
   priceUsd: number;
   change24h: number;
   marketCap: number;
+  high24h?: number | null;
+  low24h?: number | null;
+  volume24h?: number | null;
 }

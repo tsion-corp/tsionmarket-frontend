@@ -1,11 +1,9 @@
 "use client";
 
-import { Suspense, useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { Suspense } from "react";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { AppModalHost, useAppModals } from "@/components/layout/modals/app-modals";
 import { TabBar } from "@/components/layout/tab-bar";
-import { buildNav } from "@/components/layout/nav-items";
 import { useAppNavigate } from "@/hooks/use-app-navigate";
 import { MobileMarketView } from "@/features/trade/components/mobile-market-view";
 import { RwaSection } from "@/features/rwa";
@@ -21,8 +19,6 @@ import { RwaSection } from "@/features/rwa";
 // the same navigate the shell uses. The Market icon reads active while here.
 export default function MarketPage() {
   const modals = useAppModals();
-  const tSections = useTranslations("sections");
-  const nav = useMemo(() => buildNav(tSections), [tSections]);
   const navigate = useAppNavigate();
   return (
     <AuthGuard>
@@ -46,7 +42,7 @@ export default function MarketPage() {
       {/* The bottom nav, so Market is not a one-way trip. The view reserves room
           for it (see the pb on its content column) so nothing hides behind it.
           Market is reached from the second icon, so it reads active here. */}
-      <TabBar items={nav} activeSection="spot" onNavigate={navigate} />
+      <TabBar activeSection="spot" onNavigate={navigate} />
     </AuthGuard>
   );
 }

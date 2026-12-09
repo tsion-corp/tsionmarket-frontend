@@ -12,6 +12,7 @@ import { usePredictionQueryBroadcast } from "@/features/prediction/markets/query
 import { NetworkStatusProvider } from "@/components/providers/network-status";
 import { SessionCacheGuard } from "@/components/providers/session-cache-guard";
 import { DecaneTokenBridge } from "@/components/providers/decane-token-bridge";
+import { ClerkScope } from "@/components/auth/clerk-scope";
 import { DecaneRecoveryHost } from "@/components/providers/decane-recovery-host";
 import { AddressBarReferral } from "@/components/layout/address-bar-referral";
 import { SignInModalHost } from "@/components/auth/sign-in-modal-host";
@@ -114,84 +115,89 @@ export function SessionProviders({ children }: { children: React.ReactNode }) {
   if (!decane) return <DecaneBootGate />;
 
   return (
-    <DecaneKit
-      config={{
-        appId: decane.appId || DECANE_APP_ID_FALLBACK,
-        mode: "social",
-        theme: "dark",
-        social: {
-          apiKey: decane.apiKey,
-          authMethods: ["google", "email", "kingschat", "x"],
-          chains: DECANE_CHAINS,
-          // Every readable EVM chain, for the kit's own user-paid send. Without
-          // these a sell of HYPE, APE or MON failed before signing: the kit
-          // only knows the majors' RPCs (see lib/trade/decane-rpc-urls).
-          rpcUrls: decaneRpcUrls(),
-          // Keep the session across tabs, not just across reloads. Without it
-          // closing the tab reads as being signed out, which is most of what
-          // people meant by "it signs me out too quickly" — the enclave session
-          // is still valid for hours at that point.
-          //
-          // The trade: the session handle is the signing credential, so this
-          // widens where it can be read from one tab to the whole origin.
-          resumeSessionAcrossTabs: true,
-          // The kit's own full-screen "Creating your wallet" overlay is off:
-          // the sign-in page shows its branded busy panel for the creating
-          // window (it is where the Google redirect lands), and AuthGuard's
-          // loading screen covers the unlocking window on every other route.
-          showStatusOverlay: false,
-          // Wallet recovery rotates the share set and must hand the user a
-          // fresh recovery file; these bridge into the dialogs rendered by
-          // DecaneRecoveryHost below. Without onRecoveryRotated the kit
-          // refuses to run recovery at all. No signup-time offer: new devices
-          // are provisioned from the sign-in alone since 2.7.4.
-          onRecoveryRotated: collectRotatedRecoveryPassword,
-          onRecoveryFileReady: deliverRecoveryFile,
-          // Without this, a device with no share and no passkey throws
-          // NewDeviceError instantly instead of asking for the saved file.
-          promptForRecoveryFile,
-          // A device that cannot reach a passkey — an unreachable password
-          // manager, no WebAuthn PRF, or a declined prompt — wraps its device
-          // share with an unlock password instead. promptPin stays for the
-          // devices enrolled before that, which still open with their PIN.
-          promptPin,
-          promptUnlockPassword,
-        },
-      }}
-    >
-      <NetworkStatusProvider>
-        <BalanceVisibilityProvider>
-          {children}
-          {/* Empties the persisted query cache when the session ends, so
+    // Clerk beside Decane for the whole signed-in session: a mapped Clerk
+    // session (migrated and new users) drives the app through the same auth
+    // seam, and the bridge inside publishes it. Without Clerk keys this
+    // renders nothing extra, so a Decane-only deployment is unchanged.
+    <ClerkScope>
+      <DecaneKit
+        config={{
+          appId: decane.appId || DECANE_APP_ID_FALLBACK,
+          mode: "social",
+          theme: "dark",
+          social: {
+            apiKey: decane.apiKey,
+            authMethods: ["google", "email", "kingschat", "x"],
+            chains: DECANE_CHAINS,
+            // Every readable EVM chain, for the kit's own user-paid send. Without
+            // these a sell of HYPE, APE or MON failed before signing: the kit
+            // only knows the majors' RPCs (see lib/trade/decane-rpc-urls).
+            rpcUrls: decaneRpcUrls(),
+            // Keep the session across tabs, not just across reloads. Without it
+            // closing the tab reads as being signed out, which is most of what
+            // people meant by "it signs me out too quickly" — the enclave session
+            // is still valid for hours at that point.
+            //
+            // The trade: the session handle is the signing credential, so this
+            // widens where it can be read from one tab to the whole origin.
+            resumeSessionAcrossTabs: true,
+            // The kit's own full-screen "Creating your wallet" overlay is off:
+            // the sign-in page shows its branded busy panel for the creating
+            // window (it is where the Google redirect lands), and AuthGuard's
+            // loading screen covers the unlocking window on every other route.
+            showStatusOverlay: false,
+            // Wallet recovery rotates the share set and must hand the user a
+            // fresh recovery file; these bridge into the dialogs rendered by
+            // DecaneRecoveryHost below. Without onRecoveryRotated the kit
+            // refuses to run recovery at all. No signup-time offer: new devices
+            // are provisioned from the sign-in alone since 2.7.4.
+            onRecoveryRotated: collectRotatedRecoveryPassword,
+            onRecoveryFileReady: deliverRecoveryFile,
+            // Without this, a device with no share and no passkey throws
+            // NewDeviceError instantly instead of asking for the saved file.
+            promptForRecoveryFile,
+            // A device that cannot reach a passkey — an unreachable password
+            // manager, no WebAuthn PRF, or a declined prompt — wraps its device
+            // share with an unlock password instead. promptPin stays for the
+            // devices enrolled before that, which still open with their PIN.
+            promptPin,
+            promptUnlockPassword,
+          },
+        }}
+      >
+        <NetworkStatusProvider>
+          <BalanceVisibilityProvider>
+            {children}
+            {/* Empties the persisted query cache when the session ends, so
               a signed-out browser holds no balances. Needs both the session
               and query contexts. Renders nothing. */}
-          <SessionCacheGuard />
-          {/* Registers the kit's synchronous getAccessToken with the fetch
+            <SessionCacheGuard />
+            {/* Registers the kit's synchronous getAccessToken with the fetch
               wrapper, so authed requests carry a Decane bearer. Replaces
               Privy's IdentityTokenBridge: Decane issues no identity token,
               and routes resolve the user from verified claims instead.
               Renders nothing. */}
-          <DecaneTokenBridge />
-          {/* Tags Clarity recordings with the signed-in account; needs to
+            <DecaneTokenBridge />
+            {/* Tags Clarity recordings with the signed-in account; needs to
               sit inside DecaneKit to read it. Renders nothing. */}
-          <ClarityIdentity />
-          {/* Renders the recovery, PIN and unlock-password dialogs the kit
+            <ClarityIdentity />
+            {/* Renders the recovery, PIN and unlock-password dialogs the kit
               asks for through the callbacks above. Renders nothing until one
               is requested. */}
-          <DecaneRecoveryHost />
-          {/* Refreshes the balance when a deposit settles. Here rather than
+            <DecaneRecoveryHost />
+            {/* Refreshes the balance when a deposit settles. Here rather than
               on the dashboard, which a user who deposits and goes straight to
               trading never returns to. Renders nothing. */}
-          <DepositBalanceRefresh />
-          {/* Watches open Polymarket cashouts for the market workspace.
+            <DepositBalanceRefresh />
+            {/* Watches open Polymarket cashouts for the market workspace.
               Needs Privy and the query client. Renders nothing. */}
-          <PredictionCashoutTracker />
-          {/* Owns the Last Man Standing pop-out timer. Mounted here, above the
+            <PredictionCashoutTracker />
+            {/* Owns the Last Man Standing pop-out timer. Mounted here, above the
               pages, so the floating window survives navigating anywhere in
               the app. The gate loads the host only on Arkade routes or while
               a game is followed; the rest of the time nothing is loaded. */}
-          <MiniTimerGate />
-          {/* Google and Twitter sign-in for the OLD account returns the whole
+            <MiniTimerGate />
+            {/* Google and Twitter sign-in for the OLD account returns the whole
               page, landing wherever the user started with Privy's credentials
               in the query string. Privy is no longer a provider on these
               routes (see above), so with nothing mounted the code is never
@@ -200,21 +206,22 @@ export function SessionProviders({ children }: { children: React.ReactNode }) {
               sheet on the way back, which both completes the login and puts
               the user back where they were — about to move their money.
               Renders nothing on any ordinary page load. */}
-          {returningFromPrivyOAuth ? <MigrationOAuthReturnHost /> : null}
-          <MigrationGateHost />
-          {/* Keeps the signed-in user's referral code on the address so a
+            {returningFromPrivyOAuth ? <MigrationOAuthReturnHost /> : null}
+            <MigrationGateHost />
+            {/* Keeps the signed-in user's referral code on the address so a
               link copied from the bar credits them. Renders nothing. */}
-          <AddressBarReferral />
-          {/* The sign-in over any page, opened by the Sign in button and by
+            <AddressBarReferral />
+            {/* The sign-in over any page, opened by the Sign in button and by
               every action that needs a session. */}
-          <CustomWalletBanner />
-          <WalletPriorityHost />
-          <LegacyFundsNoticeHost />
-          <SignInModalHost />
-          <FundsModalHost />
-        </BalanceVisibilityProvider>
-      </NetworkStatusProvider>
-    </DecaneKit>
+            <CustomWalletBanner />
+            <WalletPriorityHost />
+            <LegacyFundsNoticeHost />
+            <SignInModalHost />
+            <FundsModalHost />
+          </BalanceVisibilityProvider>
+        </NetworkStatusProvider>
+      </DecaneKit>
+    </ClerkScope>
   );
 }
 

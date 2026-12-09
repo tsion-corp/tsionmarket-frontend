@@ -18,6 +18,10 @@ interface LeverageDesktopLayoutProps {
    *  leftover height under the market identity, and is rendered only while
    *  `chartOpen` is true. */
   chart?: ReactNode;
+  /** Optional order book / trade tape column for exchange-style terminals. */
+  orderBook?: ReactNode;
+  /** Compact market selector shown above the chart on tablet and phone. */
+  mobileMarketHeader?: ReactNode;
   /** Order entry: price, quantity and leverage. Owns its own internal spacing. */
   orderEntry?: ReactNode;
   /** The derived order summary card: order value, entry, liquidation, fees. */
@@ -35,6 +39,8 @@ interface LeverageDesktopLayoutProps {
   marketListClassName?: string;
   /** Escape hatch for the right panel, e.g. a different height. */
   ticketClassName?: string;
+  /** Opt into the dense exchange terminal geometry used by Hyperliquid. */
+  hyperliquidLayout?: boolean;
 }
 
 // A slot counts as filled only when it is real content. `null`, `undefined`,
@@ -142,6 +148,8 @@ export function LeverageDesktopLayout({
   modeSwitch,
   chartToggle,
   chart,
+  orderBook,
+  mobileMarketHeader,
   orderEntry,
   orderSummary,
   directionActions,
@@ -151,6 +159,7 @@ export function LeverageDesktopLayout({
   className,
   marketListClassName,
   ticketClassName,
+  hyperliquidLayout = false,
 }: LeverageDesktopLayoutProps) {
   const listBody = filled(marketList)
     ? marketList
@@ -170,6 +179,7 @@ export function LeverageDesktopLayout({
     filled(modeSwitch) ||
     filled(orderSummary) ||
     filled(directionActions);
+  const hasOrderBook = filled(orderBook);
   const hasTicketHead = filled(ticketHeader) || filled(modeSwitch);
   const hasTicketStack = ticketBody !== null || ticketStandIn !== null || filled(orderSummary);
 
@@ -185,6 +195,112 @@ export function LeverageDesktopLayout({
   // than the market card, and clipping would cut the market picker's dropdown
   // off a few pixels under its own trigger.
   const marketPanelClip = showChart ? "overflow-hidden" : "overflow-visible";
+
+  if (hyperliquidLayout) {
+    return (
+      <div
+        className={`perps-terminal flex w-full max-w-full min-w-0 flex-col gap-2 sm:gap-3 ${className ?? ""}`}
+      >
+        {filled(mobileMarketHeader) && (
+          <div data-region="market-header" className="w-full">
+            {mobileMarketHeader}
+          </div>
+        )}
+        <div
+          data-region="market-column"
+          className={`grid w-full max-w-full min-w-0 grid-cols-1 gap-px overflow-hidden rounded-xl border border-white/10 bg-white/10 min-[900px]:grid-cols-[minmax(0,1fr)] ${
+            listBody !== null
+              ? "min-[1280px]:grid-cols-[220px_minmax(0,1fr)_280px_380px]"
+              : "min-[1280px]:grid-cols-[minmax(0,1fr)_280px_380px]"
+          }`}
+        >
+          {listBody !== null && (
+            <aside className="hidden min-w-0 bg-black/35 min-[1280px]:block">
+              <div data-region="market-list" className="h-full min-h-0">
+                {listBody}
+              </div>
+            </aside>
+          )}
+
+          {hasChartBlock && (
+            <main
+              data-region="chart-column"
+              className="order-1 flex min-h-[300px] max-w-full min-w-0 flex-col bg-black/25 min-[1280px]:order-none min-[1280px]:h-[calc(100dvh-94px)] min-[1280px]:min-h-0 sm:min-h-[400px]"
+            >
+              {filled(chartToggle) && (
+                <div data-region="chart-toggle" className="border-b border-white/8 px-3 py-2">
+                  {chartToggle}
+                </div>
+              )}
+              {showChart ? (
+                <div
+                  data-region="chart"
+                  className="perps-chart-stretch min-h-[320px] min-w-0 flex-1 sm:min-h-[380px]"
+                >
+                  {chart}
+                </div>
+              ) : null}
+            </main>
+          )}
+
+          {hasOrderBook && (
+            <aside
+              data-region="order-book"
+              className="order-3 max-w-full min-w-0 border-t border-white/10 bg-black/20 min-[1280px]:order-none min-[1280px]:border-t-0 min-[1280px]:border-l"
+            >
+              {orderBook}
+            </aside>
+          )}
+
+          {hasTicket && (
+            <section
+              data-region="ticket"
+              className={`order-2 max-w-full min-w-0 border-t border-white/10 bg-black/35 min-[1280px]:order-none min-[1280px]:border-t-0 min-[1280px]:border-l ${
+                ticketClassName ?? ""
+              }`}
+            >
+              <div className="p-2.5 sm:p-3">
+                {hasTicketHead && (
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    {filled(ticketHeader) ? (
+                      <div data-region="ticket-header" className="min-w-0">
+                        {ticketHeader}
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+                    {filled(modeSwitch) ? (
+                      <div data-region="mode-switch" className="shrink-0">
+                        {modeSwitch}
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+                {hasTicketStack ? (
+                  <div className="flex flex-col gap-3">
+                    {ticketBody !== null ? (
+                      <div data-region="order-entry">{ticketBody}</div>
+                    ) : (
+                      ticketStandIn
+                    )}
+                    {filled(orderSummary) ? (
+                      <div data-region="order-summary">{orderSummary}</div>
+                    ) : null}
+                  </div>
+                ) : null}
+                {filled(directionActions) ? (
+                  <div data-region="direction-actions" className="mt-3 flex items-stretch gap-2">
+                    {directionActions}
+                  </div>
+                ) : null}
+              </div>
+            </section>
+          )}
+        </div>
+        {filled(ledger) ? <div data-region="ledger">{ledger}</div> : null}
+      </div>
+    );
+  }
 
   return (
     <div className={`flex w-full flex-col gap-4 ${className ?? ""}`}>
@@ -332,6 +448,12 @@ export function LeverageDesktopLayout({
               </div>
             </section>
           )}
+        </div>
+      )}
+
+      {hasOrderBook && (
+        <div data-region="order-book" className="w-full">
+          {orderBook}
         </div>
       )}
 

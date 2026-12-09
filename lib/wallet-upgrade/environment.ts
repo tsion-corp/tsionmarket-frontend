@@ -90,6 +90,17 @@ export function authMode(env: UpgradeEnv): AuthMode {
   return env.auth?.trim().toLowerCase() === "clerk" ? "clerk" : "decane";
 }
 
+/**
+ * The authentication cutover is deliberately opt-in. The wallet backend can
+ * be deployed and exercised while Decane remains the public sign-in; Clerk
+ * becomes the default only when the upgrade switch is explicitly enabled in
+ * Clerk mode with a valid Clerk instance.
+ */
+export function clerkCutoverActive(env: UpgradeEnv): boolean {
+  const config = walletUpgradeConfig(env);
+  return config.auth === "clerk" && config.walletAvailable;
+}
+
 export function walletUpgradeConfig(env: UpgradeEnv): WalletUpgradeConfig {
   const auth = authMode(env);
   const target = deployTarget(env);

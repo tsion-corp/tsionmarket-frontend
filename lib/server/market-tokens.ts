@@ -3,8 +3,11 @@ import { coingeckoHeaders, coingeckoUrl } from "@/lib/server/coingecko";
 import type { MarketToken } from "@/lib/market-catalog";
 
 // CoinGecko /coins/markets proxy for the Markets explorer. Public data, no key.
-// Cached five minutes to stay inside the free rate limit.
+// Cached five minutes to stay inside the free rate limit. The larger page is
+// important for Spot: the live destination catalog contains long-tail assets
+// that are not all present in CoinGecko's first 100 rows.
 const FIVE_MINUTES = 300;
+const MARKET_PAGE_SIZE = 250;
 
 interface CoinGeckoMarket {
   id: string;
@@ -14,6 +17,9 @@ interface CoinGeckoMarket {
   current_price: number | null;
   market_cap: number | null;
   price_change_percentage_24h?: number | null;
+  high_24h?: number | null;
+  low_24h?: number | null;
+  total_volume?: number | null;
 }
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -22,7 +28,7 @@ export async function fetchMarketTokens(category: string | null): Promise<Market
   const params = new URLSearchParams({
     vs_currency: "usd",
     order: "market_cap_desc",
-    per_page: "100",
+    per_page: String(MARKET_PAGE_SIZE),
     page: "1",
     price_change_percentage: "24h",
   });
@@ -53,6 +59,9 @@ export async function fetchMarketTokens(category: string | null): Promise<Market
           priceUsd: r.current_price ?? 0,
           change24h: r.price_change_percentage_24h ?? 0,
           marketCap: r.market_cap ?? 0,
+          high24h: r.high_24h ?? null,
+          low24h: r.low_24h ?? null,
+          volume24h: r.total_volume ?? null,
         }));
       }
       lastError = new Error(`CoinGecko markets failed: ${res.status}`);
