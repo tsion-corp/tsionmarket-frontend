@@ -132,7 +132,10 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
     !create.isPending;
 
   const submit = async () => {
-    if (!ready || !draft.account) return;
+    if (!ready || !draft.account) {
+      setFeedback(asError(t("createFailed")));
+      return;
+    }
     setFeedback(null);
     try {
       const created = await create.mutateAsync({
@@ -311,7 +314,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
       <FormFeedback feedback={feedback} />
       <button
         onClick={draft.step === 4 ? submit : continueStep}
-        disabled={!canContinue || create.isPending}
+        disabled={!canContinue || !ready || create.isPending}
         className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-black font-sans text-[15px] font-semibold text-[#FEE067] ring-1 ring-[#FEE067]/35 hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-40"
       >
         {create.isPending ? (
