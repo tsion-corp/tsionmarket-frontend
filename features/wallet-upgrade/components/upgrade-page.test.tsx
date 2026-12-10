@@ -55,6 +55,10 @@ it("retries a failed account lookup before offering a Decane wallet or a fresh a
   expect(screen.queryByRole("button", { name: /Decane/i })).toBeNull();
   expect(screen.queryByRole("navigation", { name: "Upgrade progress" })).toBeNull();
   fireEvent.click(retry);
-  expect(await screen.findByRole("button", { name: /I have a Decane wallet/ })).toBeTruthy();
+  expect(
+    await screen.findByRole("button", {
+      name: /I’ve used Ark before.*already upgraded your wallet/i,
+    })
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: /new here/ })).toBeTruthy();
 });

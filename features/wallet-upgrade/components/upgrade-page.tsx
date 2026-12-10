@@ -755,16 +755,18 @@ function AccountPathChoice({
         <div className={KICKER}>Welcome</div>
         <h2 className={TITLE}>How should we set up your account?</h2>
         <p className={BODY}>
-          Choose the option that matches you. Your existing account and balances stay untouched
-          until you confirm the move.
+          If you’ve used Ark before, sign in with your original Decane account to connect it to your
+          new Clerk login.
         </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <button type="button" onClick={onMigrate} className={`${SECONDARY} justify-between`}>
           <span className="flex flex-col items-start gap-1 text-left">
-            <span className="font-semibold text-white">I have a Decane wallet</span>
-            <span className="text-[12px] text-white/45">Sign in with Decane to bring it over</span>
+            <span className="font-semibold text-white">I’ve used Ark before</span>
+            <span className="text-[12px] text-white/45">
+              Reconnect your existing account, even if you’ve already upgraded your wallet.
+            </span>
           </span>
           <ArrowRightIcon size={15} />
         </button>
