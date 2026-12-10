@@ -1,9 +1,7 @@
 "use client";
 
 import { unwrap } from "@/lib/api/envelope";
-import { createServiceClient } from "@/lib/api/service";
-
-const upgrade = createServiceClient("/api/wallet-upgrade", "The wallet upgrade is unavailable.");
+import { peekDecaneAccessToken } from "@/lib/auth-token";
 
 export interface LegacyWalletAddresses {
   evm: string | null;
@@ -35,10 +33,22 @@ export async function getUpgradeStatus(): Promise<UpgradeStatus> {
   return unwrap<UpgradeStatus>(res, "The wallet upgrade is unavailable.");
 }
 
-// Carries the Decane access token (the shared client attaches it); the route
-// adds the Clerk session itself.
-export function linkAccounts(): Promise<LinkResult> {
-  return upgrade.post<LinkResult>("/link");
+// Carries the Decane access token in its OWN header, never as the bearer: the
+// Clerk session cookie rides along on this same request, and the route reads
+// the bearer as the caller. Sending Decane there made the route verify a
+// Clerk token as Decane and answer 401 for a genuine Decane holder.
+export async function linkAccounts(): Promise<LinkResult> {
+  const token = peekDecaneAccessToken();
+  if (!token) throw new Error("Sign in to your current account first.");
+  const res = await fetch("/api/wallet-upgrade/link", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-legacy-decane-authorization": `Bearer ${token}`,
+    },
+    body: "{}",
+  });
+  return unwrap<LinkResult>(res, "The wallet upgrade is unavailable.");
 }
 
 // For someone who never had an account here. Clerk session only.

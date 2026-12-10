@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
-  verifyRequest: vi.fn(),
+  verifyDecaneAccessToken: vi.fn(),
   auth: vi.fn(),
   fetch: vi.fn(),
 }));
 
 vi.mock("@/lib/server/auth", () => ({
-  verifyRequest: mocks.verifyRequest,
+  verifyDecaneAccessToken: mocks.verifyDecaneAccessToken,
   accessTokenFromCookie: (read: (name: string) => string | undefined) =>
     read("decane-token") ?? null,
   verifyPrivyAccessToken: vi.fn(),
@@ -20,7 +20,7 @@ const { POST } = await import("./route");
 const DECANE = "decane-access-token";
 const CLERK = "clerk-session-token";
 
-function request(headers: Record<string, string> = { authorization: `Bearer ${DECANE}` }) {
+function request(headers: Record<string, string> = { "x-legacy-decane-authorization": `Bearer ${DECANE}` }) {
   return new NextRequest("http://localhost:3000/api/wallet-upgrade/link", {
     method: "POST",
     headers,
@@ -42,7 +42,7 @@ function env(overrides: Record<string, string> = {}) {
 
 beforeEach(() => {
   env();
-  mocks.verifyRequest.mockResolvedValue({ provider: "decane", userId: "uid-1" });
+  mocks.verifyDecaneAccessToken.mockResolvedValue({ provider: "decane", userId: "uid-1" });
   mocks.auth.mockResolvedValue({ userId: "user_1", getToken: async () => CLERK });
   mocks.fetch.mockResolvedValue(
     new Response(JSON.stringify({ success: true, data: { linked: true } }), { status: 200 })
@@ -70,7 +70,7 @@ describe("POST /api/wallet-upgrade/link", () => {
 
   it("reads the Decane token from the bridge cookie when there is no header", async () => {
     const response = await POST(request({ cookie: `decane-token=${DECANE}` }));
-    // verifyRequest is mocked, so the route trusts it; the token it forwards is the cookie's.
+    // verifyDecaneAccessToken is mocked, so the route trusts it; the token it forwards is the cookie's.
     expect(response.status).toBe(200);
     const init = mocks.fetch.mock.calls[0]![1] as RequestInit;
     expect((init.headers as Record<string, string>)["x-legacy-authorization"]).toBe(
@@ -79,13 +79,13 @@ describe("POST /api/wallet-upgrade/link", () => {
   });
 
   it("refuses without a Decane session, and never calls the service", async () => {
-    mocks.verifyRequest.mockResolvedValue(null);
+    mocks.verifyDecaneAccessToken.mockResolvedValue(null);
     expect((await POST(request())).status).toBe(401);
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it("refuses a session that is not a Decane one", async () => {
-    mocks.verifyRequest.mockResolvedValue({ provider: "privy", userId: "did:privy:x" });
+    mocks.verifyDecaneAccessToken.mockResolvedValue({ provider: "privy", userId: "did:privy:x" });
     expect((await POST(request())).status).toBe(401);
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
@@ -147,7 +147,7 @@ describe("POST /api/wallet-upgrade/link", () => {
 
   it("stays shut when Decane is the sign-in: there is nothing to link", async () => {
     env({ NEXT_PUBLIC_WALLET_UPGRADE_AUTH: "decane" });
-    const res = await POST(request({ authorization: `Bearer ${DECANE}`, "x-clerk": "1" }));
+    const res = await POST(request({ "x-legacy-decane-authorization": `Bearer ${DECANE}`, "x-clerk": "1" }));
     expect(res.status).toBe(503);
     expect((await res.json()).error.message).toMatch(/isn't used with this sign-in/i);
     expect(mocks.fetch).not.toHaveBeenCalled();

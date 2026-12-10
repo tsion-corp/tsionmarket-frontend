@@ -6,7 +6,6 @@ import {
   walletUpgradeConfig,
   type DeployTarget,
 } from "@/lib/wallet-upgrade/environment";
-import { accessTokenFromCookie } from "@/lib/server/auth";
 import { migrationBase } from "@/lib/server/migration";
 
 /**
@@ -59,9 +58,11 @@ export function upstreamBlocked(): NextResponse | null {
   );
 }
 
-/** The Decane access token on a request: the bearer header, else the bridge cookie. */
+/** The Decane access token on a request: the dedicated header, else the bearer, else the Decane bridge cookie only. */
 export function decaneBearer(req: NextRequest): string | null {
+  const legacy = req.headers.get("x-legacy-decane-authorization");
+  if (legacy?.startsWith("Bearer ")) return legacy.slice("Bearer ".length) || null;
   const header = req.headers.get("authorization");
   if (header?.startsWith("Bearer ")) return header.slice("Bearer ".length) || null;
-  return accessTokenFromCookie((name) => req.cookies.get(name)?.value) ?? null;
+  return req.cookies.get("decane-token")?.value ?? null;
 }

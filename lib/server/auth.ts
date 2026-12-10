@@ -121,6 +121,15 @@ async function verifyWithPrivy(token: string): Promise<AccessClaims | null> {
   }
 }
 
+// Verifies a Decane access token on its own, for the wallet-upgrade link
+// route, which carries the OLD identity's token in a second header. The
+// generic verifier is wrong there: the request also carries Clerk's session
+// cookie, and header-first resolution can hand back the Clerk claims, which
+// the route then rejects as "not Decane" even for a genuine Decane holder.
+export async function verifyDecaneAccessToken(token: string): Promise<AccessClaims | null> {
+return verifyWithDecane(token);
+}
+
 async function verifyWithDecane(token: string): Promise<AccessClaims | null> {
   if (!decaneConfigured()) return null;
   try {
