@@ -6,6 +6,7 @@ import { useCustomWallet } from "@/hooks/use-custom-wallet";
 import { decodeDecaneUserId } from "@/lib/decane-user-id";
 import { useClerkSession } from "@/lib/clerk-session";
 import { rememberDisplayProfile, useDisplayProfile } from "@/lib/display-profile";
+import { clerkCutoverActive, readUpgradeEnv } from "@/lib/wallet-upgrade/environment";
 import type { Profile } from "@/lib/user";
 
 // The app's one auth seam. Everything that used to read Privy's usePrivy()
@@ -147,7 +148,10 @@ export function useAuthSession(): AuthSession {
   }
 
   return {
-    ready: mounted && (authenticated || graceOver || !hasPersistedIdentity()),
+    ready:
+      mounted &&
+      (!clerkCutoverActive(readUpgradeEnv()) || clerk.loaded) &&
+      (authenticated || graceOver || !hasPersistedIdentity()),
     authenticated,
     evmAddress,
     solanaAddress,

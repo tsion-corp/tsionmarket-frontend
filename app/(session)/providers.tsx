@@ -12,6 +12,7 @@ import { usePredictionQueryBroadcast } from "@/features/prediction/markets/query
 import { NetworkStatusProvider } from "@/components/providers/network-status";
 import { SessionCacheGuard } from "@/components/providers/session-cache-guard";
 import { DecaneTokenBridge } from "@/components/providers/decane-token-bridge";
+import { clerkCutoverActive, readUpgradeEnv } from "@/lib/wallet-upgrade/environment";
 import { ClerkScope } from "@/components/auth/clerk-scope";
 import { DecaneRecoveryHost } from "@/components/providers/decane-recovery-host";
 import { AddressBarReferral } from "@/components/layout/address-bar-referral";
@@ -119,7 +120,7 @@ export function SessionProviders({ children }: { children: React.ReactNode }) {
     // session (migrated and new users) drives the app through the same auth
     // seam, and the bridge inside publishes it. Without Clerk keys this
     // renders nothing extra, so a Decane-only deployment is unchanged.
-    <ClerkScope>
+    <ClerkScope requireSetup={clerkCutoverActive(readUpgradeEnv())}>
       <DecaneKit
         config={{
           appId: decane.appId || DECANE_APP_ID_FALLBACK,

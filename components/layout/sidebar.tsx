@@ -25,6 +25,7 @@ interface SidebarProps {
   open: boolean;
   onClose: () => void;
   compact?: boolean;
+  hideSignIn?: boolean;
   /**
    * Rail collapsed to icons only, with the user holding the choice.
    *
@@ -48,6 +49,7 @@ export function Sidebar({
   open,
   onClose,
   compact = false,
+  hideSignIn = false,
   collapsible = false,
 }: SidebarProps) {
   const { profile, evmAddress: address, userId: userIdForLegacy } = useAuthSession();
@@ -209,7 +211,7 @@ export function Sidebar({
 
         <div className="relative mt-auto shrink-0">
           {/* Nothing while the session is starting, so Sign in doesn't flash. */}
-          {signedIn === "no" ? (
+          {signedIn === "no" && !hideSignIn ? (
             <span className={iconsOnly ? "md:hidden" : ""}>
               <SignInButton variant="rail" />
             </span>

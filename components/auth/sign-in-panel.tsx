@@ -14,7 +14,6 @@ import { clearDisplayProfile, useDisplayProfile } from "@/lib/display-profile";
 import { PasskeyStep } from "@/components/auth/passkey-step";
 import { useDevicePasskey } from "@/hooks/use-device-passkey";
 import { usePasskeyNudgeDue } from "@/lib/passkey-nudge";
-import { useAuthSession } from "@/hooks/use-auth-session";
 
 // How long the redirect waits on the "can this device hold a passkey?" check
 // before giving up and routing anyway.
@@ -35,8 +34,8 @@ interface SignInPanelProps {
 // in is up to the caller.
 export function SignInPanel({ variant, onSignedIn }: SignInPanelProps) {
   const t = useTranslations("auth");
-  const { ready, authenticated } = useAuthSession();
-  const { phase } = useSocialAuth();
+  const { phase, addresses, needsReconnect } = useSocialAuth();
+  const authenticated = Boolean(addresses?.evm) && !needsReconnect;
   const handled = useRef(false);
 
   // What this browser can offer a returning visitor in place of the full
@@ -84,7 +83,7 @@ export function SignInPanel({ variant, onSignedIn }: SignInPanelProps) {
   // grace as the passkey check, so a stalled read never strands the screen.
   const settling = checking && remembered && !useAnother && !checkTimedOut;
 
-  const signedIn = ready && authenticated && !stepDone;
+  const signedIn = authenticated && !stepDone;
   const passkeyCheckPending = signedIn && canAdd === null && !checkTimedOut;
   // needsReauth means the kit is too old for an in-place upgrade, and its
   // fallback is a sign-out — never something to do to a sign-in that just
@@ -96,7 +95,7 @@ export function SignInPanel({ variant, onSignedIn }: SignInPanelProps) {
   // Decane provisions the wallets during sign-in itself (no separate creation
   // step), so all that is left is to hand back to the caller.
   useEffect(() => {
-    if (!ready || !authenticated || handled.current) return;
+    if (!authenticated || handled.current) return;
     if (holdRedirect) return; // one screen first — see PasskeyStep
     handled.current = true;
     markKnownUser();
@@ -104,11 +103,11 @@ export function SignInPanel({ variant, onSignedIn }: SignInPanelProps) {
     // session, so an abandoned attempt never sets the shortcut.
     promotePending();
     onSignedIn();
-  }, [ready, authenticated, holdRedirect, onSignedIn]);
+  }, [authenticated, holdRedirect, onSignedIn]);
 
   // Key generation runs inside the sign-in ("creating"); reopening a session
   // for a returning user is "unlocking". Both read as busy.
-  const busy = (phase !== null || (ready && authenticated)) && !offerPasskey;
+  const busy = (phase !== null || authenticated) && !offerPasskey;
   const creating = phase === "creating";
 
   return (

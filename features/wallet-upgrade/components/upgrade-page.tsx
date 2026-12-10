@@ -68,6 +68,7 @@ function UpgradeChrome({ config }: { config: WalletUpgradeConfig }) {
   return (
     <div className="min-h-screen bg-black">
       <Sidebar
+        hideSignIn={config.auth === "clerk"}
         items={nav}
         activeSection={activeSection}
         onNavigate={navigate}
@@ -212,12 +213,11 @@ function Trust() {
 function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => void }) {
   const clerk = useAuth();
   const { user } = useUser();
-  const decane = useAuthSession();
   const decaneAccount = useDecaneAccount();
   const queryClient = useQueryClient();
 
   const status = useQuery({
-    queryKey: UPGRADE_STATUS_KEY,
+    queryKey: [...UPGRADE_STATUS_KEY, clerk.userId],
     queryFn: getUpgradeStatus,
     enabled: config.linkAvailable && Boolean(clerk.isSignedIn),
     staleTime: 30_000,
@@ -240,7 +240,7 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
     sources,
     config.moveFundsAvailable &&
       hasWallet &&
-      decane.authenticated &&
+      decaneAccount.authenticated &&
       sourcesMatchLink(sources, linkedAddresses)
   );
   const fundsMoved =
@@ -253,7 +253,7 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
     recoveryConfirmed: hasWallet,
     fundsMoved,
     clerkSignedIn: Boolean(clerk.isSignedIn),
-    decaneSignedIn: decane.authenticated,
+    decaneSignedIn: decaneAccount.authenticated,
     linked: status.data?.linked ?? false,
     noLegacyAccount: status.data?.method === "new_user",
   };
@@ -268,10 +268,11 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
     (config.linkAvailable && Boolean(clerk.isSignedIn) && status.isPending) ||
     (Boolean(status.data?.linked) && config.walletAvailable && wallet.isPending);
 
+  const statusUnavailable = clerk.isSignedIn && (status.isError || !config.linkAvailable);
   const showStartFresh =
     config.linkAvailable &&
     clerk.isSignedIn &&
-    !decane.authenticated &&
+    !decaneAccount.authenticated &&
     status.isSuccess &&
     !status.data.linked;
 
@@ -291,6 +292,7 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
       config={config}
       steps={steps}
       next={next}
+      showProgress={!loading && !statusUnavailable}
       onBack={onBack}
       right={
         <div className="flex items-center gap-2.5" data-testid="clerk-profile">
@@ -309,6 +311,23 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
     >
       {loading ? (
         <Skeleton />
+      ) : statusUnavailable ? (
+        <article className={PANEL}>
+          <h2 className={TITLE}>You’re signed in</h2>
+          <p role="alert" className={BODY}>
+            Account setup is currently unavailable. Please try again.
+          </p>
+          {config.linkAvailable && (
+            <button
+              type="button"
+              disabled={status.isFetching}
+              className={PRIMARY}
+              onClick={() => void status.refetch()}
+            >
+              {status.isFetching ? "Checking…" : "Retry account check"}
+            </button>
+          )}
+        </article>
       ) : (
         <>
           {needsAccountPath ? (
@@ -328,7 +347,10 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
                 uid={uid}
                 link={{ pending: link.isPending, error: link.error, run: () => link.mutate() }}
                 moveFunds={
-                  config.moveFundsAvailable && hasWallet && destinations && decane.authenticated ? (
+                  config.moveFundsAvailable &&
+                  hasWallet &&
+                  destinations &&
+                  decaneAccount.authenticated ? (
                     <MoveFundsPanel
                       config={config}
                       linked={linkedAddresses}
@@ -348,11 +370,6 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
             </>
           )}
           {showWalletBelow && uid ? <WalletPanel uid={uid} /> : null}
-          {status.isError ? (
-            <p role="alert" className={NOTICE.warn}>
-              {linkErrorMessage(status.error)}
-            </p>
-          ) : null}
         </>
       )}
     </Layout>
@@ -465,6 +482,7 @@ function Layout({
   next,
   onBack,
   right,
+  showProgress = true,
   children,
 }: {
   config: WalletUpgradeConfig;
@@ -472,6 +490,7 @@ function Layout({
   next: Step | null;
   onBack: () => void;
   right?: React.ReactNode;
+  showProgress?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -491,7 +510,9 @@ function Layout({
             </p>
           </div>
 
-          <UpgradeStepper steps={steps} currentId={next?.id ?? null} auth={config.auth} />
+          {showProgress && (
+            <UpgradeStepper steps={steps} currentId={next?.id ?? null} auth={config.auth} />
+          )}
         </aside>
 
         <section className="flex min-w-0 flex-col gap-5" aria-live="polite">
@@ -742,8 +763,8 @@ function AccountPathChoice({
       <div className="grid gap-3 sm:grid-cols-2">
         <button type="button" onClick={onMigrate} className={`${SECONDARY} justify-between`}>
           <span className="flex flex-col items-start gap-1 text-left">
-            <span className="font-semibold text-white">I already have an account</span>
-            <span className="text-[12px] text-white/45">Bring over my existing wallet</span>
+            <span className="font-semibold text-white">I have a Decane wallet</span>
+            <span className="text-[12px] text-white/45">Sign in with Decane to bring it over</span>
           </span>
           <ArrowRightIcon size={15} />
         </button>
