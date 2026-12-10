@@ -1,3 +1,4 @@
+import { ClerkSetupGate } from "./clerk-setup-gate";
 import { ClerkProvider } from "@clerk/nextjs";
 import { ClerkTokenBridge } from "@/components/providers/clerk-token-bridge";
 
@@ -12,12 +13,18 @@ import { ClerkTokenBridge } from "@/components/providers/clerk-token-bridge";
  * Without keys it renders nothing extra, so a deployment that has no Clerk
  * behaves exactly as before.
  */
-export function ClerkScope({ children }: { children: React.ReactNode }) {
+export function ClerkScope({
+  children,
+  requireSetup = false,
+}: {
+  children: React.ReactNode;
+  requireSetup?: boolean;
+}) {
   if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) return <>{children}</>;
   return (
     <ClerkProvider>
       <ClerkTokenBridge />
-      {children}
+      {requireSetup ? <ClerkSetupGate>{children}</ClerkSetupGate> : children}
     </ClerkProvider>
   );
 }

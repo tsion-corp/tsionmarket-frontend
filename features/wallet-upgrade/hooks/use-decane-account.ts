@@ -1,7 +1,6 @@
 "use client";
 
-import { useSocialWallet } from "decane-connect-kit";
-import { useAuthSession } from "@/hooks/use-auth-session";
+import { useSocialAuth, useSocialWallet } from "decane-connect-kit";
 
 /**
  * The signed-in Decane account and the addresses of its Decane wallet, whichever wallet
@@ -10,12 +9,10 @@ import { useAuthSession } from "@/hooks/use-auth-session";
  * funds are being moved from.
  */
 export function useDecaneAccount() {
-  const session = useAuthSession();
+  const { needsReconnect } = useSocialAuth();
   const { addresses } = useSocialWallet();
   return {
-    ready: session.ready,
-    authenticated: session.authenticated,
-    userId: session.userId,
+    authenticated: Boolean(addresses?.evm) && !needsReconnect,
     evmAddress: addresses?.evm ?? null,
     solanaAddress: addresses?.solana ?? null,
   };
