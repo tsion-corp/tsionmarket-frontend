@@ -42,7 +42,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path?: string[]
     token = decaneBearer(req);
   } else {
     const { userId, getToken } = await auth();
-    token = userId ? await getToken() : null;
+    token = userId ? await getToken() : decaneBearer(req);
   }
   if (!token) return unauthorized();
 
