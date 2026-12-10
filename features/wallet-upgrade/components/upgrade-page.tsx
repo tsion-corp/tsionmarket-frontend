@@ -75,13 +75,13 @@ function UpgradeChrome({ config }: { config: WalletUpgradeConfig }) {
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
       />
-      <main className="relative min-h-screen overflow-hidden bg-black pb-[92px] text-white md:ml-[248px] md:pb-0">
+      <main className="relative min-h-dvh bg-black text-white md:ml-[248px]">
         {/* A soft light from above, so the page has depth without a picture. */}
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(70%_100%_at_50%_0%,rgba(212,212,216,0.14),transparent_72%)]"
         />
-        <div className="relative mx-auto w-full max-w-[1080px] px-5 pt-6 pb-24 sm:px-8 lg:pt-9">
+        <div className="@container/upgrade relative mx-auto w-full max-w-[1200px] px-4 pt-4 pb-[calc(88px+env(safe-area-inset-bottom))] sm:px-6 md:pb-12 xl:px-10 xl:pt-9">
           {config.blockedReason ? (
             <Blocked config={config} onBack={goBack} />
           ) : config.auth === "clerk" ? (
@@ -121,8 +121,8 @@ function EnvironmentPill({ config }: { config: WalletUpgradeConfig }) {
         aria-hidden
         className={`size-1.5 rounded-full ${rehearsal ? "bg-amber-300" : "bg-emerald-300"}`}
       />
-      <span className="sm:hidden">{short}</span>
-      <span className="hidden sm:inline">{long}</span>
+      <span className="@min-[44rem]/upgrade:hidden">{short}</span>
+      <span className="hidden @min-[44rem]/upgrade:inline">{long}</span>
     </span>
   );
 }
@@ -137,19 +137,21 @@ function TopBar({
   onBack: () => void;
 }) {
   return (
-    <header className="flex items-center justify-between gap-4">
-      <div className="flex items-center gap-4">
+    <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="flex items-center gap-2 @min-[44rem]/upgrade:gap-4">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back"
-          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-white/12 bg-white/6 text-white/75 transition-colors hover:bg-white/12 hover:text-white"
+          className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-white/12 bg-white/6 text-white/75 transition-colors hover:bg-white/12 hover:text-white"
         >
           <ChevronLeftIcon size={18} />
         </button>
         <ArkMark height={20} />
-        <span className="hidden h-4 w-px bg-white/15 sm:block" />
-        <span className="hidden text-[13px] text-white/45 sm:block">Wallet upgrade</span>
+        <span className="hidden h-4 w-px bg-white/15 @min-[44rem]/upgrade:block" />
+        <span className="hidden text-[13px] text-white/45 @min-[44rem]/upgrade:block">
+          Wallet upgrade
+        </span>
       </div>
       <div className="flex items-center gap-3">
         <EnvironmentPill config={config} />
@@ -193,7 +195,7 @@ const TRUST = [
 
 function Trust() {
   return (
-    <ul className="grid gap-3 sm:grid-cols-3">
+    <ul className="grid gap-3 @min-[34rem]/panel:grid-cols-3">
       {TRUST.map(({ icon: Icon, title, text }) => (
         <li
           key={title}
@@ -299,7 +301,7 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
           {clerk.isLoaded && clerk.isSignedIn ? (
             <>
               {email ? (
-                <span className="hidden max-w-[11rem] truncate text-[12.5px] text-white/50 md:block">
+                <span className="hidden max-w-[11rem] truncate text-[12.5px] text-white/50 @min-[52rem]/upgrade:block">
                   {email}
                 </span>
               ) : null}
@@ -460,7 +462,7 @@ function AccountChip({ session }: { session: ReturnType<typeof useAuthSession> }
         size={28}
       />
       {label ? (
-        <span className="hidden max-w-[11rem] truncate text-[12.5px] text-white/60 md:block">
+        <span className="hidden max-w-[11rem] truncate text-[12.5px] text-white/60 @min-[52rem]/upgrade:block">
           {label}
         </span>
       ) : null}
@@ -497,11 +499,11 @@ function Layout({
     <>
       <TopBar config={config} onBack={onBack} right={right} />
 
-      <div className="mt-9 grid gap-9 lg:mt-14 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-16">
-        <aside className="flex flex-col gap-8 lg:sticky lg:top-10 lg:self-start">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-5 @min-[44rem]/upgrade:mt-9 @min-[52rem]/upgrade:grid-cols-[minmax(13rem,0.8fr)_minmax(0,2fr)] @min-[52rem]/upgrade:gap-[clamp(2rem,4vw,4rem)]">
+        <aside className="flex min-w-0 flex-col gap-5 @min-[52rem]/upgrade:sticky @min-[52rem]/upgrade:top-8 @min-[52rem]/upgrade:gap-8 @min-[52rem]/upgrade:self-start">
           <div className="flex flex-col gap-4">
             <div className={KICKER}>Wallet upgrade</div>
-            <h1 className="ws-display text-[34px] leading-[1.04] tracking-[-0.03em] sm:text-[42px] lg:text-[40px]">
+            <h1 className="ws-display text-[clamp(1.75rem,4cqi,2.625rem)] leading-[1.06] tracking-[-0.03em] text-balance">
               A wallet only <span className="text-white/55">you</span> can open.
             </h1>
             <p className={BODY}>
@@ -515,7 +517,7 @@ function Layout({
           )}
         </aside>
 
-        <section className="flex min-w-0 flex-col gap-5" aria-live="polite">
+        <section className="@container/panel flex min-w-0 flex-col gap-5" aria-live="polite">
           {children}
         </section>
       </div>
@@ -760,9 +762,13 @@ function AccountPathChoice({
         </p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <button type="button" onClick={onMigrate} className={`${SECONDARY} justify-between`}>
-          <span className="flex flex-col items-start gap-1 text-left">
+      <div className="grid min-w-0 gap-3 @min-[38rem]/panel:grid-cols-2">
+        <button
+          type="button"
+          onClick={onMigrate}
+          className={`${SECONDARY} min-w-0 justify-between gap-3 rounded-2xl px-4 [&>svg]:shrink-0`}
+        >
+          <span className="flex min-w-0 flex-col items-start gap-1 text-left">
             <span className="font-semibold text-white">I’ve used Ark before</span>
             <span className="text-[12px] text-white/45">
               Reconnect your existing account, even if you’ve already upgraded your wallet.
@@ -775,9 +781,9 @@ function AccountPathChoice({
           <button
             type="button"
             onClick={() => setConfirming(true)}
-            className={`${PRIMARY} justify-between`}
+            className={`${PRIMARY} min-w-0 justify-between gap-3 rounded-2xl px-4 [&>svg]:shrink-0`}
           >
-            <span className="flex flex-col items-start gap-1 text-left">
+            <span className="flex min-w-0 flex-col items-start gap-1 text-left">
               <span className="font-semibold">I&apos;m new here</span>
               <span className="text-[12px] text-black/60">Create a fresh account</span>
             </span>
@@ -789,7 +795,7 @@ function AccountPathChoice({
               Choose this only if you have never had a {BRAND} account. Existing balances cannot be
               connected after starting fresh.
             </p>
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2 [&>button]:px-2">
               <button type="button" disabled={pending} onClick={onStartFresh} className={PRIMARY}>
                 {pending ? "Creating…" : "Confirm"}
               </button>

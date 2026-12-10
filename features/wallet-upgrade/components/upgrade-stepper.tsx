@@ -38,7 +38,7 @@ export function UpgradeStepper({
   return (
     <nav aria-label="Upgrade progress">
       {/* Phone: one line of words, one bar. */}
-      <div className="lg:hidden">
+      <div className="@min-[52rem]/upgrade:hidden">
         <div className="flex items-baseline justify-between text-[13px]">
           <span className="font-medium text-white">
             {currentId ? shortLabel(currentId, auth) : "All done"}
@@ -69,7 +69,7 @@ export function UpgradeStepper({
       </div>
 
       {/* Desktop: the rail. */}
-      <div className="hidden lg:block">
+      <div className="hidden @min-[52rem]/upgrade:block">
         <div className="mb-5 flex items-baseline justify-between">
           <h2 className="text-[11.5px] font-medium tracking-[0.14em] text-white/45 uppercase">
             Your progress
