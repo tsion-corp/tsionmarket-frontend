@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), fetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  fetch: vi.fn(),
+  verifyClerkAccessToken: vi.fn(),
+}));
 
 vi.mock("@/lib/server/auth", () => ({
   verifyRequest: vi.fn(),
@@ -11,6 +15,9 @@ vi.mock("@/lib/server/auth", () => ({
   verifyPrivyAccessToken: vi.fn(),
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/server/clerk", () => ({
+  verifyClerkAccessToken: mocks.verifyClerkAccessToken,
+}));
 
 const { GET, POST, PUT, DELETE } = await import("./route");
 
@@ -52,6 +59,10 @@ const upstreamOk = () =>
 beforeEach(() => {
   mocks.auth.mockReset();
   mocks.fetch.mockReset();
+  mocks.verifyClerkAccessToken.mockReset();
+  mocks.verifyClerkAccessToken.mockImplementation(async (token: string) =>
+    token === CLERK ? { provider: "clerk", userId: "platform-user" } : null
+  );
   vi.stubGlobal("fetch", mocks.fetch);
   upstreamOk();
 });
@@ -161,6 +172,19 @@ describe("the wallet proxy, with the parked Clerk path switched on", () => {
     await call(GET, "GET", ["me"]);
     const [, init] = mocks.fetch.mock.calls[0]!;
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${CLERK}`);
+  });
+
+  it("does not forward a stale unmapped cookie token while the old session is valid", async () => {
+    env({
+      NEXT_PUBLIC_WALLET_UPGRADE_AUTH: "clerk",
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_abc",
+    });
+    mocks.auth.mockResolvedValue({ userId: "user_1", getToken: async () => CLERK });
+    mocks.verifyClerkAccessToken.mockResolvedValue(null);
+    const res = await call(GET, "GET", ["me"]);
+    expect(res.status).toBe(200);
+    const [, init] = mocks.fetch.mock.calls[0]!;
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${DECANE}`);
   });
 
   it("falls back to the Decane proof when there is no Clerk session", async () => {

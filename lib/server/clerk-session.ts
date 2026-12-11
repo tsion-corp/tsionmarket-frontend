@@ -40,7 +40,13 @@ async function upgradeSessionFromToken(token: string): Promise<ClerkUpgradeSessi
 // client attaches. Unmapped sessions are rejected by verifyClerkAccessToken.
 export async function resolveClerkSession(req: NextRequest): Promise<ClerkSession | null> {
   const cookieSession = await sessionFromCookies();
-  if (cookieSession) return cookieSession;
+  if (cookieSession) {
+    const claims = await verifyClerkAccessToken(cookieSession.token);
+    if (claims) return { userId: claims.userId, token: cookieSession.token };
+    // An unmapped cookie token is stale during account setup. Do not forward
+    // it to ordinary services: the wallet route can still use the old session
+    // until the handoff publishes the refreshed, mapped token.
+  }
   const token = extractAccessToken(req);
   if (!token) return null;
   const claims = await verifyClerkAccessToken(token);

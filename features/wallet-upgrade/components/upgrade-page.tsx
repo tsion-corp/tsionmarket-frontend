@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { UserButton, useAuth, useUser } from "@clerk/nextjs";
+import { UserButton, useAuth, useClerk, useUser } from "@clerk/nextjs";
 import { useSocialAuth } from "decane-connect-kit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AccountAvatar } from "@/components/ui/account-avatar";
@@ -21,6 +21,9 @@ import {
   WalletIcon,
 } from "@/components/ui/icons";
 import { useAuthSession } from "@/hooks/use-auth-session";
+import { registerClerkTokenSource } from "@/lib/auth-token";
+import { waitForMappedSessionToken } from "@/lib/clerk-session-refresh";
+import { setClerkSession } from "@/lib/clerk-session";
 import { useAppNavigate } from "@/hooks/use-app-navigate";
 import { openSignInAs } from "@/hooks/use-sign-in";
 import type { WalletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
@@ -657,27 +660,43 @@ function Action({ step, link }: { step: Step; link: LinkAction }) {
 }
 
 function Complete({ config }: { config: WalletUpgradeConfig }) {
-  // The handoff: with Clerk as the sign-in, the upgrade ends by leaving the
-  // Decane session behind. Sign the kit out and reload the app onto the Clerk
-  // session — the auth seam picks it up and every route runs on the new
-  // identity. A rehearsal (dryRun) switches nothing.
+  // Linking writes the account id after the current session token was issued.
+  // Do not disconnect the old session or leave this page until a REFRESHED new
+  // token carries that id; otherwise /portfolio immediately sends the person
+  // back here and the wallet service rejects the stale token.
   const { disconnect } = useSocialAuth();
+  const { getToken } = useAuth();
+  const { signOut } = useClerk();
+  const [retry, setRetry] = useState(0);
+  const [handoffFailed, setHandoffFailed] = useState(false);
   const handoff = config.auth === "clerk" && !config.dryRun;
   useEffect(() => {
     if (!handoff) return;
     let cancelled = false;
+    setHandoffFailed(false);
     void (async () => {
+      const mapped = await waitForMappedSessionToken(getToken);
+      if (cancelled) return;
+      if (!mapped) {
+        setHandoffFailed(true);
+        return;
+      }
+
+      // Publish the mapped session before dropping the old one, so the auth
+      // seam and every API request already agree on the new identity.
+      registerClerkTokenSource(() => mapped.token);
+      setClerkSession({ loaded: true, uid: mapped.uid, signOut });
       try {
         await disconnect();
       } catch {
-        // The reload drops the kit's session regardless.
+        // The reload drops the old kit's session regardless.
       }
       if (!cancelled) window.location.assign("/portfolio");
     })();
     return () => {
       cancelled = true;
     };
-  }, [handoff, disconnect]);
+  }, [handoff, disconnect, getToken, retry, signOut]);
 
   return (
     <article className={`${PANEL} items-center text-center`}>
@@ -691,9 +710,22 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
           : "Your wallet is yours alone now, and your funds are in it."}
       </p>
       {handoff ? (
-        <p className={SMALL} role="status">
-          Switching you to your new account…
-        </p>
+        <div className="flex flex-col items-center gap-3">
+          <p className={SMALL} role="status">
+            {handoffFailed
+              ? "Your account is ready, but the new sign-in is still updating. Try continuing again."
+              : "Switching you to your new account…"}
+          </p>
+          {handoffFailed ? (
+            <button
+              type="button"
+              className={`${SECONDARY} max-w-xs`}
+              onClick={() => setRetry((value) => value + 1)}
+            >
+              Continue to your account
+            </button>
+          ) : null}
+        </div>
       ) : (
         <Link href="/portfolio" className={`${SECONDARY} max-w-xs`}>
           Back to your account
