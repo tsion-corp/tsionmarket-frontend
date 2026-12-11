@@ -251,8 +251,9 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
   const progress = {
     ...EMPTY_PROGRESS,
     walletCreated: hasWallet,
-    // A wallet is only saved after the recovery secret was written down and checked.
-    recoveryConfirmed: hasWallet,
+    // A wallet record alone does not prove this browser can open it. Keep the
+    // upgrade here until the wallet is unlocked and this device is registered.
+    recoveryConfirmed: wallet.data?.kind === "unlocked" && wallet.data.deviceEnrolled,
     fundsMoved,
     clerkSignedIn: Boolean(clerk.isSignedIn),
     decaneSignedIn: decaneAccount.authenticated,
@@ -407,8 +408,9 @@ function DecaneFlow({ config, onBack }: { config: WalletUpgradeConfig; onBack: (
     ...EMPTY_PROGRESS,
     decaneSignedIn: session.authenticated,
     walletCreated: hasWallet,
-    // A wallet is only saved after the recovery secret was written down and checked.
-    recoveryConfirmed: hasWallet,
+    // A wallet record alone does not prove this browser can open it. Keep the
+    // upgrade here until the wallet is unlocked and this device is registered.
+    recoveryConfirmed: wallet.data?.kind === "unlocked" && wallet.data.deviceEnrolled,
     fundsMoved,
   });
   const next = nextStep(steps);
@@ -664,7 +666,7 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
       } catch {
         // The reload drops the kit's session regardless.
       }
-      if (!cancelled) window.location.assign("/");
+      if (!cancelled) window.location.assign("/portfolio");
     })();
     return () => {
       cancelled = true;
@@ -687,7 +689,7 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
           Switching you to your new account…
         </p>
       ) : (
-        <Link href="/" className={`${SECONDARY} max-w-xs`}>
+        <Link href="/portfolio" className={`${SECONDARY} max-w-xs`}>
           Back to your account
         </Link>
       )}
