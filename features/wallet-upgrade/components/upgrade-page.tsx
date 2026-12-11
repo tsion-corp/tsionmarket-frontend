@@ -668,17 +668,16 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
   const { getToken } = useAuth();
   const { signOut } = useClerk();
   const [retry, setRetry] = useState(0);
-  const [handoffFailed, setHandoffFailed] = useState(false);
+  const [phase, setPhase] = useState<"preparing" | "failed">("preparing");
   const handoff = config.auth === "clerk" && !config.dryRun;
   useEffect(() => {
     if (!handoff) return;
     let cancelled = false;
-    setHandoffFailed(false);
     void (async () => {
       const mapped = await waitForMappedSessionToken(getToken);
       if (cancelled) return;
       if (!mapped) {
-        setHandoffFailed(true);
+        setPhase("failed");
         return;
       }
 
@@ -686,10 +685,20 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
       // seam and every API request already agree on the new identity.
       registerClerkTokenSource(() => mapped.token);
       setClerkSession({ loaded: true, uid: mapped.uid, signOut });
+      // Never let the old sign-in hold the handoff hostage: the reload drops
+      // its session regardless, and the mapped session above is what counts.
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
-        await disconnect();
+        await Promise.race([
+          disconnect(),
+          new Promise((_resolve, reject) => {
+            timeout = setTimeout(() => reject(new Error("sign-out timed out")), 3_000);
+          }),
+        ]);
       } catch {
-        // The reload drops the old kit's session regardless.
+        // Continue anyway; the reload drops the old session.
+      } finally {
+        if (timeout) clearTimeout(timeout);
       }
       if (!cancelled) window.location.assign("/portfolio");
     })();
@@ -697,6 +706,15 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
       cancelled = true;
     };
   }, [handoff, disconnect, getToken, retry, signOut]);
+
+  const goToPortfolio = () => {
+    if (!handoff) {
+      window.location.assign("/portfolio");
+      return;
+    }
+    setPhase("preparing");
+    setRetry((value) => value + 1);
+  };
 
   return (
     <article className={`${PANEL} items-center text-center`}>
@@ -710,27 +728,16 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
           : "Your wallet is yours alone now, and your funds are in it."}
       </p>
       {handoff ? (
-        <div className="flex flex-col items-center gap-3">
-          <p className={SMALL} role="status">
-            {handoffFailed
-              ? "Your account is ready, but the new sign-in is still updating. Try continuing again."
-              : "Switching you to your new account…"}
-          </p>
-          {handoffFailed ? (
-            <button
-              type="button"
-              className={`${SECONDARY} max-w-xs`}
-              onClick={() => setRetry((value) => value + 1)}
-            >
-              Continue to your account
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <Link href="/portfolio" className={`${SECONDARY} max-w-xs`}>
-          Back to your account
-        </Link>
-      )}
+        <p className={SMALL} role="status">
+          {phase === "preparing"
+            ? "Getting your account ready…"
+            : "Everything is ready. Head back to enjoy the platform."}
+        </p>
+      ) : null}
+      <button type="button" className={`${PRIMARY} max-w-xs`} onClick={goToPortfolio}>
+        {handoff && phase === "preparing" ? "Getting ready…" : "Go to your portfolio"}
+        <ArrowRightIcon size={15} />
+      </button>
     </article>
   );
 }

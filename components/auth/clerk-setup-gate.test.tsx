@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ClerkSetupGate } from "./clerk-setup-gate";
 
@@ -13,7 +13,13 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: state.replace }),
 }));
 vi.mock("@clerk/nextjs", () => ({
-  useAuth: () => ({ isLoaded: true, isSignedIn: true, sessionClaims: { uid: state.uid } }),
+  useAuth: () => ({
+    isLoaded: true,
+    isSignedIn: true,
+    sessionClaims: { uid: state.uid },
+    getToken: async () => null,
+  }),
+  useClerk: () => ({ signOut: vi.fn() }),
 }));
 
 beforeEach(() => {
@@ -23,10 +29,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("takes an unmapped Clerk user directly to setup before showing signed-out actions", () => {
+it("takes an unmapped Clerk user directly to setup before showing signed-out actions", async () => {
   render(<ClerkSetupGate>Portfolio</ClerkSetupGate>);
-  expect(screen.queryByText("Portfolio")).toBeNull();
-  expect(state.replace).toHaveBeenCalledWith("/upgrade");
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/upgrade"));
 });
 
 it("keeps a mapped user on the portfolio", () => {
