@@ -637,7 +637,7 @@ function Action({ step, link }: { step: Step; link: LinkAction }) {
     return (
       <div className="flex flex-col gap-3">
         <button type="button" disabled={link.pending} onClick={link.run} className={PRIMARY}>
-          {link.pending ? "Connecting…" : "Connect your two accounts"}
+          {link.pending ? "Connecting…" : "Connect your accounts"}
         </button>
         {link.error ? (
           <p role="alert" className={NOTICE.error}>

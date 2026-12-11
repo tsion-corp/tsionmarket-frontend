@@ -76,7 +76,7 @@ export function deriveSteps(config: WalletUpgradeConfig, progress: UpgradeProgre
     },
     {
       id: "link",
-      title: "Connect the two",
+      title: "Connect your accounts",
       description:
         "Proves both accounts are yours, so your balances, history and rewards carry over.",
       done: progress.linked,
