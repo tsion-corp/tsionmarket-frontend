@@ -757,8 +757,8 @@ function AccountPathChoice({
         <div className={KICKER}>Welcome</div>
         <h2 className={TITLE}>How should we set up your account?</h2>
         <p className={BODY}>
-          If you’ve used Ark before, sign in with your original Decane account to connect it to your
-          new Clerk login.
+          If you’ve used Ark before, sign in with your original account to connect it to your
+          new login.
         </p>
       </div>
 

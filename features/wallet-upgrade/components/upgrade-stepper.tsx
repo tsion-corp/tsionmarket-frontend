@@ -12,7 +12,7 @@ import type { Step, StepId } from "../lib/steps";
 
 const SHORT: Record<StepId, string> = {
   clerk: "New account",
-  decane: "Decane wallet",
+  decane: "Existing wallet",
   link: "Connect",
   wallet: "Create wallet",
   recovery: "Recovery secret",

@@ -10,12 +10,16 @@ import { clerkCutoverActive, readUpgradeEnv } from "@/lib/wallet-upgrade/environ
 import { usePathname, useSearchParams } from "next/navigation";
 
 export function SignInModal() {
-  const onSignedIn = useCallback(() => closeSignIn(), []);
-  const mode = useSignInMode();
+    const mode = useSignInMode();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const returnTo = `${pathname ?? "/dashboard"}${searchParams?.toString() ? `?${searchParams}` : ""}`;
   const useClerk = mode === "default" && clerkCutoverActive(readUpgradeEnv());
+  const onSignedIn = useCallback(() => {
+    closeSignIn();
+    // Legacy sign-in from /upgrade only closed the modal over the landing page; the Clerk setup gate then bounced back to /upgrade — a full return lets /upgrade re-read the legacy session where the link step lives.
+    if (mode === "decane") window.location.assign("/upgrade");
+  }, [mode, returnTo]);
 
   return (
     <ModalShell open onClose={closeSignIn}>

@@ -57,7 +57,7 @@ export function deriveSteps(config: WalletUpgradeConfig, progress: UpgradeProgre
     {
       id: "clerk",
       title: "Sign in to your new account",
-      description: "Your new sign-in, secured by Clerk.",
+      description: "Your new sign-in.",
       done: progress.clerkSignedIn,
       service: true,
       unavailableReason: "",
@@ -65,7 +65,7 @@ export function deriveSteps(config: WalletUpgradeConfig, progress: UpgradeProgre
     },
     {
       id: "decane",
-      title: clerkMode ? "Connect your existing Decane wallet" : "Sign in to your account",
+      title: clerkMode ? "Connect your existing wallet" : "Sign in to your account",
       description: clerkMode
         ? "We need to see your existing wallet to move it. Nothing is changed by signing in."
         : "Use the account you already have. We need it to see your current wallet and to move it. Nothing is changed by signing in.",
