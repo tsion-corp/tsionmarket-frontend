@@ -37,7 +37,7 @@ export interface ServiceClient {
   get<T>(path: string, params?: QueryParams): Promise<T>;
   authedGet<T>(path: string, params?: QueryParams): Promise<T>;
   publicPost<T>(path: string, body?: unknown): Promise<T>;
-  post<T>(path: string, body?: unknown): Promise<T>;
+  post<T>(path: string, body?: unknown, opts?: { headers?: Record<string, string> }): Promise<T>;
   postRawJson<T>(path: string, body: string, headers?: HeadersInit): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
   del<T>(path: string, body?: unknown): Promise<T>;
@@ -100,7 +100,12 @@ export function createServiceClient(
     authedGet: <T>(path: string, params?: QueryParams) => authed<T>(url(path, params), readInit()),
     publicPost: <T>(path: string, body?: unknown) =>
       apiFetch(url(path), bodyInit("POST", body)).then((res) => unwrap<T>(res, fallbackMessage)),
-    post: <T>(path: string, body?: unknown) => authed<T>(url(path), bodyInit("POST", body)),
+    post: <T>(path: string, body?: unknown, opts?: { headers?: Record<string, string> }) => {
+      const init = bodyInit("POST", body);
+      const headers = new Headers(init.headers);
+      for (const [k, v] of Object.entries(opts?.headers ?? {})) headers.set(k, v);
+      return authed<T>(url(path), { ...init, headers });
+    },
     postRawJson: <T>(path: string, body: string, headers?: HeadersInit) =>
       authed<T>(url(path), rawJsonBodyInit("POST", body, headers)),
     put: <T>(path: string, body?: unknown) => authed<T>(url(path), bodyInit("PUT", body)),

@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
-  verifyRequest: vi.fn(),
+  verifyDecaneAccessToken: vi.fn(),
   auth: vi.fn(),
   fetch: vi.fn(),
 }));
 
 vi.mock("@/lib/server/auth", () => ({
-  verifyRequest: mocks.verifyRequest,
+  verifyDecaneAccessToken: mocks.verifyDecaneAccessToken,
   accessTokenFromCookie: (read: (name: string) => string | undefined) =>
     read("decane-token") ?? null,
   verifyPrivyAccessToken: vi.fn(),
@@ -42,7 +42,7 @@ function env(overrides: Record<string, string> = {}) {
 
 beforeEach(() => {
   env();
-  mocks.verifyRequest.mockResolvedValue({ provider: "decane", userId: "uid-1" });
+  mocks.verifyDecaneAccessToken.mockResolvedValue({ provider: "decane", userId: "uid-1" });
   mocks.auth.mockResolvedValue({ userId: "user_1", getToken: async () => CLERK });
   mocks.fetch.mockResolvedValue(
     new Response(JSON.stringify({ success: true, data: { linked: true } }), { status: 200 })
@@ -79,13 +79,13 @@ describe("POST /api/wallet-upgrade/link", () => {
   });
 
   it("refuses without a Decane session, and never calls the service", async () => {
-    mocks.verifyRequest.mockResolvedValue(null);
+    mocks.verifyDecaneAccessToken.mockResolvedValue(null);
     expect((await POST(request())).status).toBe(401);
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it("refuses a session that is not a Decane one", async () => {
-    mocks.verifyRequest.mockResolvedValue({ provider: "privy", userId: "did:privy:x" });
+    mocks.verifyDecaneAccessToken.mockResolvedValue({ provider: "privy", userId: "did:privy:x" });
     expect((await POST(request())).status).toBe(401);
     expect(mocks.fetch).not.toHaveBeenCalled();
   });

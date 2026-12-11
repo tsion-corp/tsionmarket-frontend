@@ -139,6 +139,13 @@ async function verifyWithDecane(token: string): Promise<AccessClaims | null> {
   }
 }
 
+// Verifies a Decane access token on its own, for the wallet-upgrade link
+// route, which carries the OLD identity's token in a second header — the
+// shared bearer may already hold the Clerk session token.
+export async function verifyDecaneAccessToken(token: string): Promise<AccessClaims | null> {
+return verifyWithDecane(token);
+}
+
 // Verifies an access token from any trusted issuer. During the migration
 // windows all three are trusted: Decane first (the live sign-in for existing
 // users), then Clerk (migrated and new users), then Privy for the migration

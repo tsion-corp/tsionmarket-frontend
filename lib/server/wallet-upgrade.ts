@@ -61,6 +61,8 @@ export function upstreamBlocked(): NextResponse | null {
 
 /** The Decane access token on a request: the bearer header, else the bridge cookie. */
 export function decaneBearer(req: NextRequest): string | null {
+  const dedicated = req.headers.get("x-legacy-decane-authorization");
+  if (dedicated?.startsWith("Bearer ")) return dedicated.slice("Bearer ".length) || null;
   const header = req.headers.get("authorization");
   if (header?.startsWith("Bearer ")) return header.slice("Bearer ".length) || null;
   return accessTokenFromCookie((name) => req.cookies.get(name)?.value) ?? null;

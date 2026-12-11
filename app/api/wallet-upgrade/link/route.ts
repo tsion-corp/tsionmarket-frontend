@@ -1,6 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import type { NextRequest } from "next/server";
-import { verifyRequest } from "@/lib/server/auth";
+import { verifyDecaneAccessToken } from "@/lib/server/auth";
 import {
   forwardMigration,
   migrationServiceEnabled,
@@ -19,9 +19,9 @@ export async function POST(req: NextRequest) {
   if (blocked) return blocked;
   if (!migrationServiceEnabled()) return notConfigured();
 
-  const decane = await verifyRequest(req);
-  if (!decane || decane.provider !== "decane") return unauthorized();
   const decaneToken = decaneBearer(req);
+  const decane = decaneToken ? await verifyDecaneAccessToken(decaneToken) : null;
+  if (!decane || decane.provider !== "decane") return unauthorized();
 
   const { userId, getToken } = await auth();
   if (!userId) return unauthorized();

@@ -2,6 +2,7 @@
 
 import { unwrap } from "@/lib/api/envelope";
 import { createServiceClient } from "@/lib/api/service";
+import { peekDecaneAccessToken } from "@/lib/auth-token";
 
 const upgrade = createServiceClient("/api/wallet-upgrade", "The wallet upgrade is unavailable.");
 
@@ -38,7 +39,14 @@ export async function getUpgradeStatus(): Promise<UpgradeStatus> {
 // Carries the Decane access token (the shared client attaches it); the route
 // adds the Clerk session itself.
 export function linkAccounts(): Promise<LinkResult> {
-  return upgrade.post<LinkResult>("/link");
+  // The Decane proof travels in its own header: the shared client's bearer
+  // resolves to the Clerk session when one is live, which the link route
+  // rightly refuses as the legacy proof. No Decane session -> the shared
+  // client throws before the request fires, instead of a misleading 401.
+  const decane = peekDecaneAccessToken();
+  return upgrade.post<LinkResult>("/link", undefined, {
+    headers: decane ? { "x-legacy-decane-authorization": `Bearer ${decane}` } : undefined,
+  });
 }
 
 // For someone who never had an account here. Clerk session only.
