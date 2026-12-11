@@ -59,7 +59,8 @@ Service-side (`user-management`): `AUTH_PROVIDERS` must include `clerk`, plus `C
 
 ### Clerk instance settings (done once per instance)
 
-- **Session token claim:** `session.claims = { "uid": "{{user.external_id}}" }`. Applied to the development instance with `clerk config patch`; the production instance needs the same patch (`--instance prod`) before launch.
+- **JWT template:** the app mints its session tokens from a template named `worldstreet` whose only claim is `{ "uid": "{{user.external_id}}" }` (`lifetime` 60s, RS256). It is created with `POST /v1/jwt_templates` and used via `getToken({ template: "worldstreet" })`; tokens carry the same issuer and authorized party as Clerk's default session token, so the same verifiers accept them. This is the production mechanism — it does not depend on paid instance-level custom session claims. If the template is absent (a fresh dev instance), the app falls back to the default token and treats the user as not yet linked.
+- **Custom session claim (optional):** `session.claims = { "uid": "{{user.external_id}}" }` also works where the plan allows it, but nothing in the app requires it once the template exists.
 - **Webhook:** point a Clerk webhook endpoint at the service's `/webhooks/clerk/events` and subscribe to `user.deleted`. It needs a public URL, so it is added where the service is deployed (not on localhost).
 - Nothing is auto-provisioned on `user.created`, on purpose: a person migrating from Decane must arrive with no id so the link can give them their existing one.
 

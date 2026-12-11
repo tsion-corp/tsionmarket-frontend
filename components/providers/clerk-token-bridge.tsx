@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useAuth, useClerk, useUser } from "@clerk/nextjs";
 import { registerClerkTokenSource } from "@/lib/auth-token";
+import { getPlatformToken } from "@/lib/clerk-template";
 import { decodeClerkUserId } from "@/lib/clerk-user-id";
 import { setClerkSession } from "@/lib/clerk-session";
 import { rememberDisplayProfile } from "@/lib/display-profile";
@@ -43,7 +44,7 @@ export function ClerkTokenBridge() {
     let cancelled = false;
     const refresh = async () => {
       try {
-        const token = await getToken();
+        const token = await getPlatformToken(getToken);
         if (cancelled) return;
         const uid = token ? decodeClerkUserId(token) : null;
         tokenRef.current = uid ? token : null;

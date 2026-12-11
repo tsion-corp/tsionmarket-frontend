@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { extractAccessToken } from "@/lib/server/auth";
+import { getPlatformToken } from "@/lib/clerk-template";
 import { verifyClerkAccessToken, verifyClerkUpgradeToken } from "@/lib/server/clerk";
 
 export interface ClerkSession {
@@ -26,7 +27,7 @@ function bearer(req: NextRequest, name: string): string | null {
 async function sessionFromCookies(): Promise<ClerkSession | null> {
   const { userId, getToken } = await auth();
   if (!userId) return null;
-  const token = await getToken();
+  const token = await getPlatformToken(getToken);
   return token ? { userId, token } : null;
 }
 

@@ -1,11 +1,13 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CLERK_JWT_TEMPLATE } from "@/lib/clerk-template";
 import { ClerkSetupGate } from "./clerk-setup-gate";
 
 const state = vi.hoisted(() => ({
   pathname: "/portfolio",
   uid: null as string | null,
   replace: vi.fn(),
+  getToken: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -17,7 +19,7 @@ vi.mock("@clerk/nextjs", () => ({
     isLoaded: true,
     isSignedIn: true,
     sessionClaims: { uid: state.uid },
-    getToken: async () => null,
+    getToken: state.getToken,
   }),
   useClerk: () => ({ signOut: vi.fn() }),
 }));
@@ -26,13 +28,18 @@ beforeEach(() => {
   state.pathname = "/portfolio";
   state.uid = null;
   state.replace.mockClear();
+  state.getToken.mockReset().mockResolvedValue(null);
 });
 afterEach(cleanup);
 
-it("takes an unmapped Clerk user directly to setup before showing signed-out actions", async () => {
+it("checks for the platform uid on the template that carries it", async () => {
   render(<ClerkSetupGate>Portfolio</ClerkSetupGate>);
   expect(screen.getByRole("dialog")).toBeTruthy();
   await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/upgrade"));
+  expect(state.getToken).toHaveBeenCalledWith({
+    template: CLERK_JWT_TEMPLATE,
+    skipCache: true,
+  });
 });
 
 it("keeps a mapped user on the portfolio", () => {

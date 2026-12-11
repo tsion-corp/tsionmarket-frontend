@@ -1,0 +1,51 @@
+import { cleanup, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CLERK_JWT_TEMPLATE } from "@/lib/clerk-template";
+import { ClerkTokenBridge } from "./clerk-token-bridge";
+
+const state = vi.hoisted(() => ({
+  getToken: vi.fn(),
+  registerClerkTokenSource: vi.fn(),
+  setClerkSession: vi.fn(),
+  signOut: vi.fn(),
+}));
+
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, getToken: state.getToken }),
+  useClerk: () => ({ signOut: state.signOut }),
+  useUser: () => ({ user: null }),
+}));
+vi.mock("@/lib/auth-token", () => ({
+  registerClerkTokenSource: state.registerClerkTokenSource,
+}));
+vi.mock("@/lib/clerk-session", () => ({ setClerkSession: state.setClerkSession }));
+vi.mock("@/lib/display-profile", () => ({ rememberDisplayProfile: vi.fn() }));
+
+const UID = "ffa9e1d5-4bd5-4d1c-ac3e-dac7c6bc9a3e";
+const TOKEN = `h.${btoa(JSON.stringify({ uid: UID }))}.s`;
+
+beforeEach(() => {
+  state.getToken.mockReset().mockResolvedValue(TOKEN);
+  state.registerClerkTokenSource.mockReset();
+  state.setClerkSession.mockReset();
+  state.signOut.mockReset();
+});
+afterEach(cleanup);
+
+it("publishes a token minted from the template that carries the platform uid", async () => {
+  render(<ClerkTokenBridge />);
+
+  await waitFor(() =>
+    expect(state.getToken).toHaveBeenCalledWith({ template: CLERK_JWT_TEMPLATE })
+  );
+  await waitFor(() =>
+    expect(state.setClerkSession).toHaveBeenCalledWith(
+      expect.objectContaining({ loaded: true, uid: UID })
+    )
+  );
+
+  const source = state.registerClerkTokenSource.mock.calls.find(
+    ([registered]) => typeof registered === "function"
+  )?.[0] as (() => string | null) | undefined;
+  expect(source?.()).toBe(TOKEN);
+});

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/icons";
 import { useAuthSession } from "@/hooks/use-auth-session";
 import { registerClerkTokenSource } from "@/lib/auth-token";
+import { getPlatformToken } from "@/lib/clerk-template";
 import { waitForMappedSessionToken } from "@/lib/clerk-session-refresh";
 import { setClerkSession } from "@/lib/clerk-session";
 import { useAppNavigate } from "@/hooks/use-app-navigate";
@@ -223,18 +224,18 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
 
   const status = useQuery({
     queryKey: [...UPGRADE_STATUS_KEY, clerk.userId],
-    queryFn: () => getUpgradeStatus(() => clerk.getToken()),
+    queryFn: () => getUpgradeStatus(() => getPlatformToken(clerk.getToken)),
     enabled: config.linkAvailable && Boolean(clerk.isSignedIn),
     staleTime: 30_000,
     retry: false,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: UPGRADE_STATUS_KEY });
   const link = useMutation({
-    mutationFn: () => linkAccounts(() => clerk.getToken()),
+    mutationFn: () => linkAccounts(() => getPlatformToken(clerk.getToken)),
     onSuccess: refresh,
   });
   const provision = useMutation({
-    mutationFn: () => provisionAccount(() => clerk.getToken()),
+    mutationFn: () => provisionAccount(() => getPlatformToken(clerk.getToken)),
     onSuccess: refresh,
   });
 
@@ -665,7 +666,7 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
   // token carries that id; otherwise /portfolio immediately sends the person
   // back here and the wallet service rejects the stale token.
   const { disconnect } = useSocialAuth();
-  const { getToken } = useAuth();
+  const { getToken: getClerkToken } = useAuth();
   const { signOut } = useClerk();
   const [retry, setRetry] = useState(0);
   const [phase, setPhase] = useState<"preparing" | "failed">("preparing");
@@ -674,7 +675,9 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
     if (!handoff) return;
     let cancelled = false;
     void (async () => {
-      const mapped = await waitForMappedSessionToken(getToken);
+      const mapped = await waitForMappedSessionToken((options) =>
+        getPlatformToken(getClerkToken, options)
+      );
       if (cancelled) return;
       if (!mapped) {
         setPhase("failed");
@@ -705,7 +708,7 @@ function Complete({ config }: { config: WalletUpgradeConfig }) {
     return () => {
       cancelled = true;
     };
-  }, [handoff, disconnect, getToken, retry, signOut]);
+  }, [handoff, disconnect, getClerkToken, retry, signOut]);
 
   const goToPortfolio = () => {
     if (!handoff) {
