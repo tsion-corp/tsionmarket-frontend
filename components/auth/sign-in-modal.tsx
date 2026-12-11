@@ -10,7 +10,7 @@ import { clerkCutoverActive, readUpgradeEnv } from "@/lib/wallet-upgrade/environ
 import { usePathname, useSearchParams } from "next/navigation";
 
 export function SignInModal() {
-    const mode = useSignInMode();
+  const mode = useSignInMode();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const returnTo = `${pathname ?? "/dashboard"}${searchParams?.toString() ? `?${searchParams}` : ""}`;
