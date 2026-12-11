@@ -3,6 +3,7 @@
 import { unwrap } from "@/lib/api/envelope";
 import { createServiceClient } from "@/lib/api/service";
 import { peekDecaneAccessToken } from "@/lib/auth-token";
+import { LegacySessionError } from "@/lib/errors";
 
 const upgrade = createServiceClient("/api/wallet-upgrade", "The wallet upgrade is unavailable.");
 
@@ -38,14 +39,22 @@ export async function getUpgradeStatus(): Promise<UpgradeStatus> {
 
 // Carries the Decane access token (the shared client attaches it); the route
 // adds the Clerk session itself.
-export function linkAccounts(): Promise<LinkResult> {
-  // The Decane proof travels in its own header: the shared client's bearer
-  // resolves to the Clerk session when one is live, which the link route
-  // rightly refuses as the legacy proof. No Decane session -> the shared
-  // client throws before the request fires, instead of a misleading 401.
-  const decane = peekDecaneAccessToken();
+export async function linkAccounts(): Promise<LinkResult> {
+  // The legacy proof travels in its own header: the shared client's bearer
+  // resolves to the Clerk session when one is live, which the route rightly
+  // refuses as the legacy proof. The kit's token can be briefly null while it
+  // rotates/hydrates, so poll a few seconds; if it never lands, fail here with
+  // a clear sign-in prompt instead of firing a request only refused as 401.
+  // The mirrored decane-token cookie is the server's own fallback.
+  const deadline = Date.now() + 4_000;
+  let decane = peekDecaneAccessToken();
+  while (!decane && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 200));
+    decane = peekDecaneAccessToken();
+  }
+  if (!decane) throw new LegacySessionError();
   return upgrade.post<LinkResult>("/link", undefined, {
-    headers: decane ? { "x-legacy-decane-authorization": `Bearer ${decane}` } : undefined,
+    headers: { "x-legacy-decane-authorization": `Bearer ${decane}` },
   });
 }
 
