@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   verifyDecaneAccessToken: vi.fn(),
+  verifyClerkAccessToken: vi.fn(),
   auth: vi.fn(),
   fetch: vi.fn(),
 }));
@@ -11,9 +12,16 @@ vi.mock("@/lib/server/auth", () => ({
   verifyDecaneAccessToken: mocks.verifyDecaneAccessToken,
   accessTokenFromCookie: (read: (name: string) => string | undefined) =>
     read("decane-token") ?? null,
+  extractAccessToken: (req: { headers: { get(name: string): string | null } }) => {
+    const header = req.headers.get("authorization");
+    return header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : null;
+  },
   verifyPrivyAccessToken: vi.fn(),
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/server/clerk", () => ({
+  verifyClerkAccessToken: mocks.verifyClerkAccessToken,
+}));
 
 const { POST } = await import("./route");
 
@@ -96,6 +104,20 @@ describe("POST /api/wallet-upgrade/link", () => {
     mocks.auth.mockResolvedValue({ userId: "user_1", getToken: async () => null });
     expect((await POST(request())).status).toBe(401);
     expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("resolves the Clerk session from the caller-attached token when auth() finds none", async () => {
+    mocks.auth.mockResolvedValue({ userId: null, getToken: async () => null });
+    mocks.verifyClerkAccessToken.mockResolvedValue({ provider: "clerk", userId: "uid-clerk" });
+    const response = await POST(
+      request({
+        authorization: `Bearer ${CLERK}`,
+        "x-legacy-decane-authorization": `Bearer ${DECANE}`,
+      })
+    );
+    expect(response.status).toBe(200);
+    const init = mocks.fetch.mock.calls[0]![1] as RequestInit;
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${CLERK}`);
   });
 
   it("is off unless the upgrade is switched on", async () => {

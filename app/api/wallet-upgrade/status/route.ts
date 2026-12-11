@@ -1,4 +1,4 @@
-import { auth } from "@clerk/nextjs/server";
+import type { NextRequest } from "next/server";
 import {
   forwardMigration,
   migrationServiceEnabled,
@@ -6,18 +6,18 @@ import {
   unauthorized,
 } from "@/lib/server/migration";
 import { upstreamBlocked } from "@/lib/server/wallet-upgrade";
+import { resolveClerkSession } from "@/lib/server/clerk-session";
 
 // Only the link service can confirm whether this Clerk account has been set up.
-export async function GET() {
+export async function GET(req: NextRequest) {
   const blocked = upstreamBlocked();
   if (blocked) return blocked;
-  const { userId, getToken } = await auth();
-  if (!userId) return unauthorized();
+  const clerkSession = await resolveClerkSession(req);
+  if (!clerkSession) return unauthorized();
   if (!migrationServiceEnabled()) {
     return notConfigured();
   }
-  const clerkToken = await getToken();
-  if (!clerkToken) return unauthorized();
+  const clerkToken = clerkSession.token;
   return forwardMigration("/clerk/status", {
     method: "GET",
     headers: { authorization: `Bearer ${clerkToken}` },

@@ -7,6 +7,7 @@ vi.mock("@/lib/server/auth", () => ({
   verifyRequest: vi.fn(),
   accessTokenFromCookie: (read: (name: string) => string | undefined) =>
     read("decane-token") ?? null,
+  extractAccessToken: () => null,
   verifyPrivyAccessToken: vi.fn(),
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
@@ -162,14 +163,16 @@ describe("the wallet proxy, with the parked Clerk path switched on", () => {
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${CLERK}`);
   });
 
-  it("turns away a caller with no Clerk session", async () => {
+  it("falls back to the Decane proof when there is no Clerk session", async () => {
     env({
       NEXT_PUBLIC_WALLET_UPGRADE_AUTH: "clerk",
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_abc",
     });
     mocks.auth.mockResolvedValue({ userId: null, getToken: async () => null });
     const res = await call(GET, "GET", ["me"]);
-    expect(res.status).toBe(401);
-    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    const [url, init] = mocks.fetch.mock.calls[0]!;
+    expect(url).toBe(`${SERVICE}/wallets/me`);
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${DECANE}`);
   });
 });

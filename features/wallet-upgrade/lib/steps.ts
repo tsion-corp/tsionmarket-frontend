@@ -21,6 +21,8 @@ export interface Step {
 
 export interface UpgradeProgress {
   clerkSignedIn: boolean;
+  /** The new account is set up (has a platform uid), which the link needs. */
+  clerkMapped: boolean;
   decaneSignedIn: boolean;
   linked: boolean;
   /** Set up fresh, with no old account to bring across: those steps do not apply. */
@@ -32,6 +34,7 @@ export interface UpgradeProgress {
 
 export const EMPTY_PROGRESS: UpgradeProgress = {
   clerkSignedIn: false,
+  clerkMapped: false,
   decaneSignedIn: false,
   linked: false,
   noLegacyAccount: false,
@@ -84,6 +87,7 @@ export function deriveSteps(config: WalletUpgradeConfig, progress: UpgradeProgre
       unavailableReason: "The account-linking service is not switched on yet.",
       needs: [
         { ok: progress.clerkSignedIn, reason: "Sign in to your new account first." },
+        { ok: progress.clerkMapped, reason: "Set up your new account first." },
         { ok: progress.decaneSignedIn, reason: "Sign in to your current account first." },
       ],
     },

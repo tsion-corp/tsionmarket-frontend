@@ -1,9 +1,9 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse, type NextRequest } from "next/server";
 import { readUpgradeEnv, walletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
 import { unauthorized } from "@/lib/server/migration";
 import { MAX_WALLET_BODY_BYTES, walletPath, walletServiceBase } from "@/lib/server/wallet-service";
 import { decaneBearer, upstreamProblem } from "@/lib/server/wallet-upgrade";
+import { resolveClerkSession } from "@/lib/server/clerk-session";
 
 // The browser's only way to the wallet service. The caller's session in (Decane's
 // by default, Clerk's when that path is on), the same bearer out; the service itself decides what that session may do (it can read the
@@ -41,8 +41,8 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path?: string[]
   if (config.auth === "decane") {
     token = decaneBearer(req);
   } else {
-    const { userId, getToken } = await auth();
-    token = userId ? await getToken() : decaneBearer(req);
+    const clerkSession = await resolveClerkSession(req);
+    token = clerkSession ? clerkSession.token : decaneBearer(req);
   }
   if (!token) return unauthorized();
 

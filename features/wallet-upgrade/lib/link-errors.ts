@@ -4,7 +4,7 @@
  */
 const MESSAGES: Record<string, string> = {
   UNAUTHORIZED:
-    "One of your sign-ins has expired. Sign in to both accounts again, then try once more.",
+    "We couldn't confirm both sign-ins. Sign in to both accounts again, then try once more.",
   NEW_ACCOUNT_NOT_FRESH:
     "This new account is already set up as a different user, so it can't take over your old one. Use a different new account, or contact support.",
   LEGACY_ALREADY_LINKED:

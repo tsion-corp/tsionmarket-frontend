@@ -256,6 +256,9 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
     recoveryConfirmed: wallet.data?.kind === "unlocked" && wallet.data.deviceEnrolled,
     fundsMoved,
     clerkSignedIn: Boolean(clerk.isSignedIn),
+    // The link joins the new account (which must exist as a platform
+    // account) to the old one, so the new account has to be set up.
+    clerkMapped: Boolean(uid),
     decaneSignedIn: decaneAccount.authenticated,
     linked: status.data?.linked ?? false,
     noLegacyAccount: status.data?.method === "new_user",

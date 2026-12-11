@@ -41,7 +41,12 @@ describe("deriveSteps (Clerk mode)", () => {
   });
 
   it("makes linking ready only when both sign-ins are done and the service is on", () => {
-    const both = { ...EMPTY_PROGRESS, clerkSignedIn: true, decaneSignedIn: true };
+    const both = {
+      ...EMPTY_PROGRESS,
+      clerkSignedIn: true,
+      clerkMapped: true,
+      decaneSignedIn: true,
+    };
     expect(states(deriveSteps(config(), both)).link).toBe("unavailable");
 
     const withService = walletUpgradeConfig({
@@ -69,7 +74,7 @@ describe("deriveSteps (Clerk mode)", () => {
       (s) => s.id === "link"
     );
     expect(link?.state).toBe("blocked");
-    expect(link?.reason).toMatch(/current account/i);
+    expect(link?.reason).toMatch(/current account|Set up your new account/i);
   });
 
   it("keeps funds locked behind the recovery secret", () => {
@@ -85,6 +90,7 @@ describe("deriveSteps (Clerk mode)", () => {
     const steps = deriveSteps(all, {
       ...EMPTY_PROGRESS,
       clerkSignedIn: true,
+      clerkMapped: true,
       decaneSignedIn: true,
       linked: true,
       walletCreated: true,
@@ -122,6 +128,7 @@ describe("nextStep", () => {
     expect(nextStep(steps)?.id).toBe("decane");
     const finished = deriveSteps(config(), {
       clerkSignedIn: true,
+      clerkMapped: true,
       decaneSignedIn: true,
       linked: true,
       noLegacyAccount: false,
