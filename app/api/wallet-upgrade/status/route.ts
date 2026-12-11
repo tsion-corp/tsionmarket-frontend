@@ -6,13 +6,13 @@ import {
   unauthorized,
 } from "@/lib/server/migration";
 import { upstreamBlocked } from "@/lib/server/wallet-upgrade";
-import { resolveClerkSession } from "@/lib/server/clerk-session";
+import { resolveClerkUpgradeSession } from "@/lib/server/clerk-session";
 
 // Only the link service can confirm whether this Clerk account has been set up.
 export async function GET(req: NextRequest) {
   const blocked = upstreamBlocked();
   if (blocked) return blocked;
-  const clerkSession = await resolveClerkSession(req);
+  const clerkSession = await resolveClerkUpgradeSession(req);
   if (!clerkSession) return unauthorized();
   if (!migrationServiceEnabled()) {
     return notConfigured();

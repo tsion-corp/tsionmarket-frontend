@@ -220,14 +220,20 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
 
   const status = useQuery({
     queryKey: [...UPGRADE_STATUS_KEY, clerk.userId],
-    queryFn: getUpgradeStatus,
+    queryFn: () => getUpgradeStatus(() => clerk.getToken()),
     enabled: config.linkAvailable && Boolean(clerk.isSignedIn),
     staleTime: 30_000,
     retry: false,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: UPGRADE_STATUS_KEY });
-  const link = useMutation({ mutationFn: linkAccounts, onSuccess: refresh });
-  const provision = useMutation({ mutationFn: provisionAccount, onSuccess: refresh });
+  const link = useMutation({
+    mutationFn: () => linkAccounts(() => clerk.getToken()),
+    onSuccess: refresh,
+  });
+  const provision = useMutation({
+    mutationFn: () => provisionAccount(() => clerk.getToken()),
+    onSuccess: refresh,
+  });
 
   const uid = status.data?.uid ?? null;
   const wallet = useWalletState(uid, config.walletAvailable && Boolean(status.data?.linked));
@@ -759,8 +765,8 @@ function AccountPathChoice({
         <div className={KICKER}>Welcome</div>
         <h2 className={TITLE}>How should we set up your account?</h2>
         <p className={BODY}>
-          If you’ve used Ark before, sign in with your original account to connect it to your
-          new login.
+          If you’ve used Ark before, sign in with your original account to connect it to your new
+          login.
         </p>
       </div>
 

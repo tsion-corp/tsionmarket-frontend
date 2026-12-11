@@ -7,7 +7,7 @@ import {
   unauthorized,
 } from "@/lib/server/migration";
 import { decaneBearer, upstreamBlocked } from "@/lib/server/wallet-upgrade";
-import { resolveClerkSession } from "@/lib/server/clerk-session";
+import { resolveClerkUpgradeSession } from "@/lib/server/clerk-session";
 
 // Joins the signed-in Clerk account to the Decane account it replaces. BOTH
 // proofs are required in the same request: the Clerk session (read here from
@@ -22,11 +22,14 @@ export async function POST(req: NextRequest) {
   const decaneToken = decaneBearer(req);
   const decane = decaneToken ? await verifyDecaneAccessToken(decaneToken) : null;
   if (!decane || decane.provider !== "decane") {
-    console.error("wallet-upgrade/link refused:", decaneToken ? "legacy-token-rejected" : "legacy-token-missing");
+    console.error(
+      "wallet-upgrade/link refused:",
+      decaneToken ? "legacy-token-rejected" : "legacy-token-missing"
+    );
     return unauthorized();
   }
 
-  const clerkSession = await resolveClerkSession(req);
+  const clerkSession = await resolveClerkUpgradeSession(req);
   if (!clerkSession) {
     console.error("wallet-upgrade/link refused: clerk-session-missing");
     return unauthorized();

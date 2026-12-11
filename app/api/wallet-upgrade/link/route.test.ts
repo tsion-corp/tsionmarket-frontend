@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   verifyDecaneAccessToken: vi.fn(),
-  verifyClerkAccessToken: vi.fn(),
+  verifyClerkUpgradeToken: vi.fn(),
   auth: vi.fn(),
   fetch: vi.fn(),
 }));
@@ -20,7 +20,7 @@ vi.mock("@/lib/server/auth", () => ({
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/server/clerk", () => ({
-  verifyClerkAccessToken: mocks.verifyClerkAccessToken,
+  verifyClerkUpgradeToken: mocks.verifyClerkUpgradeToken,
 }));
 
 const { POST } = await import("./route");
@@ -106,9 +106,26 @@ describe("POST /api/wallet-upgrade/link", () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
-  it("resolves the Clerk session from the caller-attached token when auth() finds none", async () => {
+  it("accepts the upgrade page's fresh session token even before it has a uid", async () => {
     mocks.auth.mockResolvedValue({ userId: null, getToken: async () => null });
-    mocks.verifyClerkAccessToken.mockResolvedValue({ provider: "clerk", userId: "uid-clerk" });
+    mocks.verifyClerkUpgradeToken.mockResolvedValue({ clerkUserId: "user_1", uid: null });
+    const response = await POST(
+      request({
+        "x-legacy-decane-authorization": `Bearer ${DECANE}`,
+        "x-clerk-authorization": `Bearer ${CLERK}`,
+      })
+    );
+    expect(response.status).toBe(200);
+    const init = mocks.fetch.mock.calls[0]![1] as RequestInit;
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${CLERK}`);
+    expect((init.headers as Record<string, string>)["x-legacy-authorization"]).toBe(
+      `Bearer ${DECANE}`
+    );
+  });
+
+  it("resolves the session from the caller-attached bearer when auth() finds none", async () => {
+    mocks.auth.mockResolvedValue({ userId: null, getToken: async () => null });
+    mocks.verifyClerkUpgradeToken.mockResolvedValue({ clerkUserId: "user_1", uid: "uid-clerk" });
     const response = await POST(
       request({
         authorization: `Bearer ${CLERK}`,

@@ -25,12 +25,21 @@ function authorizedParties(): string[] | undefined {
   return parties.length ? parties : undefined;
 }
 
-/**
- * Verifies a Clerk session token. Fail-closed like the other issuers: any
- * problem resolves to null. The userId is the PLATFORM uid (`uid` claim),
- * not Clerk's `user_…` id, so rows and query keys match the backend's.
- */
-export async function verifyClerkAccessToken(token: string): Promise<AccessClaims | null> {
+interface VerifiedClerkToken {
+  uid: string | null;
+  clerkUserId: string;
+  sessionId: string;
+  issuedAt: number;
+  expiration: number;
+}
+
+export interface ClerkUpgradeClaims {
+  /** Null until link/provision assigns the platform id. */
+  uid: string | null;
+  clerkUserId: string;
+}
+
+async function verifyClerkToken(token: string): Promise<VerifiedClerkToken | null> {
   if (!clerkConfigured()) return null;
   try {
     const payload = await verifyToken(token, {
@@ -38,18 +47,45 @@ export async function verifyClerkAccessToken(token: string): Promise<AccessClaim
       ...(authorizedParties() ? { authorizedParties: authorizedParties() } : {}),
     });
     const uid = (payload as Record<string, unknown>).uid;
-    if (typeof uid !== "string" || !uid) return null;
+    if (typeof payload.sub !== "string" || !payload.sub) return null;
     return {
-      provider: "clerk",
-      userId: uid,
-      sessionId: typeof payload.sid === "string" ? payload.sid : (payload.sub ?? uid),
+      uid: typeof uid === "string" && uid ? uid : null,
+      clerkUserId: payload.sub,
+      sessionId: typeof payload.sid === "string" ? payload.sid : payload.sub,
       issuedAt: typeof payload.iat === "number" ? payload.iat : 0,
       expiration: typeof payload.exp === "number" ? payload.exp : 0,
-      ...(payload.sub ? { providerSubject: payload.sub } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Verifies a Clerk session token. Fail-closed like the other issuers: any
+ * problem resolves to null. The userId is the PLATFORM uid (`uid` claim),
+ * not Clerk's `user_…` id, so rows and query keys match the backend's.
+ */
+export async function verifyClerkAccessToken(token: string): Promise<AccessClaims | null> {
+  const claims = await verifyClerkToken(token);
+  if (!claims?.uid) return null;
+  return {
+    provider: "clerk",
+    userId: claims.uid,
+    sessionId: claims.sessionId,
+    issuedAt: claims.issuedAt,
+    expiration: claims.expiration,
+    providerSubject: claims.clerkUserId,
+  };
+}
+
+/**
+ * The link/provision routes are the one place a session WITHOUT a platform uid
+ * is valid: assigning that uid is their job. Mirrors the backend's
+ * buildClerkLinkVerifier (requireUid: false); never use this on money routes.
+ */
+export async function verifyClerkUpgradeToken(token: string): Promise<ClerkUpgradeClaims | null> {
+  const claims = await verifyClerkToken(token);
+  return claims ? { uid: claims.uid, clerkUserId: claims.clerkUserId } : null;
 }
 
 export interface ClerkWalletAddresses {

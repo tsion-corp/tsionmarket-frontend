@@ -5,7 +5,12 @@ vi.mock("server-only", () => ({}));
 const clerk = vi.hoisted(() => ({ verifyToken: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ verifyToken: clerk.verifyToken }));
 
-import { clerkConfigured, clerkWalletAddresses, verifyClerkAccessToken } from "@/lib/server/clerk";
+import {
+  clerkConfigured,
+  clerkWalletAddresses,
+  verifyClerkAccessToken,
+  verifyClerkUpgradeToken,
+} from "@/lib/server/clerk";
 import { accessTokenFromCookie, verifyAccessToken } from "@/lib/server/auth";
 
 const UID = "6f1d2c1e-9c7a-4b7e-8a2f-0d3c4e5f6a7b";
@@ -52,6 +57,19 @@ describe("clerk server verification", () => {
   it("rejects an unmapped token (no uid claim)", async () => {
     clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", sid: "sess_1" });
     expect(await verifyClerkAccessToken("token")).toBeNull();
+  });
+
+  it("allows an unmapped token only on the account-setup routes", async () => {
+    clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", sid: "sess_1" });
+    expect(await verifyClerkUpgradeToken("token")).toEqual({
+      clerkUserId: "user_2abc",
+      uid: null,
+    });
+    clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", sid: "sess_1", uid: UID });
+    expect(await verifyClerkUpgradeToken("token")).toEqual({
+      clerkUserId: "user_2abc",
+      uid: UID,
+    });
   });
 
   it("fails closed when verification throws", async () => {

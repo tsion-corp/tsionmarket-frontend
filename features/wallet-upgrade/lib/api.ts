@@ -7,6 +7,16 @@ import { LegacySessionError } from "@/lib/errors";
 
 const upgrade = createServiceClient("/api/wallet-upgrade", "The wallet upgrade is unavailable.");
 
+// useAuth().getToken, passed by the upgrade page. The app-wide token bridge
+// deliberately hides an unmapped session, but these three calls are exactly
+// where such a session is valid, so they take the fresh token directly.
+type SessionTokenSource = () => Promise<string | null>;
+
+async function sessionHeaders(getToken?: SessionTokenSource): Promise<Record<string, string>> {
+  const token = getToken ? await getToken() : null;
+  return token ? { "x-clerk-authorization": `Bearer ${token}` } : {};
+}
+
 export interface LegacyWalletAddresses {
   evm: string | null;
   solana: string | null;
@@ -14,7 +24,7 @@ export interface LegacyWalletAddresses {
 
 export interface UpgradeStatus {
   linked: boolean;
-  /** The platform id this Clerk account carries, or null until linked. */
+  /** The platform id this account carries, or null until linked. */
   uid: string | null;
   /** How the account got its id: joined to an old account, or set up fresh. */
   method: "decane_proof" | "new_user" | null;
@@ -30,36 +40,43 @@ export interface LinkResult {
 
 export const UPGRADE_STATUS_KEY = ["walletUpgradeStatus"] as const;
 
-// Needs only the Clerk session (its cookie rides along), so plain fetch: the
-// shared client would insist on a Decane token this call does not use.
-export async function getUpgradeStatus(): Promise<UpgradeStatus> {
-  const res = await fetch("/api/wallet-upgrade/status", { cache: "no-store" });
+export async function getUpgradeStatus(getToken?: SessionTokenSource): Promise<UpgradeStatus> {
+  const res = await fetch("/api/wallet-upgrade/status", {
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: await sessionHeaders(getToken),
+  });
   return unwrap<UpgradeStatus>(res, "The wallet upgrade is unavailable.");
 }
 
-// Carries the Decane access token (the shared client attaches it); the route
-// adds the Clerk session itself.
-export async function linkAccounts(): Promise<LinkResult> {
-  // The legacy proof travels in its own header: the shared client's bearer
-  // resolves to the Clerk session when one is live, which the route rightly
-  // refuses as the legacy proof. The kit's token can be briefly null while it
-  // rotates/hydrates, so poll a few seconds; if it never lands, fail here with
-  // a clear sign-in prompt instead of firing a request only refused as 401.
-  // The mirrored decane-token cookie is the server's own fallback.
+export async function linkAccounts(getToken?: SessionTokenSource): Promise<LinkResult> {
+  // The old-account proof travels in its own header: the shared client's
+  // bearer resolves to the new session when one is live. The kit's token can
+  // be briefly null while it rotates/hydrates, so wait for it rather than
+  // firing a request the route can only refuse.
   const deadline = Date.now() + 4_000;
   let decane = peekDecaneAccessToken();
   while (!decane && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((resolve) => setTimeout(resolve, 200));
     decane = peekDecaneAccessToken();
   }
   if (!decane) throw new LegacySessionError();
   return upgrade.post<LinkResult>("/link", undefined, {
-    headers: { "x-legacy-decane-authorization": `Bearer ${decane}` },
+    headers: {
+      "x-legacy-decane-authorization": `Bearer ${decane}`,
+      ...(await sessionHeaders(getToken)),
+    },
   });
 }
 
-// For someone who never had an account here. Clerk session only.
-export async function provisionAccount(): Promise<{ uid: string; created: boolean }> {
-  const res = await fetch("/api/wallet-upgrade/provision", { method: "POST" });
+// For someone who never had an account here.
+export async function provisionAccount(
+  getToken?: SessionTokenSource
+): Promise<{ uid: string; created: boolean }> {
+  const res = await fetch("/api/wallet-upgrade/provision", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: await sessionHeaders(getToken),
+  });
   return unwrap<{ uid: string; created: boolean }>(res, "The wallet upgrade is unavailable.");
 }
