@@ -63,6 +63,11 @@ export function upstreamBlocked(): NextResponse | null {
 export function decaneBearer(req: NextRequest): string | null {
   const dedicated = req.headers.get("x-legacy-decane-authorization");
   if (dedicated?.startsWith("Bearer ")) return dedicated.slice("Bearer ".length) || null;
+  // The bridge cookie before the shared bearer: on the link route the bearer
+  // may already carry the Clerk session, which must never be mistaken for
+  // the legacy proof when the dedicated header is absent.
+  const cookie = req.cookies.get("decane-token")?.value;
+  if (cookie) return cookie;
   const header = req.headers.get("authorization");
   if (header?.startsWith("Bearer ")) return header.slice("Bearer ".length) || null;
   return accessTokenFromCookie((name) => req.cookies.get(name)?.value) ?? null;

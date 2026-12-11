@@ -21,12 +21,21 @@ export async function POST(req: NextRequest) {
 
   const decaneToken = decaneBearer(req);
   const decane = decaneToken ? await verifyDecaneAccessToken(decaneToken) : null;
-  if (!decane || decane.provider !== "decane") return unauthorized();
+  if (!decane || decane.provider !== "decane") {
+    console.error("wallet-upgrade/link refused:", decaneToken ? "legacy-token-rejected" : "legacy-token-missing");
+    return unauthorized();
+  }
 
   const { userId, getToken } = await auth();
-  if (!userId) return unauthorized();
+  if (!userId) {
+    console.error("wallet-upgrade/link refused: clerk-session-missing");
+    return unauthorized();
+  }
   const clerkToken = await getToken();
-  if (!decaneToken || !clerkToken) return unauthorized();
+  if (!decaneToken || !clerkToken) {
+    console.error("wallet-upgrade/link refused:", clerkToken ? "legacy-token-missing" : "clerk-token-missing");
+    return unauthorized();
+  }
 
   return forwardMigration("/clerk/link", {
     method: "POST",
