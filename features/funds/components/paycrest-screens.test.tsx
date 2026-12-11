@@ -246,6 +246,17 @@ describe("PaycrestWithdrawScreen", () => {
 });
 
 describe("PaycrestDepositScreen", () => {
+  it("lets the first step continue on an amount alone", () => {
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    const next = screen.getByRole("button", { name: "Continue" });
+
+    expect(next).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
+    expect(next).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "0" } });
+    expect(next).toBeDisabled();
+  });
+
   async function fillForm() {
     renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
