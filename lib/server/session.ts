@@ -29,7 +29,7 @@ export const getSessionClaims = cache(async (): Promise<AccessClaims | null> => 
   const jar = await cookies();
   const token = accessTokenFromCookie((name) => jar.get(name)?.value);
   if (!token) return null;
-  return verifyAccessToken(token);
+  return verifyAccessToken(token, "ssr-cookie");
 });
 
 // The full Privy user behind the session, or null when there is none. Shares

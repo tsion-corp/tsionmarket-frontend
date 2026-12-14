@@ -62,14 +62,32 @@ export function ClerkTokenBridge() {
           usable(await getPlatformToken(getToken)) ??
           usable(await getPlatformToken(getToken, { skipCache: true }));
         if (cancelled) return;
-        // A missing/unusable token propagates as a retryable "auth not
-        // ready" in apiFetch instead of a guaranteed 401 from every route.
-        tokenRef.current = minted ? minted.token : null;
-        setClerkSession({
-          loaded: true,
-          uid: minted ? minted.uid : null,
-          signOut: minted ? () => signOutRef.current() : null,
-        });
+        if (minted) {
+          tokenRef.current = minted.token;
+          setClerkSession({
+            loaded: true,
+            uid: minted.uid,
+            signOut: () => signOutRef.current(),
+          });
+          return;
+        }
+        // Last resort: publish a fresh PLAIN session token. The browser
+        // cannot read a uid from it (so the session store stays unmapped),
+        // but the server resolves the platform uid from Clerk for verified
+        // plain tokens — far better than sending nothing, which strands
+        // requireAuth callers on "auth not ready" forever when template
+        // minting stalls. An expired plain token is never published.
+        let plain: string | null = null;
+        try {
+          plain = await getToken({ skipCache: true });
+        } catch {
+          plain = null;
+        }
+        if (cancelled) return;
+        const plainExpiry = plain ? decodeClerkExpiry(plain) : null;
+        tokenRef.current =
+          plain && (plainExpiry === null || plainExpiry > Date.now() + 10_000) ? plain : null;
+        setClerkSession({ loaded: true, uid: null, signOut: null });
       } catch {
         // Keep the last good token; Clerk refreshes it on the next tick.
       }
