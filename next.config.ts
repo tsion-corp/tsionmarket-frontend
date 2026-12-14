@@ -43,6 +43,15 @@ if (process.env.NODE_ENV === "production" && !process.env.NEXT_PUBLIC_PRIVY_APP_
 }
 
 const nextConfig: NextConfig = {
+  // The production server binds to 127.0.0.1 (`next start -H 127.0.0.1`), but
+  // Next builds the proxy request URL from "localhost" unless this is set.
+  // Clerk turns the gate's NextResponse.next() into a same-URL rewrite, and
+  // that host mismatch makes Next treat the rewrite as external, so it proxies
+  // every page request back to itself over TLS. The server speaks plain HTTP,
+  // so the proxy dies with EPROTO and every page answers 500. With this flag
+  // the proxy sees the URL the request actually arrived on, which keeps the
+  // rewrite internal.
+  skipProxyUrlNormalize: true,
   env: {
     NEXT_PUBLIC_CHESS_ASSET_BASE_URL: chessAssetBaseUrl,
   },
