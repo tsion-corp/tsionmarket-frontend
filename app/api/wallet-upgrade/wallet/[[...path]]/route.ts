@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { readUpgradeEnv, walletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
 import { unauthorized } from "@/lib/server/migration";
 import { MAX_WALLET_BODY_BYTES, walletPath, walletServiceBase } from "@/lib/server/wallet-service";
-import { decaneBearer, upstreamProblem } from "@/lib/server/wallet-upgrade";
-import { resolveClerkSession } from "@/lib/server/clerk-session";
+import { decaneBearer, upstreamProblem, verifiedDecaneBearer } from "@/lib/server/wallet-upgrade";
+import { resolveWalletClerkSession } from "@/lib/server/clerk-session";
 
 // The browser's only way to the wallet service. The caller's session in (Decane's
 // by default, Clerk's when that path is on), the same bearer out; the service itself decides what that session may do (it can read the
@@ -41,8 +41,31 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path?: string[]
   if (config.auth === "decane") {
     token = decaneBearer(req);
   } else {
-    const clerkSession = await resolveClerkSession(req);
-    token = clerkSession ? clerkSession.token : decaneBearer(req);
+    // The caller's Clerk session has three shapes: mapped (forward its token),
+    // unmapped (signed in, but link/provision has not assigned the platform
+    // uid), or absent. An unmapped session is a SETUP problem, not an expired
+    // one, so it gets its own answer instead of the wallet service's generic
+    // "Invalid or expired session".
+    const clerkSession = await resolveWalletClerkSession(req);
+    if (clerkSession.kind === "mapped") {
+      token = clerkSession.token;
+    } else {
+      // During the handoff the old Decane session can still be the live one.
+      // Only a verified token is forwarded: passing an unverified candidate
+      // (the raw Clerk cookie, a stale bridge cookie) is what turned a valid
+      // sign-in into the wallet service's 401.
+      token = await verifiedDecaneBearer(req);
+      if (!token) {
+        if (clerkSession.kind === "unmapped") {
+          return refuse(
+            409,
+            "ACCOUNT_NOT_SETUP",
+            "Finish setting up your account to use the wallet."
+          );
+        }
+        return unauthorized();
+      }
+    }
   }
   if (!token) return unauthorized();
 

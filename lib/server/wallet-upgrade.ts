@@ -6,7 +6,7 @@ import {
   walletUpgradeConfig,
   type DeployTarget,
 } from "@/lib/wallet-upgrade/environment";
-import { accessTokenFromCookie } from "@/lib/server/auth";
+import { accessTokenFromCookie, verifyDecaneAccessToken } from "@/lib/server/auth";
 import { migrationBase } from "@/lib/server/migration";
 
 /**
@@ -71,4 +71,20 @@ export function decaneBearer(req: NextRequest): string | null {
   const header = req.headers.get("authorization");
   if (header?.startsWith("Bearer ")) return header.slice("Bearer ".length) || null;
   return accessTokenFromCookie((name) => req.cookies.get(name)?.value) ?? null;
+}
+
+/**
+ * The Decane bearer on a request, but only once it verifies.
+ *
+ * The wallet proxy falls back to the old session while an account handoff is
+ * still publishing its mapped Clerk token. It must not forward whatever
+ * `decaneBearer` happened to find: that includes the raw Clerk `__session`
+ * cookie and a stale bridge cookie, and the wallet service answers those with
+ * "Invalid or expired session". A token is returned here only if the Decane
+ * issuer accepts it.
+ */
+export async function verifiedDecaneBearer(req: NextRequest): Promise<string | null> {
+  const token = decaneBearer(req);
+  if (!token) return null;
+  return (await verifyDecaneAccessToken(token)) ? token : null;
 }

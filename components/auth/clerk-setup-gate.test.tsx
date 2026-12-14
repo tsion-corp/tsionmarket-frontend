@@ -35,11 +35,24 @@ afterEach(cleanup);
 it("checks for the platform uid on the template that carries it", async () => {
   render(<ClerkSetupGate>Portfolio</ClerkSetupGate>);
   expect(screen.getByRole("dialog")).toBeTruthy();
+  // The page behind the check must not mount. Its queries would run under a
+  // session with no platform uid, and the wallet routes refuse those.
+  expect(screen.queryByText("Portfolio")).toBeNull();
   await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/upgrade"));
+  expect(screen.queryByText("Portfolio")).toBeNull();
   expect(state.getToken).toHaveBeenCalledWith({
     template: CLERK_JWT_TEMPLATE,
     skipCache: true,
   });
+});
+
+it("renders the page once the redirect lands on the setup route", () => {
+  state.pathname = "/portfolio";
+  const { rerender } = render(<ClerkSetupGate>Portfolio</ClerkSetupGate>);
+  expect(screen.queryByText("Portfolio")).toBeNull();
+  state.pathname = "/upgrade";
+  rerender(<ClerkSetupGate>Portfolio</ClerkSetupGate>);
+  expect(screen.getByText("Portfolio")).toBeTruthy();
 });
 
 it("keeps a mapped user on the portfolio", () => {
