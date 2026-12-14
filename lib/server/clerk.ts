@@ -149,6 +149,56 @@ export interface ClerkWalletAddresses {
   solanaAddress: string | null;
 }
 
+// Template tokens minted server-side from a verified session id, cached
+// until shortly before their ~60s expiry. crypto-wallet requires the `uid`
+// claim, which a plain session token does not carry; minting from the sid
+// (already signature-checked by the caller) delivers the same claim without
+// depending on the browser's template mint.
+const mintedTokenCache = new Map<string, { token: string; expiresAt: number }>();
+
+function clerkSessionIdOf(token: string): string | null {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(
+      Buffer.from(base64 + "=".repeat((4 - (base64.length % 4)) % 4), "base64").toString("utf8")
+    ) as { sid?: unknown };
+    return typeof claims.sid === "string" && claims.sid ? claims.sid : null;
+  } catch {
+    return null;
+  }
+}
+
+async function mintClerkTemplateToken(sessionId: string): Promise<string | null> {
+  const cached = mintedTokenCache.get(sessionId);
+  if (cached && cached.expiresAt > Date.now()) return cached.token;
+  try {
+    const res = await fetch(
+      `https://api.clerk.com/v1/sessions/${encodeURIComponent(sessionId)}/tokens/worldstreet`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${process.env.CLERK_SECRET_KEY}`,
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        body: "{}",
+        cache: "no-store",
+        signal: AbortSignal.timeout(5_000),
+      }
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as { jwt?: unknown };
+    if (typeof body.jwt !== "string" || !body.jwt) return null;
+    if (mintedTokenCache.size >= 1_000) mintedTokenCache.clear();
+    mintedTokenCache.set(sessionId, { token: body.jwt, expiresAt: Date.now() + 40_000 });
+    return body.jwt;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A Clerk user's wallet is their self-custody package in crypto-wallet. Read
  * it with the caller's own session (the same call the browser makes through
@@ -162,10 +212,15 @@ export interface ClerkWalletAddresses {
 export async function clerkWalletAddresses(token: string): Promise<ClerkWalletAddresses | null> {
   const base = walletServiceBase();
   if (!base) return null;
+  // Prefer a server-minted template token (carries `uid`, which crypto-wallet
+  // requires) when the caller's token is a plain session token; fall back to
+  // the caller's token unchanged when no sid can be read or minting fails.
+  const sessionId = clerkSessionIdOf(token);
+  const bearer = (sessionId ? await mintClerkTemplateToken(sessionId) : null) ?? token;
   let res: Response;
   try {
     res = await fetch(`${base}/wallets/me`, {
-      headers: { accept: "application/json", authorization: `Bearer ${token}` },
+      headers: { accept: "application/json", authorization: `Bearer ${bearer}` },
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });

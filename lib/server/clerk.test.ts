@@ -215,6 +215,23 @@ describe("clerk wallet addresses", () => {
     });
   });
 
+  it("mints a template token server-side when the caller sent a plain session token", async () => {
+    const plain = `h.${btoa(JSON.stringify({ sid: "sess_9" }))}.s`;
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.startsWith("https://api.clerk.com/")) return Response.json({ jwt: "minted-jwt" });
+      return packageResponse();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await clerkWalletAddresses(plain)).toEqual({
+      evmAddress: EVM,
+      solanaAddress: SOL,
+    });
+    const walletCall = fetchMock.mock.calls.find(([url]) => String(url).includes("crypto-wallet"));
+    expect(walletCall?.[1]).toMatchObject({
+      headers: expect.objectContaining({ authorization: "Bearer minted-jwt" }),
+    });
+  });
+
   it("an account with no wallet yet has null addresses, not a failed identity", async () => {
     vi.stubGlobal(
       "fetch",
