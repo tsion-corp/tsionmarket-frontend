@@ -33,9 +33,9 @@ export async function GET(req: NextRequest) {
   const claims = await verifyRequest(req);
   if (!claims) return unauthorized();
   if (!migrationServiceEnabled()) return NextResponse.json({ success: true, data: null });
-  // The stored snapshot is keyed by the Decane user id, and the migration
-  // service verifies Decane tokens only. A Clerk account has no Decane token;
-  // it reads the old wallet the Clerk link recorded instead, swept live.
+  // The snapshot is keyed by the Decane user id; a Clerk session carries the
+  // same uid after the link, so the service can answer it. When no capture
+  // has landed yet, the Clerk link's old-wallet record is swept live.
   if (claims.provider === "clerk") {
     const token = extractAccessToken(req);
     if (!token) return NextResponse.json({ success: true, data: null });
@@ -50,8 +50,9 @@ export async function POST(req: NextRequest) {
   const claims = await verifyRequest(req);
   if (!claims) return unauthorized();
   if (!migrationServiceEnabled()) return NextResponse.json({ success: true, data: { saved: 0 } });
-  // Taking a snapshot needs a Decane session to read the service's link
-  // record; a Clerk session has none, and no snapshot can be keyed under it.
+  // Taking a snapshot needs the service's own link record: /status answers
+  // that for a Decane session. A Clerk session has no snapshot to key yet, so
+  // there is nothing to take; its history is read from the link instead.
   if (claims.provider !== "decane") return NextResponse.json({ success: true, data: { saved: 0 } });
 
   const status = await forwardMigration("/status", { method: "GET", headers: bearer(req) });
