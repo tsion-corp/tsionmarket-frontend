@@ -38,10 +38,11 @@ export type { Portfolio, TokenBalance } from "@/lib/server/alchemy";
 // cannot turn a chip on a game page into a cross-chain polling loop.
 const INCOMPLETE_BALANCE_PAGE_POLL_MS = 30_000;
 
-// How long a stored balance is shown without asking again. Long enough that
-// moving around the app costs no reads, short enough that a figure taken while
-// a chain was down cannot outlive the outage by more than one screen change.
-const BALANCE_STALE_MS = 5 * 60_000;
+// How long a stored balance is shown without asking again. Kept short so a
+// reload, route change or tab focus re-reads the balance promptly instead of
+// letting a persisted snapshot from the last visit stay on screen for minutes.
+// The short server cache still collapses duplicate reads across components.
+const BALANCE_STALE_MS = 15_000;
 
 // A failed read is retried at this cadence, paused in a hidden tab, until a
 // balance lands. Without it the only way back from a failure was the refresh

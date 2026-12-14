@@ -605,7 +605,7 @@ export function isRateLimitError(error: unknown): boolean {
 // observe their own writes, so lengthening it cannot make a trade look like it
 // did nothing. It also makes the snapshot activity borrows actually warm: that
 // read shares this key, and at 15s it missed on nearly every sweep.
-const PORTFOLIO_CACHE_TTL_MS = 75_000;
+const PORTFOLIO_CACHE_TTL_MS = 15_000;
 const INCOMPLETE_CACHE_TTL_MS = 5_000;
 // How long a price is trusted. Matches the response-cache window the DefiLlama
 // feed itself uses (lib/server/llama-prices), so a poll never outlives it.

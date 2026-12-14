@@ -45,14 +45,10 @@ export async function GET(req: NextRequest) {
         : await fetchPortfolio(evm, solana, fresh);
     return NextResponse.json(portfolio, {
       headers: {
-        // `private`, never `s-maxage`: this is one wallet's data, and a
-        // shared cache that stored it would serve it to somebody else. This
-        // only lets the USER'S OWN browser skip a duplicate within the
-        // window, which is what a second tab and an alt-tab return produce.
-        // Kept below the 60s client staleTime so an invalidation cannot be
-        // answered from stale bytes, and `fresh=1` carries its own URL so a
-        // post-trade read bypasses this entirely.
-        "Cache-Control": "private, max-age=30",
+        // Balances are live financial state: never let the browser or a shared
+        // cache replay an older response. Server-side snapshot caching already
+        // absorbs duplicate reads, and `fresh=1` bypasses that too when needed.
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error) {

@@ -74,7 +74,7 @@ export const HOT_NETWORKS = new Set([
   "opt-mainnet",
   "polygon-mainnet",
 ]);
-export const HOT_TTL_MS = 75_000;
+export const HOT_TTL_MS = 15_000;
 export const COLD_TTL_MS = 10 * 60_000;
 // A cold network that keeps answering "nothing" is asked less often each
 // time: the ordinary cold wait, then an hour, then two hours, and it stays

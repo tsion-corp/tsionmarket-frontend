@@ -111,19 +111,15 @@ describe("usePortfolio fresh reads", () => {
     expect(requestedUrls()).toEqual([`/api/portfolio?evm=${EVM}&scope=base`]);
   });
 
-  it("serves a stale Base snapshot from cache without refetching on mount", async () => {
-    // Cache-first: an old snapshot is shown as-is. It is refreshed by a
-    // transaction, a detected deposit, or a manual refresh — never by the mere
-    // act of mounting a balance chip, which used to poll every minute.
+  it("re-reads a stale Base snapshot in the background on mount", async () => {
     client.setQueryData(["portfolio", EVM, null], snapshot, {
       updatedAt: Date.now() - 4 * 60_000,
     });
     location.pathname = "/casino/arkjet";
     const { result } = renderHook(() => usePortfolio({ scope: "base" }), { wrapper });
-    renderHook(() => usePortfolio({ scope: "base" }), { wrapper });
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(result.current.tokens).toEqual(snapshot.tokens);
-    expect(apiFetch).not.toHaveBeenCalled();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 
   // Balance pages recover partial snapshots without the old five-second RPC
