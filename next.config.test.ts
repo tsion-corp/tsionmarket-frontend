@@ -33,3 +33,12 @@ describe("chess R2 routing", () => {
     );
   });
 });
+
+describe("proxy URL normalization", () => {
+  it("keeps the original request URL so the Clerk rewrite stays internal", () => {
+    // The server binds to 127.0.0.1 while Next would otherwise build the proxy
+    // URL from localhost. Clerk rewrites next() to the request URL, and the
+    // mismatch turns that into a proxied request to itself. See next.config.ts.
+    expect(nextConfig.skipProxyUrlNormalize).toBe(true);
+  });
+});

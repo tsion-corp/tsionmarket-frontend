@@ -15,7 +15,6 @@ import {
   useRampOrder,
 } from "@/hooks/use-ramping";
 import { copyText } from "@/lib/clipboard";
-import { MASK_ATTRIBUTE } from "@/lib/analytics/clarity";
 import { friendlyError } from "@/lib/errors";
 import { errorCode } from "@/lib/api/envelope";
 
@@ -455,10 +454,7 @@ export function BankTransferScreen({ onBack, onClose }: BankTransferScreenProps)
             ) : null}
           </div>
 
-          {/* The virtual account number is account-drainage grade: a session
-              replay showing it is the same breach as sending it, so the whole
-              block is masked rather than the rows individually. */}
-          <div className="ws-inset mt-3 divide-y divide-white/6" {...MASK_ATTRIBUTE}>
+          <div className="ws-inset mt-3 divide-y divide-white/6">
             <DetailRow label={t("bank")} value={account.bankName} />
             <CopyRow
               label={t("accountNumber")}

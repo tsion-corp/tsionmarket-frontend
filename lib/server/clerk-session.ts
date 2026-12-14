@@ -36,22 +36,37 @@ async function upgradeSessionFromToken(token: string): Promise<ClerkUpgradeSessi
   return claims ? { userId: claims.clerkUserId, uid: claims.uid, token } : null;
 }
 
-// Resolves the caller's MAPPED Clerk session for ordinary app routes. Normally
-// the request's cookies carry it; the fallback accepts the bearer the shared
-// client attaches. Unmapped sessions are rejected by verifyClerkAccessToken.
-export async function resolveClerkSession(req: NextRequest): Promise<ClerkSession | null> {
+/** What the wallet proxy learned about the caller's Clerk session. */
+export type WalletClerkSession =
+  { kind: "mapped"; userId: string; token: string } | { kind: "unmapped" } | { kind: "none" };
+
+// Resolves the caller's Clerk session for the wallet proxy.
+//
+// Three outcomes, kept apart on purpose. A mapped session carries the platform
+// uid and is forwarded. An UNMAPPED session is a real, verified sign-in whose
+// account has no platform uid yet (link/provision has not run): the wallet
+// proxy answers that with a setup error instead of forwarding the token,
+// because the wallet service refuses it with the same generic "Invalid or
+// expired session" as a bad token. None means no usable session at all.
+//
+// Normally the request's cookies carry the session; the fallback accepts the
+// bearer the shared client attaches. Every candidate is verified before it
+// counts, so a raw cookie or a stale token is never mistaken for a session.
+export async function resolveWalletClerkSession(req: NextRequest): Promise<WalletClerkSession> {
   const cookieSession = await sessionFromCookies();
   if (cookieSession) {
     const claims = await verifyClerkAccessToken(cookieSession.token);
-    if (claims) return { userId: claims.userId, token: cookieSession.token };
-    // An unmapped cookie token is stale during account setup. Do not forward
-    // it to ordinary services: the wallet route can still use the old session
-    // until the handoff publishes the refreshed, mapped token.
+    if (claims) return { kind: "mapped", userId: claims.userId, token: cookieSession.token };
+    if (await verifyClerkUpgradeToken(cookieSession.token)) return { kind: "unmapped" };
+    // A cookie token that does not verify may be the one Clerk is rotating.
+    // The request's own bearer below can still be the mapped session.
   }
   const token = extractAccessToken(req);
-  if (!token) return null;
+  if (!token) return { kind: "none" };
   const claims = await verifyClerkAccessToken(token);
-  return claims ? { userId: claims.userId, token } : null;
+  if (claims) return { kind: "mapped", userId: claims.userId, token };
+  if (await verifyClerkUpgradeToken(token)) return { kind: "unmapped" };
+  return { kind: "none" };
 }
 
 // Link/provision must accept a session with no platform uid yet. Prefer the

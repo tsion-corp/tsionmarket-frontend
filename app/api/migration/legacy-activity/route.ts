@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { verifyRequest } from "@/lib/server/auth";
+import { extractAccessToken, verifyRequest } from "@/lib/server/auth";
 import { fetchActivity } from "@/lib/server/activity";
+import { clerkLegacyActivity, LEGACY_ACTIVITY_LIMIT } from "@/lib/server/legacy-activity";
 import { forwardMigration, migrationServiceEnabled, unauthorized } from "@/lib/server/migration";
 
 /**
@@ -22,21 +23,37 @@ import { forwardMigration, migrationServiceEnabled, unauthorized } from "@/lib/s
 export const maxDuration = 60;
 
 /** Deeper than a feed page: this is the whole readable history, once. */
-const SNAPSHOT_LIMIT = 200;
+const SNAPSHOT_LIMIT = LEGACY_ACTIVITY_LIMIT;
 
 function bearer(req: NextRequest): Record<string, string> {
   return { authorization: req.headers.get("authorization") ?? "" };
 }
 
 export async function GET(req: NextRequest) {
-  if (!(await verifyRequest(req))) return unauthorized();
+  const claims = await verifyRequest(req);
+  if (!claims) return unauthorized();
   if (!migrationServiceEnabled()) return NextResponse.json({ success: true, data: null });
+  // The snapshot is keyed by the Decane user id; a Clerk session carries the
+  // same uid after the link, so the service can answer it. When no capture
+  // has landed yet, the Clerk link's old-wallet record is swept live.
+  if (claims.provider === "clerk") {
+    const token = extractAccessToken(req);
+    if (!token) return NextResponse.json({ success: true, data: null });
+    const data = await clerkLegacyActivity(`Bearer ${token}`);
+    return NextResponse.json({ success: true, data });
+  }
+  if (claims.provider !== "decane") return NextResponse.json({ success: true, data: null });
   return forwardMigration("/legacy-activity", { method: "GET", headers: bearer(req) });
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await verifyRequest(req))) return unauthorized();
+  const claims = await verifyRequest(req);
+  if (!claims) return unauthorized();
   if (!migrationServiceEnabled()) return NextResponse.json({ success: true, data: { saved: 0 } });
+  // Taking a snapshot needs the service's own link record: /status answers
+  // that for a Decane session. A Clerk session has no snapshot to key yet, so
+  // there is nothing to take; its history is read from the link instead.
+  if (claims.provider !== "decane") return NextResponse.json({ success: true, data: { saved: 0 } });
 
   const status = await forwardMigration("/status", { method: "GET", headers: bearer(req) });
   if (!status.ok) return status;

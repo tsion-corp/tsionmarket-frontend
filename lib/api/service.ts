@@ -102,8 +102,12 @@ export function createServiceClient(
       apiFetch(url(path), bodyInit("POST", body)).then((res) => unwrap<T>(res, fallbackMessage)),
     post: <T>(path: string, body?: unknown, opts?: { headers?: Record<string, string> }) => {
       const init = bodyInit("POST", body);
+      // No extra headers: send the plain init, so a bodyless POST carries no
+      // header object at all. Only merge into a Headers when there is a set to
+      // merge, which is the one case that needs case-insensitive handling.
+      if (!opts?.headers) return authed<T>(url(path), init);
       const headers = new Headers(init.headers);
-      for (const [k, v] of Object.entries(opts?.headers ?? {})) headers.set(k, v);
+      for (const [k, v] of Object.entries(opts.headers)) headers.set(k, v);
       return authed<T>(url(path), { ...init, headers });
     },
     postRawJson: <T>(path: string, body: string, headers?: HeadersInit) =>

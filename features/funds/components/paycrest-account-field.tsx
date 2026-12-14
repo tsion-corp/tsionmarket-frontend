@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CheckIcon, SearchIcon } from "@/components/ui/icons";
-import { MASK_ATTRIBUTE } from "@/lib/analytics/clarity";
 import { friendlyError } from "@/lib/errors";
 import { usePaycrestInstitutions, useVerifyPaycrestAccount } from "@/hooks/use-paycrest";
 import type { PaycrestInstitution } from "@/lib/paycrest/types";
@@ -172,7 +171,6 @@ export function PaycrestAccountField({
       <div>
         <div className={BOX}>
           <input
-            {...MASK_ATTRIBUTE}
             inputMode="numeric"
             value={account}
             disabled={disabled || !bank}
@@ -206,7 +204,6 @@ export function PaycrestAccountField({
       {needsManualName ? (
         <label className={BOX}>
           <input
-            {...MASK_ATTRIBUTE}
             value={manualName}
             disabled={disabled}
             onChange={(e) => setManualName(e.target.value)}

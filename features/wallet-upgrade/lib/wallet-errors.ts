@@ -10,6 +10,10 @@ import {
 /** What a person reads when a wallet step fails. Server text is never shown as it came. */
 const MESSAGES: Record<string, string> = {
   UNAUTHORIZED: "Your sign-in has expired. Sign in again, then try once more.",
+  // A valid sign-in whose account has not been linked or provisioned yet. The
+  // wallet routes refuse it on purpose, so say what to do rather than blaming
+  // the session.
+  ACCOUNT_NOT_SETUP: "Finish setting up your account before using the wallet.",
   WALLET_NOT_FOUND: "This account has no wallet yet.",
   WALLET_EXISTS: "This account already has a wallet. Reload the page to open it.",
   ADDRESS_TAKEN:

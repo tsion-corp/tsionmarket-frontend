@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { KycField } from "@/features/funds/components/kyc/kyc-field";
 import { useKycSubmit } from "@/features/funds/hooks/use-pouch-kyc";
 import { friendlyError } from "@/lib/errors";
-import { MASK_ATTRIBUTE, tagClaritySession } from "@/lib/analytics/clarity";
 import {
   buildKycDocuments,
   isFormSubmittable,
@@ -87,8 +86,6 @@ export function KycForm({
       { token, countryCode, documents },
       {
         onSuccess: (result) => {
-          if (result.state === "approved") void tagClaritySession({ kyc_status: "verified" });
-          else if (result.state === "pending") void tagClaritySession({ kyc_status: "pending" });
           onSubmitted(result.state, result.message);
         },
       }
@@ -102,11 +99,7 @@ export function KycForm({
         {t("detailsSubtitle")}
       </p>
 
-      {/* Masked as a whole rather than field by field: everything inside is
-          identity-document data (NIN, BVN, date of birth), a session replay of
-          it would be the same breach as sending it, and masking the container
-          covers any field added here later. */}
-      <div className="mt-4 space-y-3.5" {...MASK_ATTRIBUTE}>
+      <div className="mt-4 space-y-3.5">
         {fields.map((field) => {
           const raw = effective[field.key] ?? "";
           const show = attempted || touched[field.key];

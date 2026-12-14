@@ -49,3 +49,21 @@ it("publishes a token minted from the template that carries the platform uid", a
   )?.[0] as (() => string | null) | undefined;
   expect(source?.()).toBe(TOKEN);
 });
+
+it("never publishes an expired token handed back by the SDK cache", async () => {
+  const expired = `h.${btoa(JSON.stringify({ uid: UID, exp: Math.floor(Date.now() / 1000) - 120 }))}.s`;
+  state.getToken.mockResolvedValue(expired);
+  render(<ClerkTokenBridge />);
+
+  await waitFor(() => expect(state.getToken).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(state.setClerkSession).toHaveBeenCalledWith(
+      expect.objectContaining({ loaded: true, uid: null, signOut: null })
+    )
+  );
+
+  const source = state.registerClerkTokenSource.mock.calls.find(
+    ([registered]) => typeof registered === "function"
+  )?.[0] as (() => string | null) | undefined;
+  expect(source?.()).toBeNull();
+});

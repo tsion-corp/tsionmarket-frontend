@@ -5,18 +5,23 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   fetch: vi.fn(),
   verifyClerkAccessToken: vi.fn(),
+  verifyClerkUpgradeToken: vi.fn(),
+  verifyDecaneAccessToken: vi.fn(),
+  extractAccessToken: vi.fn(),
 }));
 
 vi.mock("@/lib/server/auth", () => ({
   verifyRequest: vi.fn(),
   accessTokenFromCookie: (read: (name: string) => string | undefined) =>
     read("decane-token") ?? null,
-  extractAccessToken: () => null,
+  extractAccessToken: mocks.extractAccessToken,
   verifyPrivyAccessToken: vi.fn(),
+  verifyDecaneAccessToken: mocks.verifyDecaneAccessToken,
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/server/clerk", () => ({
   verifyClerkAccessToken: mocks.verifyClerkAccessToken,
+  verifyClerkUpgradeToken: mocks.verifyClerkUpgradeToken,
 }));
 
 const { GET, POST, PUT, DELETE } = await import("./route");
@@ -63,6 +68,16 @@ beforeEach(() => {
   mocks.verifyClerkAccessToken.mockImplementation(async (token: string) =>
     token === CLERK ? { provider: "clerk", userId: "platform-user" } : null
   );
+  mocks.verifyClerkUpgradeToken.mockReset();
+  mocks.verifyClerkUpgradeToken.mockImplementation(async (token: string) =>
+    token === CLERK ? { clerkUserId: "user_1", uid: null } : null
+  );
+  mocks.verifyDecaneAccessToken.mockReset();
+  mocks.verifyDecaneAccessToken.mockImplementation(async (token: string) =>
+    token === DECANE ? { provider: "decane", userId: "decane-user" } : null
+  );
+  mocks.extractAccessToken.mockReset();
+  mocks.extractAccessToken.mockReturnValue(null);
   vi.stubGlobal("fetch", mocks.fetch);
   upstreamOk();
 });
@@ -185,6 +200,34 @@ describe("the wallet proxy, with the parked Clerk path switched on", () => {
     expect(res.status).toBe(200);
     const [, init] = mocks.fetch.mock.calls[0]!;
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${DECANE}`);
+  });
+
+  it("answers a signed-in account with no platform uid as not set up, not expired", async () => {
+    env({
+      NEXT_PUBLIC_WALLET_UPGRADE_AUTH: "clerk",
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_abc",
+    });
+    mocks.auth.mockResolvedValue({ userId: "user_1", getToken: async () => CLERK });
+    mocks.verifyClerkAccessToken.mockResolvedValue(null);
+    // No verified Decane session to hand the caller over to, so the unmapped
+    // Clerk session is the only thing that vouched for them.
+    mocks.verifyDecaneAccessToken.mockResolvedValue(null);
+    const res = await call(GET, "GET", ["me"]);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("ACCOUNT_NOT_SETUP");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("never forwards a token neither issuer verifies", async () => {
+    env({
+      NEXT_PUBLIC_WALLET_UPGRADE_AUTH: "clerk",
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_abc",
+    });
+    mocks.auth.mockResolvedValue({ userId: null, getToken: async () => null });
+    mocks.verifyDecaneAccessToken.mockResolvedValue(null);
+    const res = await call(GET, "GET", ["me"]);
+    expect(res.status).toBe(401);
+    expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it("falls back to the Decane proof when there is no Clerk session", async () => {

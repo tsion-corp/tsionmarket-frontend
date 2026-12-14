@@ -146,6 +146,30 @@ export async function verifyDecaneAccessToken(token: string): Promise<AccessClai
   return verifyWithDecane(token);
 }
 
+// What a rejected token CLAIMS to be, read unverified: enough to tell a
+// Clerk token from a Decane or Privy one, whether it carried our `uid`
+// claim, which party minted it, and whether it was simply expired. Never
+// logs the token itself or any identifier that could reconstruct it.
+function rejectedTokenShape(token: string): Record<string, unknown> {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return { shape: "malformed" };
+    const claims = JSON.parse(
+      Buffer.from(payload.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")
+    ) as Record<string, unknown>;
+    const exp = claims.exp;
+    return {
+      iss: typeof claims.iss === "string" ? claims.iss : null,
+      azp: typeof claims.azp === "string" ? claims.azp : null,
+      hasUid: typeof claims.uid === "string" && claims.uid !== "",
+      hasProjectId: typeof claims.project_id === "string",
+      expired: typeof exp === "number" && exp * 1000 <= Date.now(),
+    };
+  } catch {
+    return { shape: "malformed" };
+  }
+}
+
 // Verifies an access token from any trusted issuer. During the migration
 // windows all three are trusted: Decane first (the live sign-in for existing
 // users), then Clerk (migrated and new users), then Privy for the migration
@@ -153,12 +177,21 @@ export async function verifyDecaneAccessToken(token: string): Promise<AccessClai
 //
 // Shared by the request path below and the cookie path Server Components use
 // (lib/server/session.ts), so both accept exactly the same tokens.
-export async function verifyAccessToken(token: string): Promise<AccessClaims | null> {
-  return (
+export async function verifyAccessToken(
+  token: string,
+  context?: string
+): Promise<AccessClaims | null> {
+  const claims =
     (await verifyWithDecane(token)) ??
     (await verifyClerkAccessToken(token)) ??
-    verifyWithPrivy(token)
-  );
+    (await verifyWithPrivy(token));
+  if (!claims) {
+    console.warn("[auth] token rejected by every issuer", {
+      context: context ?? "unknown",
+      ...rejectedTokenShape(token),
+    });
+  }
+  return claims;
 }
 
 // Verifies the caller's access token. Returns null when the request carries no
@@ -166,7 +199,8 @@ export async function verifyAccessToken(token: string): Promise<AccessClaims | n
 export async function verifyRequest(req: NextRequest): Promise<AccessClaims | null> {
   const token = extractAccessToken(req);
   if (!token) return null;
-  return verifyAccessToken(token);
+  const source = req.headers.get("authorization")?.startsWith("Bearer ") ? "header" : "cookie";
+  return verifyAccessToken(token, `${source}:${req.nextUrl?.pathname ?? "unknown"}`);
 }
 
 // The caller's proven identity: who they are and which embedded wallets the

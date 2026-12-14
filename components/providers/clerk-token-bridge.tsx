@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useAuth, useClerk, useUser } from "@clerk/nextjs";
 import { registerClerkTokenSource } from "@/lib/auth-token";
 import { getPlatformToken } from "@/lib/clerk-template";
-import { decodeClerkUserId } from "@/lib/clerk-user-id";
+import { decodeClerkExpiry, decodeClerkUserId } from "@/lib/clerk-user-id";
 import { setClerkSession } from "@/lib/clerk-session";
 import { rememberDisplayProfile } from "@/lib/display-profile";
 
@@ -44,15 +44,50 @@ export function ClerkTokenBridge() {
     let cancelled = false;
     const refresh = async () => {
       try {
-        const token = await getPlatformToken(getToken);
+        // Template first: the SDK serves a cached copy while it is fresh,
+        // which is the cheap path. Only when that copy is missing, has no
+        // uid, or is expired/imminent do we force a network mint — the SDK
+        // otherwise hands back its cached template token indefinitely, and
+        // production polling sent the same dead token for minutes. Forcing
+        // skipCache on every call is avoided: template mints are network
+        // requests and rate-limited.
+        const usable = (token: string | null) => {
+          if (!token) return null;
+          const uid = decodeClerkUserId(token);
+          const expiresAt = decodeClerkExpiry(token);
+          if (!uid || (expiresAt !== null && expiresAt <= Date.now() + 10_000)) return null;
+          return { token, uid };
+        };
+        const minted =
+          usable(await getPlatformToken(getToken)) ??
+          usable(await getPlatformToken(getToken, { skipCache: true }));
         if (cancelled) return;
-        const uid = token ? decodeClerkUserId(token) : null;
-        tokenRef.current = uid ? token : null;
-        setClerkSession({
-          loaded: true,
-          uid,
-          signOut: uid ? () => signOutRef.current() : null,
-        });
+        if (minted) {
+          tokenRef.current = minted.token;
+          setClerkSession({
+            loaded: true,
+            uid: minted.uid,
+            signOut: () => signOutRef.current(),
+          });
+          return;
+        }
+        // Last resort: publish a fresh PLAIN session token. The browser
+        // cannot read a uid from it (so the session store stays unmapped),
+        // but the server resolves the platform uid from Clerk for verified
+        // plain tokens — far better than sending nothing, which strands
+        // requireAuth callers on "auth not ready" forever when template
+        // minting stalls. An expired plain token is never published.
+        let plain: string | null = null;
+        try {
+          plain = await getToken({ skipCache: true });
+        } catch {
+          plain = null;
+        }
+        if (cancelled) return;
+        const plainExpiry = plain ? decodeClerkExpiry(plain) : null;
+        tokenRef.current =
+          plain && (plainExpiry === null || plainExpiry > Date.now() + 10_000) ? plain : null;
+        setClerkSession({ loaded: true, uid: null, signOut: null });
       } catch {
         // Keep the last good token; Clerk refreshes it on the next tick.
       }

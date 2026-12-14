@@ -5,7 +5,6 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { useModalScreen } from "@/components/ui/modal-shell";
-import { MASK_ATTRIBUTE } from "@/lib/analytics/clarity";
 import { ArrowUpRightIcon, CheckIcon, SearchIcon, SwapIcon } from "@/components/ui/icons";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useSendToken } from "@/hooks/use-withdraw";
@@ -624,7 +623,6 @@ export function BankWithdrawScreen({ onBack }: BankWithdrawScreenProps) {
       <div className="mt-[26px]">
         <div className="focus-within:border-accent/45 flex h-[61px] items-center gap-2 rounded-xl border border-white/15 bg-[#1b1b1b] px-5 transition-colors">
           <input
-            {...MASK_ATTRIBUTE}
             inputMode="numeric"
             value={account}
             maxLength={10}
