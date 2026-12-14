@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { gate, restoreDroppedRequestHeaders } from "./proxy";
+import { gate, preserveClerkAuthHeaders } from "./proxy";
 
 // A shared link carries ?ref=<code> on whatever page it points at. Nothing read
 // it before: only /r/<code> set the cookie, so attaching a code to a market or
@@ -87,26 +87,41 @@ describe("a referral code on a shared link", () => {
   });
 });
 
-describe("middleware request-header preservation", () => {
-  it("puts RSC headers Clerk omitted back on the override set", () => {
-    const request = new NextRequest("https://tsionark.com/portfolio", {
-      headers: {
-        rsc: "1",
-        "next-router-state-tree": "%5B%22%22%5D",
-        accept: "*/*",
-      },
+describe("Clerk middleware auth-header preservation", () => {
+  it("passes Clerk auth headers through without dropping the RSC request headers", () => {
+    const request = new NextRequest("https://tsionark.com/portfolio?tab=1", {
+      headers: { rsc: "1", "next-router-state-tree": "%5B%22%22%5D" },
     });
     const response = new Response(null);
-    response.headers.set("x-middleware-override-headers", "accept");
+    response.headers.set("x-middleware-override-headers", "accept,rsc");
     response.headers.set("x-middleware-request-accept", "*/*");
+    response.headers.set("x-middleware-request-x-clerk-auth-status", "signed-in");
+    response.headers.set("x-middleware-request-x-clerk-auth-token", "token");
+    response.headers.set("x-middleware-rewrite", "https://tsionark.com/portfolio?tab=1");
 
-    restoreDroppedRequestHeaders(response, request);
+    preserveClerkAuthHeaders(response, request);
 
-    const overrides = response.headers.get("x-middleware-override-headers")?.split(",") ?? [];
-    expect(overrides).toEqual(expect.arrayContaining(["rsc", "next-router-state-tree"]));
-    expect(response.headers.get("x-middleware-request-rsc")).toBe("1");
-    expect(response.headers.get("x-middleware-request-next-router-state-tree")).toBe(
-      "%5B%22%22%5D"
-    );
+    expect(response.headers.get("x-middleware-override-headers")).toBeNull();
+    expect(response.headers.get("x-middleware-request-accept")).toBeNull();
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get("x-clerk-auth-status")).toBe("signed-in");
+    expect(response.headers.get("x-clerk-auth-token")).toBe("token");
+  });
+
+  it("leaves real rewrites and redirects alone", () => {
+    const request = new NextRequest("https://tsionark.com/portfolio");
+    const rewritten = new Response(null);
+    rewritten.headers.set("x-middleware-override-headers", "accept");
+    rewritten.headers.set("x-middleware-rewrite", "https://tsionark.com/");
+    preserveClerkAuthHeaders(rewritten, request);
+    expect(rewritten.headers.get("x-middleware-rewrite")).toBe("https://tsionark.com/");
+    expect(rewritten.headers.get("x-middleware-override-headers")).toBe("accept");
+
+    const redirect = new Response(null, { status: 307 });
+    redirect.headers.set("location", "/auth");
+    redirect.headers.set("x-middleware-override-headers", "accept");
+    preserveClerkAuthHeaders(redirect, request);
+    expect(redirect.headers.get("location")).toBe("/auth");
   });
 });
