@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { verifyRequest } from "@/lib/server/auth";
+import { extractAccessToken, verifyRequest } from "@/lib/server/auth";
 import { fetchActivity } from "@/lib/server/activity";
+import { clerkLegacyActivity, LEGACY_ACTIVITY_LIMIT } from "@/lib/server/legacy-activity";
 import { forwardMigration, migrationServiceEnabled, unauthorized } from "@/lib/server/migration";
 
 /**
@@ -22,7 +23,7 @@ import { forwardMigration, migrationServiceEnabled, unauthorized } from "@/lib/s
 export const maxDuration = 60;
 
 /** Deeper than a feed page: this is the whole readable history, once. */
-const SNAPSHOT_LIMIT = 200;
+const SNAPSHOT_LIMIT = LEGACY_ACTIVITY_LIMIT;
 
 function bearer(req: NextRequest): Record<string, string> {
   return { authorization: req.headers.get("authorization") ?? "" };
@@ -32,10 +33,15 @@ export async function GET(req: NextRequest) {
   const claims = await verifyRequest(req);
   if (!claims) return unauthorized();
   if (!migrationServiceEnabled()) return NextResponse.json({ success: true, data: null });
-  // The migration service verifies Decane tokens only, and this snapshot is
-  // keyed by the Decane user id. A Clerk session is a valid sign-in but has no
-  // Decane token to send, so forwarding it earns a 401 for a read that can
-  // only come back empty. Answer "no old activity" instead of that error.
+  // The stored snapshot is keyed by the Decane user id, and the migration
+  // service verifies Decane tokens only. A Clerk account has no Decane token;
+  // it reads the old wallet the Clerk link recorded instead, swept live.
+  if (claims.provider === "clerk") {
+    const token = extractAccessToken(req);
+    if (!token) return NextResponse.json({ success: true, data: null });
+    const data = await clerkLegacyActivity(`Bearer ${token}`);
+    return NextResponse.json({ success: true, data });
+  }
   if (claims.provider !== "decane") return NextResponse.json({ success: true, data: null });
   return forwardMigration("/legacy-activity", { method: "GET", headers: bearer(req) });
 }

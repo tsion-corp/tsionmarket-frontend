@@ -5,7 +5,10 @@ const verifyRequest = vi.fn();
 const fetchActivity = vi.fn();
 const forwardMigration = vi.fn();
 
-vi.mock("@/lib/server/auth", () => ({ verifyRequest: () => verifyRequest() }));
+vi.mock("@/lib/server/auth", () => ({
+  verifyRequest: () => verifyRequest(),
+  extractAccessToken: () => "clerk-token",
+}));
 vi.mock("@/lib/server/activity", () => ({
   fetchActivity: (...args: unknown[]) => fetchActivity(...args),
 }));
@@ -129,12 +132,71 @@ describe("GET /api/migration/legacy-activity", () => {
     });
   });
 
-  it("answers none for a Clerk session instead of forwarding a token Decane cannot verify", async () => {
+  it("sweeps the old wallets the Clerk link recorded and tags the rows legacy", async () => {
     verifyRequest.mockResolvedValue({ provider: "clerk", sub: "user" });
+    forwardMigration.mockResolvedValue(
+      json(200, {
+        success: true,
+        data: { linked: true, legacy: { evm: OLD, solana: null } },
+      })
+    );
+    fetchActivity.mockResolvedValue({
+      items: [
+        {
+          id: "a",
+          hash: "0x1",
+          network: "base-mainnet",
+          direction: "out",
+          symbol: "ETH",
+          amount: 1,
+          timestamp: 1,
+          counterparty: null,
+          logo: null,
+        },
+      ],
+      unavailable: [],
+    });
+
+    const { GET } = await import("./route");
+    const res = await GET(request("GET"));
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      success: true,
+      data: {
+        items: [
+          {
+            id: "a",
+            hash: "0x1",
+            network: "base-mainnet",
+            direction: "out",
+            symbol: "ETH",
+            amount: 1,
+            timestamp: 1,
+            counterparty: null,
+            logo: null,
+            legacy: true,
+          },
+        ],
+        capturedAt: expect.any(String),
+      },
+    });
+    expect(forwardMigration).toHaveBeenCalledWith("/clerk/status", {
+      method: "GET",
+      headers: { authorization: "Bearer clerk-token" },
+    });
+    expect(fetchActivity).toHaveBeenCalledWith(OLD, undefined, 200);
+  });
+
+  it("answers none when the Clerk link has no old wallet", async () => {
+    verifyRequest.mockResolvedValue({ provider: "clerk", sub: "user" });
+    forwardMigration.mockResolvedValue(
+      json(200, { success: true, data: { linked: true, legacy: { evm: null, solana: null } } })
+    );
     const { GET } = await import("./route");
     const res = await GET(request("GET"));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ success: true, data: null });
-    expect(forwardMigration).not.toHaveBeenCalled();
+    expect(fetchActivity).not.toHaveBeenCalled();
   });
 });
