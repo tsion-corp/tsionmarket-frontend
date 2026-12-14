@@ -130,8 +130,40 @@ const clerkEnabled = Boolean(
 );
 const withClerk = clerkEnabled ? clerkMiddleware((_auth, request) => gate(request)) : null;
 
-export function proxy(request: NextRequest, event: NextFetchEvent) {
-  return withClerk ? withClerk(request, event) : gate(request);
+// Clerk copies a subset of request headers into the `x-middleware-request-*`
+// override set. Next deletes every request header absent from that set, so
+// the RSC protocol headers (`rsc`, `next-router-state-tree`, prefetch hints)
+// never reach the app renderer: the server renders HTML for an RSC request
+// and Next throws `Expected RSC response, got text/html`. Put back any header
+// Clerk dropped before returning its response.
+export function restoreDroppedRequestHeaders(response: Response, request: NextRequest): Response {
+  const override = response.headers.get("x-middleware-override-headers");
+  if (override === null) return response;
+  const names = new Set(
+    override
+      .split(",")
+      .map((name) => name.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  let changed = false;
+  request.headers.forEach((value, key) => {
+    const name = key.toLowerCase();
+    if (names.has(name)) return;
+    names.add(name);
+    changed = true;
+    response.headers.set(`x-middleware-request-${name}`, value);
+  });
+  if (changed) {
+    response.headers.set("x-middleware-override-headers", [...names].join(","));
+  }
+  return response;
+}
+
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
+  if (!withClerk) return gate(request);
+  const response = await withClerk(request, event);
+  if (!response) return gate(request);
+  return restoreDroppedRequestHeaders(response, request);
 }
 
 export const config = {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { gate } from "./proxy";
+import { gate, restoreDroppedRequestHeaders } from "./proxy";
 
 // A shared link carries ?ref=<code> on whatever page it points at. Nothing read
 // it before: only /r/<code> set the cookie, so attaching a code to a market or
@@ -84,5 +84,29 @@ describe("a referral code on a shared link", () => {
     const res = visit("https://tsionark.com/spot");
     expect(res.headers.get("Location")).toBeNull();
     expect(res.cookies.get("ark_ref")).toBeUndefined();
+  });
+});
+
+describe("middleware request-header preservation", () => {
+  it("puts RSC headers Clerk omitted back on the override set", () => {
+    const request = new NextRequest("https://tsionark.com/portfolio", {
+      headers: {
+        rsc: "1",
+        "next-router-state-tree": "%5B%22%22%5D",
+        accept: "*/*",
+      },
+    });
+    const response = new Response(null);
+    response.headers.set("x-middleware-override-headers", "accept");
+    response.headers.set("x-middleware-request-accept", "*/*");
+
+    restoreDroppedRequestHeaders(response, request);
+
+    const overrides = response.headers.get("x-middleware-override-headers")?.split(",") ?? [];
+    expect(overrides).toEqual(expect.arrayContaining(["rsc", "next-router-state-tree"]));
+    expect(response.headers.get("x-middleware-request-rsc")).toBe("1");
+    expect(response.headers.get("x-middleware-request-next-router-state-tree")).toBe(
+      "%5B%22%22%5D"
+    );
   });
 });
