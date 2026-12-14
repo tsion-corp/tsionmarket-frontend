@@ -128,11 +128,33 @@ export async function clerkWalletAddresses(token: string): Promise<ClerkWalletAd
   if (!res.ok) return null;
   try {
     const body = (await res.json()) as {
-      data?: { package?: { accounts?: Array<{ family?: string; address?: string }> } };
+      data?: {
+        package?: {
+          accounts?: Array<{
+            family?: string;
+            // Current wallet-package shape: `canonicalAddress` plus one entry
+            // per network in `addresses`, the canonical one flagged.
+            canonicalAddress?: string;
+            addresses?: Array<{ address?: string; isCanonical?: boolean }>;
+            // Older packages carried a bare `address`; keep reading them.
+            address?: string;
+          }>;
+        };
+      };
     };
     const accounts = body.data?.package?.accounts ?? [];
-    const find = (family: string): string | null =>
-      accounts.find((account) => account.family === family && account.address)?.address ?? null;
+    const find = (family: string): string | null => {
+      const account = accounts.find((item) => item.family === family);
+      if (!account) return null;
+      if (account.canonicalAddress) return account.canonicalAddress;
+      const entries = account.addresses ?? [];
+      return (
+        entries.find((entry) => entry.isCanonical && entry.address)?.address ??
+        entries.find((entry) => entry.address)?.address ??
+        account.address ??
+        null
+      );
+    };
     return { evmAddress: find("evm"), solanaAddress: find("solana") };
   } catch {
     return null;

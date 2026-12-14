@@ -125,14 +125,24 @@ describe("clerk wallet addresses", () => {
     vi.unstubAllGlobals();
   });
 
+  // The real wallet-package shape (packages/wallet-package): a canonical
+  // address per account plus one entry per network in `addresses`.
   const packageResponse = () =>
     Response.json({
       success: true,
       data: {
         package: {
           accounts: [
-            { family: "evm", address: EVM },
-            { family: "solana", address: SOL },
+            {
+              family: "evm",
+              canonicalAddress: EVM,
+              addresses: [{ address: EVM, networkId: "evm", isCanonical: true }],
+            },
+            {
+              family: "solana",
+              canonicalAddress: SOL,
+              addresses: [{ address: SOL, networkId: "solana-mainnet", isCanonical: true }],
+            },
           ],
         },
       },
@@ -148,6 +158,35 @@ describe("clerk wallet addresses", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("http://crypto-wallet:8101/wallets/me");
     expect(fetchMock.mock.calls[0][1]).toMatchObject({
       headers: expect.objectContaining({ authorization: "Bearer clerk-jwt" }),
+    });
+  });
+
+  it("falls back to the canonical address entry, then a legacy bare address", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          success: true,
+          data: {
+            package: {
+              accounts: [
+                {
+                  family: "evm",
+                  addresses: [
+                    { address: "0xother", networkId: "evm-other", isCanonical: false },
+                    { address: EVM, networkId: "evm", isCanonical: true },
+                  ],
+                },
+                { family: "solana", address: SOL },
+              ],
+            },
+          },
+        })
+      )
+    );
+    expect(await clerkWalletAddresses("clerk-jwt")).toEqual({
+      evmAddress: EVM,
+      solanaAddress: SOL,
     });
   });
 
