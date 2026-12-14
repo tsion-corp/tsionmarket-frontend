@@ -7,9 +7,14 @@ import { walletServiceBase } from "@/lib/server/wallet-service";
 // Clerk is the session provider for migrated and new users (ADR-0016 in the
 // backend repo). The platform uid rides in the token's `uid` claim — the
 // Clerk user's external_id, set by the migration service's link/provision.
-// A token without it belongs to an account that has not been set up yet and
-// must never reach a money route: only the wallet-upgrade link/provision
-// routes accept such a session, and they read it via auth() directly.
+// A token without it may just be a plain session token (the cookie Clerk
+// sets itself, or a browser template mint that fell back): for an account
+// whose external_id IS set, that is the same mapped identity with the claim
+// delivered late, so verifyClerkAccessToken resolves it from Clerk's API
+// (see resolvePlatformUid). An account with no external_id at all is not
+// set up yet and must never reach a money route: only the wallet-upgrade
+// link/provision routes accept such a session, and they read the raw claims
+// via verifyClerkUpgradeToken.
 
 export function clerkConfigured(): boolean {
   return Boolean(process.env.CLERK_SECRET_KEY && process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
@@ -72,18 +77,61 @@ async function verifyClerkToken(token: string): Promise<VerifiedClerkToken | nul
  * Verifies a Clerk session token. Fail-closed like the other issuers: any
  * problem resolves to null. The userId is the PLATFORM uid (`uid` claim),
  * not Clerk's `user_…` id, so rows and query keys match the backend's.
+ *
+ * A verified token with no `uid` claim (plain session/cookie token) is
+ * resolved against Clerk's user record: the signature has already been
+ * checked, so `external_id` from the admin API is the same claim the
+ * template would have carried. Unmapped accounts (no external_id) still
+ * resolve to null.
  */
 export async function verifyClerkAccessToken(token: string): Promise<AccessClaims | null> {
   const claims = await verifyClerkToken(token);
-  if (!claims?.uid) return null;
+  if (!claims) return null;
+  const uid = claims.uid ?? (await resolvePlatformUid(claims.clerkUserId));
+  if (!uid) return null;
   return {
     provider: "clerk",
-    userId: claims.uid,
+    userId: uid,
     sessionId: claims.sessionId,
     issuedAt: claims.issuedAt,
     expiration: claims.expiration,
     providerSubject: claims.clerkUserId,
   };
+}
+
+// Positive resolutions cache for a minute; negative ones (unmapped account,
+// or Clerk unreachable) for 10s so every request does not re-ask Clerk.
+const PLATFORM_UID_TTL_MS = 60_000;
+const PLATFORM_UID_NEGATIVE_TTL_MS = 10_000;
+const PLATFORM_UID_CACHE_MAX_ENTRIES = 1_000;
+const platformUidCache = new Map<string, { uid: string | null; expiresAt: number }>();
+
+async function resolvePlatformUid(clerkUserId: string): Promise<string | null> {
+  const cached = platformUidCache.get(clerkUserId);
+  if (cached && cached.expiresAt > Date.now()) return cached.uid;
+  let uid: string | null = null;
+  try {
+    const res = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(clerkUserId)}`, {
+      headers: {
+        authorization: `Bearer ${process.env.CLERK_SECRET_KEY}`,
+        accept: "application/json",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.ok) {
+      const user = (await res.json()) as { external_id?: unknown };
+      uid = typeof user.external_id === "string" && user.external_id ? user.external_id : null;
+    }
+  } catch {
+    return null;
+  }
+  if (platformUidCache.size >= PLATFORM_UID_CACHE_MAX_ENTRIES) platformUidCache.clear();
+  platformUidCache.set(clerkUserId, {
+    uid,
+    expiresAt: Date.now() + (uid ? PLATFORM_UID_TTL_MS : PLATFORM_UID_NEGATIVE_TTL_MS),
+  });
+  return uid;
 }
 
 /**

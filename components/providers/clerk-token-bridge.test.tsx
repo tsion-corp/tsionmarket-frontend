@@ -36,10 +36,7 @@ it("publishes a token minted from the template that carries the platform uid", a
   render(<ClerkTokenBridge />);
 
   await waitFor(() =>
-    expect(state.getToken).toHaveBeenCalledWith({
-      template: CLERK_JWT_TEMPLATE,
-      skipCache: true,
-    })
+    expect(state.getToken).toHaveBeenCalledWith({ template: CLERK_JWT_TEMPLATE })
   );
   await waitFor(() =>
     expect(state.setClerkSession).toHaveBeenCalledWith(

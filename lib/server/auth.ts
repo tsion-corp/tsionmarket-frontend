@@ -177,13 +177,19 @@ function rejectedTokenShape(token: string): Record<string, unknown> {
 //
 // Shared by the request path below and the cookie path Server Components use
 // (lib/server/session.ts), so both accept exactly the same tokens.
-export async function verifyAccessToken(token: string): Promise<AccessClaims | null> {
+export async function verifyAccessToken(
+  token: string,
+  context?: string
+): Promise<AccessClaims | null> {
   const claims =
     (await verifyWithDecane(token)) ??
     (await verifyClerkAccessToken(token)) ??
     (await verifyWithPrivy(token));
   if (!claims) {
-    console.warn("[auth] token rejected by every issuer", rejectedTokenShape(token));
+    console.warn("[auth] token rejected by every issuer", {
+      context: context ?? "unknown",
+      ...rejectedTokenShape(token),
+    });
   }
   return claims;
 }
@@ -193,7 +199,8 @@ export async function verifyAccessToken(token: string): Promise<AccessClaims | n
 export async function verifyRequest(req: NextRequest): Promise<AccessClaims | null> {
   const token = extractAccessToken(req);
   if (!token) return null;
-  return verifyAccessToken(token);
+  const source = req.headers.get("authorization")?.startsWith("Bearer ") ? "header" : "cookie";
+  return verifyAccessToken(token, `${source}:${req.nextUrl?.pathname ?? "unknown"}`);
 }
 
 // The caller's proven identity: who they are and which embedded wallets the

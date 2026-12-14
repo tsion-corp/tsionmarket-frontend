@@ -23,6 +23,12 @@ describe("clerk server verification", () => {
     vi.stubEnv("CLERK_SECRET_KEY", "sk_test_x");
     vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk_test_x");
     vi.stubEnv("CRYPTO_WALLET_API_URL", "http://crypto-wallet:8101");
+    // Default: Clerk's user record lookup (uid resolution) finds nothing.
+    // Individual tests override where resolution should succeed.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 404 }))
+    );
   });
 
   afterEach(() => {
@@ -54,9 +60,28 @@ describe("clerk server verification", () => {
     });
   });
 
-  it("rejects an unmapped token (no uid claim)", async () => {
+  it("rejects an unmapped token (no uid claim, no external_id)", async () => {
     clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", sid: "sess_1" });
     expect(await verifyClerkAccessToken("token")).toBeNull();
+  });
+
+  it("resolves the platform uid from Clerk's user record when the claim is absent", async () => {
+    // A plain session/cookie token carries no uid, but the account is mapped:
+    // external_id is the same claim the template would have delivered.
+    clerk.verifyToken.mockResolvedValue({ sub: "user_9xyz", sid: "sess_1", iat: 10, exp: 20 });
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ id: "user_9xyz", external_id: UID })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await verifyClerkAccessToken("token")).toEqual({
+      provider: "clerk",
+      userId: UID,
+      sessionId: "sess_1",
+      issuedAt: 10,
+      expiration: 20,
+      providerSubject: "user_9xyz",
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.clerk.com/v1/users/user_9xyz");
   });
 
   it("allows an unmapped token only on the account-setup routes", async () => {

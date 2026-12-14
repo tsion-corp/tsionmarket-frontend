@@ -44,23 +44,31 @@ export function ClerkTokenBridge() {
     let cancelled = false;
     const refresh = async () => {
       try {
-        // skipCache: template tokens live ~60s and the SDK otherwise serves
-        // its cached copy indefinitely — observed in production sending the
-        // same expired token on every poll while the 20s refresh "succeeded".
-        const token = await getPlatformToken(getToken, { skipCache: true });
+        // Template first: the SDK serves a cached copy while it is fresh,
+        // which is the cheap path. Only when that copy is missing, has no
+        // uid, or is expired/imminent do we force a network mint — the SDK
+        // otherwise hands back its cached template token indefinitely, and
+        // production polling sent the same dead token for minutes. Forcing
+        // skipCache on every call is avoided: template mints are network
+        // requests and rate-limited.
+        const usable = (token: string | null) => {
+          if (!token) return null;
+          const uid = decodeClerkUserId(token);
+          const expiresAt = decodeClerkExpiry(token);
+          if (!uid || (expiresAt !== null && expiresAt <= Date.now() + 10_000)) return null;
+          return { token, uid };
+        };
+        const minted =
+          usable(await getPlatformToken(getToken)) ??
+          usable(await getPlatformToken(getToken, { skipCache: true }));
         if (cancelled) return;
-        const uid = token ? decodeClerkUserId(token) : null;
-        const expiresAt = token ? decodeClerkExpiry(token) : null;
-        // Belt and braces against a cache that ignores skipCache: never
-        // publish a token that is already (or imminently) dead. A missing
-        // token propagates as a retryable "auth not ready" in apiFetch
-        // instead of a guaranteed 401 from every route.
-        const usable = uid !== null && (expiresAt === null || expiresAt > Date.now() + 10_000);
-        tokenRef.current = usable ? token : null;
+        // A missing/unusable token propagates as a retryable "auth not
+        // ready" in apiFetch instead of a guaranteed 401 from every route.
+        tokenRef.current = minted ? minted.token : null;
         setClerkSession({
           loaded: true,
-          uid: usable ? uid : null,
-          signOut: usable ? () => signOutRef.current() : null,
+          uid: minted ? minted.uid : null,
+          signOut: minted ? () => signOutRef.current() : null,
         });
       } catch {
         // Keep the last good token; Clerk refreshes it on the next tick.
