@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useAuth, useClerk, useUser } from "@clerk/nextjs";
 import { registerClerkTokenSource } from "@/lib/auth-token";
 import { getPlatformToken } from "@/lib/clerk-template";
-import { decodeClerkUserId } from "@/lib/clerk-user-id";
+import { decodeClerkExpiry, decodeClerkUserId } from "@/lib/clerk-user-id";
 import { setClerkSession } from "@/lib/clerk-session";
 import { rememberDisplayProfile } from "@/lib/display-profile";
 
@@ -44,14 +44,23 @@ export function ClerkTokenBridge() {
     let cancelled = false;
     const refresh = async () => {
       try {
-        const token = await getPlatformToken(getToken);
+        // skipCache: template tokens live ~60s and the SDK otherwise serves
+        // its cached copy indefinitely — observed in production sending the
+        // same expired token on every poll while the 20s refresh "succeeded".
+        const token = await getPlatformToken(getToken, { skipCache: true });
         if (cancelled) return;
         const uid = token ? decodeClerkUserId(token) : null;
-        tokenRef.current = uid ? token : null;
+        const expiresAt = token ? decodeClerkExpiry(token) : null;
+        // Belt and braces against a cache that ignores skipCache: never
+        // publish a token that is already (or imminently) dead. A missing
+        // token propagates as a retryable "auth not ready" in apiFetch
+        // instead of a guaranteed 401 from every route.
+        const usable = uid !== null && (expiresAt === null || expiresAt > Date.now() + 10_000);
+        tokenRef.current = usable ? token : null;
         setClerkSession({
           loaded: true,
-          uid,
-          signOut: uid ? () => signOutRef.current() : null,
+          uid: usable ? uid : null,
+          signOut: usable ? () => signOutRef.current() : null,
         });
       } catch {
         // Keep the last good token; Clerk refreshes it on the next tick.
