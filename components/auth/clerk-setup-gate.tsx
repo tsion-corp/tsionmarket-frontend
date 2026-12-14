@@ -5,7 +5,6 @@ import { useAuth, useClerk } from "@clerk/nextjs";
 import { usePathname, useRouter } from "next/navigation";
 import { getPlatformToken } from "@/lib/clerk-template";
 import { decodeClerkUserId } from "@/lib/clerk-user-id";
-import { registerClerkTokenSource } from "@/lib/auth-token";
 import { setClerkSession } from "@/lib/clerk-session";
 
 type SetupCheck = "idle" | "checking" | "mapped" | "unmapped";
@@ -32,7 +31,10 @@ export function ClerkSetupGate({ children }: { children: React.ReactNode }) {
 
         const uid = token ? decodeClerkUserId(token) : null;
         if (uid && token) {
-          registerClerkTokenSource(() => token);
+          // Do NOT register this captured token as the app-wide source:
+          // ClerkTokenBridge owns that source and refreshes it every 20s.
+          // Capturing a 60s token here overrode the bridge and left every
+          // request sending that same expired token once it aged out.
           setClerkSession({ loaded: true, uid, signOut });
           setCheck("mapped");
           return;

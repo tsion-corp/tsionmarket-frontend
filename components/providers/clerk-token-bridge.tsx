@@ -89,17 +89,36 @@ export function ClerkTokenBridge() {
           plain && (plainExpiry === null || plainExpiry > Date.now() + 10_000) ? plain : null;
         setClerkSession({ loaded: true, uid: null, signOut: null });
       } catch {
-        // Keep the last good token; Clerk refreshes it on the next tick.
+        // Keep the last good token only while it is still valid. If Clerk's
+        // refresh failed after it aged out, leaving it in place made every
+        // request carry an expired bearer until a later tick recovered.
+        const current = tokenRef.current;
+        const expiresAt = current ? decodeClerkExpiry(current) : null;
+        if (!current || (expiresAt !== null && expiresAt <= Date.now() + 10_000)) {
+          tokenRef.current = null;
+        }
       }
     };
-    registerClerkTokenSource(() => tokenRef.current);
+    registerClerkTokenSource(() => {
+      const token = tokenRef.current;
+      if (!token) return null;
+      const expiresAt = decodeClerkExpiry(token);
+      return expiresAt === null || expiresAt > Date.now() + 1_000 ? token : null;
+    });
     void refresh();
     // Clerk session tokens are short-lived (~60s); getToken() serves a cached
-    // one until it is due, then refreshes. Poll comfortably inside that.
+    // one until it is due, then refreshes. Poll comfortably inside that, and
+    // refresh immediately when a backgrounded tab becomes visible again
+    // because timers can be throttled while it is hidden.
     const timer = setInterval(() => void refresh(), 20_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
       tokenRef.current = null;
       registerClerkTokenSource(null);
       // Deliberately no session-store clear here: this effect re-runs on

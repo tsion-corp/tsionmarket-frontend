@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   uid: null as string | null,
   replace: vi.fn(),
   getToken: vi.fn(),
+  registerClerkTokenSource: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -23,12 +24,16 @@ vi.mock("@clerk/nextjs", () => ({
   }),
   useClerk: () => ({ signOut: vi.fn() }),
 }));
+vi.mock("@/lib/auth-token", () => ({
+  registerClerkTokenSource: state.registerClerkTokenSource,
+}));
 
 beforeEach(() => {
   state.pathname = "/portfolio";
   state.uid = null;
   state.replace.mockClear();
   state.getToken.mockReset().mockResolvedValue(null);
+  state.registerClerkTokenSource.mockReset();
 });
 afterEach(cleanup);
 
@@ -67,4 +72,15 @@ it("lets an unmapped user complete setup without redirecting again", () => {
   render(<ClerkSetupGate>Setup</ClerkSetupGate>);
   expect(screen.getByText("Setup")).toBeTruthy();
   expect(state.replace).not.toHaveBeenCalled();
+});
+
+it("does not replace the refreshing token source with its captured token", async () => {
+  const uid = "ffa9e1d5-4bd5-4d1c-ac3e-dac7c6bc9a3e";
+  const mapped = `h.${btoa(JSON.stringify({ uid, exp: Math.floor(Date.now() / 1000) + 60 }))}.s`;
+  state.getToken.mockResolvedValue(mapped);
+
+  render(<ClerkSetupGate>Portfolio</ClerkSetupGate>);
+
+  await waitFor(() => expect(screen.getByText("Portfolio")).toBeTruthy());
+  expect(state.registerClerkTokenSource).not.toHaveBeenCalled();
 });

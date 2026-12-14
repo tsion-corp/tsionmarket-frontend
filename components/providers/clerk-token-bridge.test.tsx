@@ -30,7 +30,10 @@ beforeEach(() => {
   state.setClerkSession.mockReset();
   state.signOut.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  vi.restoreAllMocks();
+  cleanup();
+});
 
 it("publishes a token minted from the template that carries the platform uid", async () => {
   render(<ClerkTokenBridge />);
@@ -66,4 +69,21 @@ it("never publishes an expired token handed back by the SDK cache", async () => 
     ([registered]) => typeof registered === "function"
   )?.[0] as (() => string | null) | undefined;
   expect(source?.()).toBeNull();
+});
+
+it("stops serving a cached token from the source once it expires", async () => {
+  const now = Date.now();
+  const exp = Math.floor(now / 1000) + 30;
+  const soon = `h.${btoa(JSON.stringify({ uid: UID, exp }))}.s`;
+  state.getToken.mockResolvedValue(soon);
+  render(<ClerkTokenBridge />);
+
+  const source = () =>
+    state.registerClerkTokenSource.mock.calls.find(
+      ([registered]) => typeof registered === "function"
+    )?.[0] as (() => string | null) | undefined;
+  await waitFor(() => expect(source()?.()).toBe(soon));
+
+  vi.spyOn(Date, "now").mockReturnValue((exp + 1) * 1000);
+  expect(source()?.()).toBeNull();
 });
