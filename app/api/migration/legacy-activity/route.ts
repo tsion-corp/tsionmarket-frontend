@@ -29,14 +29,24 @@ function bearer(req: NextRequest): Record<string, string> {
 }
 
 export async function GET(req: NextRequest) {
-  if (!(await verifyRequest(req))) return unauthorized();
+  const claims = await verifyRequest(req);
+  if (!claims) return unauthorized();
   if (!migrationServiceEnabled()) return NextResponse.json({ success: true, data: null });
+  // The migration service verifies Decane tokens only, and this snapshot is
+  // keyed by the Decane user id. A Clerk session is a valid sign-in but has no
+  // Decane token to send, so forwarding it earns a 401 for a read that can
+  // only come back empty. Answer "no old activity" instead of that error.
+  if (claims.provider !== "decane") return NextResponse.json({ success: true, data: null });
   return forwardMigration("/legacy-activity", { method: "GET", headers: bearer(req) });
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await verifyRequest(req))) return unauthorized();
+  const claims = await verifyRequest(req);
+  if (!claims) return unauthorized();
   if (!migrationServiceEnabled()) return NextResponse.json({ success: true, data: { saved: 0 } });
+  // Taking a snapshot needs a Decane session to read the service's link
+  // record; a Clerk session has none, and no snapshot can be keyed under it.
+  if (claims.provider !== "decane") return NextResponse.json({ success: true, data: { saved: 0 } });
 
   const status = await forwardMigration("/status", { method: "GET", headers: bearer(req) });
   if (!status.ok) return status;

@@ -37,7 +37,7 @@ function request(method: "GET" | "POST") {
 describe("POST /api/migration/legacy-activity", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    verifyRequest.mockResolvedValue({ sub: "user" });
+    verifyRequest.mockResolvedValue({ provider: "decane", sub: "user" });
   });
 
   it("sweeps the linked old wallet and stores it, tagged as the old account", async () => {
@@ -99,5 +99,42 @@ describe("POST /api/migration/legacy-activity", () => {
     verifyRequest.mockResolvedValue(null);
     const { POST } = await import("./route");
     expect((await POST(request("POST"))).status).toBe(401);
+  });
+
+  it("takes no snapshot for a Clerk session, which has no Decane link record", async () => {
+    verifyRequest.mockResolvedValue({ provider: "clerk", sub: "user" });
+    const { POST } = await import("./route");
+    const res = await POST(request("POST"));
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ success: true, data: { saved: 0 } });
+    expect(forwardMigration).not.toHaveBeenCalled();
+    expect(fetchActivity).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/migration/legacy-activity", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    verifyRequest.mockResolvedValue({ provider: "decane", sub: "user" });
+  });
+
+  it("hands back the stored snapshot for a Decane session", async () => {
+    forwardMigration.mockResolvedValue(json(200, { success: true, data: { items: [] } }));
+    const { GET } = await import("./route");
+    const res = await GET(request("GET"));
+    expect(res.status).toBe(200);
+    expect(forwardMigration).toHaveBeenCalledWith("/legacy-activity", {
+      method: "GET",
+      headers: { authorization: "Bearer decane" },
+    });
+  });
+
+  it("answers none for a Clerk session instead of forwarding a token Decane cannot verify", async () => {
+    verifyRequest.mockResolvedValue({ provider: "clerk", sub: "user" });
+    const { GET } = await import("./route");
+    const res = await GET(request("GET"));
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ success: true, data: null });
+    expect(forwardMigration).not.toHaveBeenCalled();
   });
 });
