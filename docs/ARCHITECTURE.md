@@ -353,11 +353,10 @@ Recorded so they are chosen rather than defaulted into.
    shell, so a crashing page took the navigation down with it.
 
    Above `(app)` sits `(session)`, whose layout mounts the Privy wallet SDK
-   and the Clarity identity: everything a signed-in
-   session needs and a signed-out page does not. Those used to be root
-   providers, which put Privy, viem and livekit-client in front of the
-   landing page and the privacy policy. Measured on the first-load path,
-   the landing page went from 1,270 kB gzip to 249 kB and the privacy
+   and everything a signed-in session needs and a signed-out page does not.
+   Those used to be root providers, which put Privy, viem and livekit-client
+   in front of the landing page and the privacy policy. Measured on the
+   first-load path, the landing page went from 1,270 kB gzip to 249 kB and the privacy
    policy from 1,255 kB to 182 kB; the product routes did not change, as
    they pay for the session either way. Sign-in, onboarding, casino, earn
    and the legacy prediction reclaim are inside `(session)` because each

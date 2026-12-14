@@ -30,12 +30,13 @@ describe("Privacy page", () => {
     );
   });
 
-  // The policy makes specific promises about behaviour elsewhere in the app.
-  // These are the two that would be untrue first if the code changed under it.
-  it("still tells the truth about what is masked and how sessions are identified", () => {
+  // The policy makes a specific promise about behaviour elsewhere in the app.
+  // This is the one that would be untrue first if recording came back.
+  it("still tells the truth about session recording", () => {
     render(<PrivacyPage />);
-    expect(screen.getByText(/never by your email address/)).toBeInTheDocument();
-    expect(screen.getByText(/are not in any replay/)).toBeInTheDocument();
+    expect(screen.getByText(/do not use a third-party analytics/i)).toBeInTheDocument();
+    expect(screen.getByText(/nothing records your screen/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Microsoft Clarity/i)).toBeNull();
   });
 });
 

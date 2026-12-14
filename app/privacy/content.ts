@@ -5,12 +5,10 @@ import type { PolicySection } from "@/components/ui/legal-document";
 //
 // Kept out of the page component so the policy reads as a document and can be
 // reviewed as one. Every claim here is meant to match what the app actually
-// does: the analytics identifier really is the wallet address, the masked
-// screens really are the ones carrying MASK_ATTRIBUTE, and the providers listed
-// are the ones our route handlers actually call. If a data flow changes, this
-// file changes with it.
+// does: the providers listed are the ones our route handlers actually call. If
+// a data flow changes, this file changes with it.
 
-export const LAST_UPDATED = "22 October 2026";
+export const LAST_UPDATED = "14 December 2026";
 // One inbox for the whole product; the privacy page must never name another.
 export { SUPPORT_EMAIL };
 
@@ -32,7 +30,7 @@ export const SECTIONS: PolicySection[] = [
     title: "Information we collect",
     body: [
       "We collect four kinds of information, and the amount depends on how far into the platform you go. Browsing the public site involves almost none of it. Withdrawing to a Nigerian bank account involves the most.",
-      "Account and identity. When you create an account we use Privy, our authentication provider, to verify you. Depending on the method you choose, that means your email address, or the basic profile a Google or X sign in returns, or a passkey held on your own device. We receive an account identifier from Privy and the wallet addresses created for you.",
+      "Account and identity. When you create an account we use Clerk, our sign-in provider, to verify you, and Privy to create and secure your embedded wallet. Depending on the method you choose, sign-in means your email address, or the basic profile a Google or X sign in returns, or a passkey held on your own device. We receive an account identifier from each provider and the wallet addresses created for you.",
       "Financial and transactional. The wallet addresses associated with your account, the assets you hold, the trades, deposits, withdrawals, wagers and predictions you make, and the state those transactions reach. Some of this we store. Much of it we read from public blockchains at the moment you look at it, and never hold at all.",
       "Identity verification, where the law requires it. To deposit or withdraw Nigerian naira, our provider Pouch Finance must verify your identity. The fields depend on what they ask for at the time and typically include your full name, date of birth, a national identification number, an email address confirmed with a one time code, and your bank account details. We send these to Pouch to be checked. We do not use them for anything else.",
       "Usage and device. Pages you open, features you use, approximate location derived from your IP address, and standard technical details such as browser type, device type, language and time zone. Some of our services are restricted by country, and this is how that restriction is applied.",
@@ -78,11 +76,9 @@ export const SECTIONS: PolicySection[] = [
     id: "analytics",
     title: "Analytics and session recording",
     body: [
-      "We use one analytics tool, Microsoft Clarity, and it records what happens on your screen. That deserves a section of its own.",
-      "Clarity records anonymised session replays and heatmaps, so we can see that a button was pressed four times and never worked rather than waiting for someone to report it.",
-      "It identifies a session by your EVM wallet address, never by your email address. The address is already the identifier your on chain activity carries, so using it adds nothing that the chain does not already expose, and it keeps your email out of an analytics vendor.",
-      "Screens that handle sensitive data are excluded from recording at the source. Identity verification, bank withdrawal, and bank transfer screens are marked so that Clarity records a placeholder in place of the values you type. Your identity documents, bank details and account numbers are not in any replay.",
-      "Analytics only runs when it is configured for the environment you are using, and a failure in it never affects the platform.",
+      "We do not use a third-party analytics or session-recording service. Nothing records your screen, and no heatmaps or session replays are made by us or for us.",
+      "Our own servers keep ordinary request and error logs so we can diagnose failures, rate limit abuse and keep the platform secure. Those logs stay in our systems and are not sold or shared with an analytics vendor.",
+      "Preferences you set, such as your language and whether balances are hidden, stay in your browser and are described in the cookies section below.",
     ],
   },
   {
@@ -92,7 +88,8 @@ export const SECTIONS: PolicySection[] = [
       "We share personal information with the providers that make the platform work, and only what each of them needs.",
       {
         items: [
-          "Privy, for authentication and embedded wallet infrastructure.",
+          "Clerk, for signing you in and keeping your session.",
+          "Privy, for embedded wallet infrastructure.",
           "Pouch Finance, for identity verification and Nigerian naira deposits and withdrawals.",
           "Alchemy, ZeroDev and Helius, for reading blockchain state and submitting sponsored transactions.",
           "Dextopus and LI.FI, for routing cross chain deposits, withdrawals and swaps.",
@@ -101,7 +98,6 @@ export const SECTIONS: PolicySection[] = [
           "Jupiter, for Solana swap routing.",
           "CoinGecko and GeckoTerminal, for market prices and token data.",
           "IPinfo, for the country lookup that applies our regional restrictions.",
-          "Microsoft Clarity, for session replay and heatmaps, as described above.",
           "SendGrid, for email we send you.",
           "Cloudinary, for images you upload.",
           "ElevenLabs, for generated speech in features that use it.",
@@ -114,9 +110,9 @@ export const SECTIONS: PolicySection[] = [
     id: "cookies",
     title: "Cookies and similar technologies",
     body: [
-      "We use a small number of cookies and browser storage entries. The essential ones keep you signed in: Privy sets a session token that our servers check on every request that touches your account, and without it the platform cannot tell who you are.",
+      "We use a small number of cookies and browser storage entries. The essential ones keep you signed in: Clerk sets a session token that our servers check on every request that touches your account, and Privy keeps the wallet session on your device. Without them the platform cannot tell who you are.",
       "We also store preferences in your browser, such as your chosen language, whether balances are hidden, and which interface you last used. These stay on your device.",
-      "Our analytics providers set their own identifiers, as described in the analytics section. You can block cookies in your browser, but blocking the essential ones will sign you out and stop most of the platform from working.",
+      "None of these is used for advertising or analytics. You can block cookies in your browser, but blocking the essential ones will sign you out and stop most of the platform from working.",
     ],
   },
   {
@@ -137,7 +133,7 @@ export const SECTIONS: PolicySection[] = [
           "Account and profile information: while your account is open, and for a limited period afterwards so it can be restored if you return or dispute a closure.",
           "Identity verification records: for the period financial regulations require, which is usually several years after your last transaction, and is set by the rules our providers operate under rather than by us.",
           "Transaction records we hold: for as long as we need them for accounting, tax and dispute resolution.",
-          "Analytics and session recordings: for the retention window of the provider, which is measured in months rather than years.",
+          "Analytics and session recordings: we do not create them, so there is nothing to retain.",
           "On chain records: permanently, by the design of the blockchain, and outside our control.",
         ],
       },
@@ -163,7 +159,7 @@ export const SECTIONS: PolicySection[] = [
           "Access: a copy of what we hold about you.",
           "Correction: fixing anything inaccurate.",
           "Deletion: removing what we hold, subject to the records we are legally required to keep.",
-          "Restriction and objection: asking us to stop certain processing, including analytics and marketing.",
+          "Restriction and objection: asking us to stop certain processing, including marketing.",
           "Portability: receiving your information in a machine readable form.",
           "Withdrawing consent: where we relied on your consent, at any time, without affecting what came before.",
         ],

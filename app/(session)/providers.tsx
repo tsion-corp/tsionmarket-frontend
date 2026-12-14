@@ -18,7 +18,6 @@ import { DecaneRecoveryHost } from "@/components/providers/decane-recovery-host"
 import { AddressBarReferral } from "@/components/layout/address-bar-referral";
 import { SignInModalHost } from "@/components/auth/sign-in-modal-host";
 import { FundsModalHost } from "@/components/layout/funds-modal-host";
-import { ClarityIdentity } from "@/components/providers/clarity-identity";
 import { CustomWalletBanner } from "@/components/layout/custom-wallet-banner";
 import { WalletPriorityHost } from "@/components/layout/wallet-priority-host";
 
@@ -83,8 +82,7 @@ const DECANE_CHAINS = ["evm:8453", "evm:1", "evm:42161", "evm:10", "evm:137", "s
 
 /**
  * Everything a signed-in session needs and a signed-out page does not: the
- * Decane wallet SDK, the balance-visibility toggle, the Clarity identity,
- * the timer pop-out.
+ * Decane wallet SDK, the balance-visibility toggle, the timer pop-out.
  *
  * Mounted by the layout beside it, so it wraps sign-in, onboarding, the
  * product routes and the games, and persists across every navigation among
@@ -179,9 +177,6 @@ export function SessionProviders({ children }: { children: React.ReactNode }) {
               and routes resolve the user from verified claims instead.
               Renders nothing. */}
             <DecaneTokenBridge />
-            {/* Tags Clarity recordings with the signed-in account; needs to
-              sit inside DecaneKit to read it. Renders nothing. */}
-            <ClarityIdentity />
             {/* Renders the recovery, PIN and unlock-password dialogs the kit
               asks for through the callbacks above. Renders nothing until one
               is requested. */}

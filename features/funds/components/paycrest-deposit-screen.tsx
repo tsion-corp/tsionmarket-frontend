@@ -10,7 +10,6 @@ import { useAuthSession } from "@/hooks/use-auth-session";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { paycrestReference, useCreatePaycrestOnramp, usePaycrestOrder } from "@/hooks/use-paycrest";
 import { copyText } from "@/lib/clipboard";
-import { MASK_ATTRIBUTE } from "@/lib/analytics/clarity";
 import { friendlyError } from "@/lib/errors";
 import { formatUnits, groupDecimal, parseUnits } from "@/lib/paycrest/amounts";
 import {
@@ -294,7 +293,6 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
             </div>
             <label className={BOX}>
               <input
-                {...MASK_ATTRIBUTE}
                 inputMode="numeric"
                 autoComplete="off"
                 value={draft.idNumber}
