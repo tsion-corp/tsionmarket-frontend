@@ -77,16 +77,32 @@ describe("clerk server verification", () => {
     expect(await verifyClerkAccessToken("token")).toBeNull();
   });
 
-  it("passes the authorized-party allowlist when configured", async () => {
+  it("enforces the authorized-party allowlist only when azp is present", async () => {
     vi.stubEnv("CLERK_AUTHORIZED_PARTIES", "https://app.example.com, https://www.example.com");
-    clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", uid: UID });
+    clerk.verifyToken.mockResolvedValue({
+      sub: "user_2abc",
+      uid: UID,
+      azp: "https://app.example.com",
+    });
     await verifyClerkAccessToken("token");
-    expect(clerk.verifyToken).toHaveBeenCalledWith(
-      "token",
-      expect.objectContaining({
-        authorizedParties: ["https://app.example.com", "https://www.example.com"],
-      })
-    );
+    // Not passed to Clerk: >=3.11.1 rejects azp-less session tokens outright.
+    expect(clerk.verifyToken).toHaveBeenCalledWith("token", { secretKey: "sk_test_x" });
+
+    clerk.verifyToken.mockResolvedValue({
+      sub: "user_2abc",
+      uid: UID,
+      azp: "https://evil.example",
+    });
+    expect(await verifyClerkAccessToken("token")).toBeNull();
+  });
+
+  it("accepts a signed token with no azp, as Clerk mints on navigations", async () => {
+    vi.stubEnv("CLERK_AUTHORIZED_PARTIES", "https://app.example.com");
+    clerk.verifyToken.mockResolvedValue({ sub: "user_2abc", uid: UID });
+    expect(await verifyClerkAccessToken("token")).toMatchObject({
+      provider: "clerk",
+      userId: UID,
+    });
   });
 
   it("the shared verifier accepts a Clerk cookie session", async () => {

@@ -42,10 +42,18 @@ export interface ClerkUpgradeClaims {
 async function verifyClerkToken(token: string): Promise<VerifiedClerkToken | null> {
   if (!clerkConfigured()) return null;
   try {
+    // `authorizedParties` is deliberately NOT passed to verifyToken: from
+    // @clerk/backend 3.11.1 it rejects a token whose `azp` is missing, and
+    // Clerk itself mints those — cookie tokens from top-level navigations
+    // carry no Origin, and the native SDKs never send one (clerk/javascript
+    // #9249). Enforce the allowlist below only when the claim is actually
+    // present, which is the pre-3.11.1 behaviour.
     const payload = await verifyToken(token, {
       secretKey: process.env.CLERK_SECRET_KEY,
-      ...(authorizedParties() ? { authorizedParties: authorizedParties() } : {}),
     });
+    const parties = authorizedParties();
+    const azp = payload.azp;
+    if (parties && typeof azp === "string" && azp && !parties.includes(azp)) return null;
     const uid = (payload as Record<string, unknown>).uid;
     if (typeof payload.sub !== "string" || !payload.sub) return null;
     return {
