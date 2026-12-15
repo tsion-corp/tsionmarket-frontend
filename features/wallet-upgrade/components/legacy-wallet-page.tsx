@@ -76,7 +76,12 @@ export function LegacyWalletPage({ config }: { config: WalletUpgradeConfig }) {
       ) : null}
 
       {config.moveFundsAvailable && newWallet && destinations && session.authenticated ? (
-        <MoveFundsPanel config={config} linked={sources} destinations={destinations} />
+        <MoveFundsPanel
+          config={config}
+          linked={sources}
+          destinations={destinations}
+          accountId={session.userId}
+        />
       ) : null}
 
       {wallet.isError ? (

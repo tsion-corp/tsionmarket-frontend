@@ -1,17 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CandlestickChart, Gauge, Landmark, Rocket, X } from "lucide-react";
-import { guardNavigation } from "@/lib/navigation-guard";
-import { BriefcaseIcon, DiceIcon, GridIcon } from "@/components/ui/icons";
+import { BriefcaseIcon, BulbIcon, DiceIcon } from "@/components/ui/icons";
 import type { SectionId } from "@/lib/sections";
 
 type IconProps = { size?: number };
 type Tab = {
-  key: "overview" | "portfolio" | "trade" | "casino" | "menu";
+  key: "portfolio" | "prediction" | "trade" | "casino" | "menu";
   label: string;
   section?: SectionId;
   Icon: (props: IconProps) => React.ReactElement;
@@ -64,8 +62,8 @@ function MemeOptionIcon({ size = 20 }: IconProps) {
 }
 
 const TABS: Tab[] = [
-  { key: "overview", label: "Overview", section: "portfolio", Icon: GridIcon },
   { key: "portfolio", label: "Portfolio", section: "portfolio", Icon: BriefcaseIcon },
+  { key: "prediction", label: "Prediction", section: "prediction", Icon: BulbIcon },
   { key: "trade", label: "Trade", Icon: TradeLogoIcon },
   { key: "casino", label: "Arkade", section: "casino", Icon: DiceIcon },
   { key: "menu", label: "Menu", Icon: MenuIcon },
@@ -101,7 +99,6 @@ interface TabBarProps {
 
 /** The mobile-only primary bar. Desktop navigation remains in the sidebar. */
 export function TabBar({ activeSection, onNavigate, onOpenMenu }: TabBarProps) {
-  const router = useRouter();
   const [tradeOpen, setTradeOpen] = useState(false);
   const reduceMotion = useReducedMotion();
 
@@ -125,11 +122,6 @@ export function TabBar({ activeSection, onNavigate, onOpenMenu }: TabBarProps) {
       onOpenMenu?.();
       return;
     }
-    if (tab.key === "overview") {
-      if (guardNavigation("/portfolio")) return;
-      router.push("/portfolio");
-      return;
-    }
     if (tab.section) onNavigate(tab.section);
   };
 
@@ -140,8 +132,7 @@ export function TabBar({ activeSection, onNavigate, onOpenMenu }: TabBarProps) {
         className="fixed bottom-0 left-0 z-90 flex w-screen items-end justify-around border-t border-white/8 bg-black/95 px-1 pb-[max(8px,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden"
       >
         {TABS.map((tab) => {
-          const active =
-            tab.key !== "overview" && tab.section !== undefined && tab.section === activeSection;
+          const active = tab.section !== undefined && tab.section === activeSection;
           const isTrade = tab.key === "trade";
           return (
             <button

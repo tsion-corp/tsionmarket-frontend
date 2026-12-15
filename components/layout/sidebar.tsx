@@ -16,6 +16,8 @@ import { useSignedIn } from "@/hooks/use-signed-in";
 import { SignInButton } from "@/components/auth/sign-in-button";
 import { useDisplayName } from "@/hooks/use-display-name";
 import { AccountPopover } from "@/components/layout/account-popover";
+import { useMigrationCompleteFlag } from "@/features/migrate/lib/visibility";
+import { useWalletUpgradeDone } from "@/lib/wallet-upgrade/visibility";
 
 interface SidebarProps {
   items: NavItem[];
@@ -77,7 +79,12 @@ export function Sidebar({
   }, [open, onClose]);
 
   // Shown once the account has a new wallet: the old one, to move what is left in it across.
+  // Once the migration has finished, the sidebar entry retires; the account menu
+  // still keeps the Legacy Wallet reachable for late deposits or leftovers.
   const hasNewWallet = useHasCustomWallet(userIdForLegacy);
+  const migrationComplete = useMigrationCompleteFlag(address);
+  const walletUpgradeDone = useWalletUpgradeDone(userIdForLegacy);
+  const showLegacyWallet = hasNewWallet && !migrationComplete && !walletUpgradeDone;
   const pathname = usePathname();
 
   const choose = (id: DashboardSection) => {
@@ -187,7 +194,7 @@ export function Sidebar({
             lands back on the rail, which does not scroll. */}
         <nav className="flex min-h-0 flex-col gap-[3px] overflow-x-hidden overflow-y-auto">
           {items.map(renderItem)}
-          {hasNewWallet ? (
+          {showLegacyWallet ? (
             <Link
               href="/legacy-wallet"
               onClick={onClose}

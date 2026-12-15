@@ -30,6 +30,7 @@ import { openSignInAs } from "@/hooks/use-sign-in";
 import type { WalletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
 import { useDecaneAccount } from "../hooks/use-decane-account";
 import { useMoveScan } from "../hooks/use-move-funds";
+import { markWalletUpgradeDone } from "@/lib/wallet-upgrade/visibility";
 import { UPGRADE_STATUS_KEY, getUpgradeStatus, linkAccounts, provisionAccount } from "../lib/api";
 import { linkErrorMessage } from "../lib/link-errors";
 import { destinationsFromWallet, nothingToMove, sourcesMatchLink } from "../lib/move-funds";
@@ -257,6 +258,9 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
   );
   const fundsMoved =
     !config.dryRun && moveScan.data !== undefined && nothingToMove(moveScan.data.plan);
+  useEffect(() => {
+    if (fundsMoved && uid) markWalletUpgradeDone(uid);
+  }, [fundsMoved, uid]);
 
   const progress = {
     ...EMPTY_PROGRESS,
@@ -368,6 +372,7 @@ function Flow({ config, onBack }: { config: WalletUpgradeConfig; onBack: () => v
                       config={config}
                       linked={linkedAddresses}
                       destinations={destinations}
+                      accountId={uid}
                     />
                   ) : null
                 }
@@ -413,6 +418,9 @@ function DecaneFlow({ config, onBack }: { config: WalletUpgradeConfig; onBack: (
   );
   const fundsMoved =
     !config.dryRun && moveScan.data !== undefined && nothingToMove(moveScan.data.plan);
+  useEffect(() => {
+    if (fundsMoved && uid) markWalletUpgradeDone(uid);
+  }, [fundsMoved, uid]);
 
   const steps = deriveSteps(config, {
     ...EMPTY_PROGRESS,
@@ -452,7 +460,12 @@ function DecaneFlow({ config, onBack }: { config: WalletUpgradeConfig; onBack: (
             link={{ pending: false, error: null, run: () => undefined }}
             moveFunds={
               config.moveFundsAvailable && hasWallet && destinations && session.authenticated ? (
-                <MoveFundsPanel config={config} linked={sources} destinations={destinations} />
+                <MoveFundsPanel
+                  config={config}
+                  linked={sources}
+                  destinations={destinations}
+                  accountId={uid}
+                />
               ) : null
             }
           />

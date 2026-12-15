@@ -1,9 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SectionId } from "@/lib/sections";
-
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const { TabBar } = await import("./tab-bar");
 
@@ -18,10 +15,6 @@ function renderBar(
   );
   return { onNavigate, onOpenMenu, container };
 }
-
-beforeEach(() => {
-  router.push.mockClear();
-});
 
 describe("TabBar", () => {
   it("renders five fixed destinations", () => {
@@ -45,18 +38,28 @@ describe("TabBar", () => {
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
-  it("routes portfolio and Arkade through onNavigate", () => {
+  it("routes portfolio, prediction and Arkade through onNavigate", () => {
     const { onNavigate } = renderBar();
     fireEvent.click(screen.getByRole("button", { name: "Portfolio" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prediction" }));
     fireEvent.click(screen.getByRole("button", { name: "Arkade" }));
-    expect(onNavigate.mock.calls.map((c) => c[0])).toEqual(["portfolio", "casino"]);
-    expect(router.push).not.toHaveBeenCalled();
+    expect(onNavigate.mock.calls.map((c) => c[0])).toEqual([
+      "portfolio",
+      "prediction",
+      "casino",
+    ]);
   });
 
   it("marks the active section's tab current and no other", () => {
     renderBar(vi.fn(), "casino");
     expect(screen.getByRole("button", { name: "Arkade" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("button", { name: "Portfolio" })).not.toHaveAttribute("aria-current");
+    cleanup();
+    renderBar(vi.fn(), "prediction");
+    expect(screen.getByRole("button", { name: "Prediction" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
   });
 
   it("marks no tab current where no tab owns the page", () => {
@@ -64,11 +67,11 @@ describe("TabBar", () => {
     expect(screen.queryByRole("button", { current: "page" })).toBeNull();
   });
 
-  it("uses each tab's localized label from items, except Market", () => {
+  it("offers Portfolio, Prediction, Trade, Arkade and Menu without Overview", () => {
     renderBar();
-    expect(screen.getByRole("button", { name: "Portfolio" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Arkade" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Overview" })).toBeInTheDocument();
+    for (const label of ["Portfolio", "Prediction", "Trade", "Arkade", "Menu"]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: "Overview" })).toBeNull();
   });
 });

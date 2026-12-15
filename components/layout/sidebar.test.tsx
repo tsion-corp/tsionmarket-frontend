@@ -4,6 +4,8 @@ import type { User } from "@privy-io/react-auth";
 import { Sidebar } from "./sidebar";
 import { buildNav, type NavItem } from "./nav-items";
 import type { DashboardSection } from "@/lib/modal-types";
+import { markMigrationComplete } from "@/features/migrate/lib/visibility";
+import { markWalletUpgradeDone } from "@/lib/wallet-upgrade/visibility";
 
 const hasNewWallet = vi.hoisted(() => ({ value: false }));
 vi.mock("@/hooks/use-has-custom-wallet", () => ({
@@ -37,6 +39,7 @@ vi.mock("@/hooks/use-auth-session", async () => {
     useAuthSession: () => ({
       ready: true,
       authenticated: privyUser !== null,
+      userId: privyUser?.id ?? null,
       evmAddress: privyUser ? getWalletAddress(privyUser, "ethereum") : null,
       solanaAddress: privyUser ? getWalletAddress(privyUser, "solana") : null,
       profile: deriveProfile(privyUser),
@@ -116,6 +119,7 @@ describe("Sidebar", () => {
   beforeEach(() => {
     privyUser = null;
     hasNewWallet.value = false;
+    window.localStorage.clear();
   });
 
   it("offers the Legacy Wallet only once the account has a new wallet", () => {
@@ -128,6 +132,22 @@ describe("Sidebar", () => {
       "href",
       "/legacy-wallet"
     );
+  });
+
+  it("retires the Legacy Wallet sidebar entry once the wallet upgrade is done", () => {
+    privyUser = walletOnlyUser;
+    hasNewWallet.value = true;
+    markWalletUpgradeDone(privyUser.id);
+    renderSidebar();
+    expect(screen.queryByRole("link", { name: /legacy wallet/i })).toBeNull();
+  });
+
+  it("retires the Legacy Wallet sidebar entry once the migration completed", () => {
+    privyUser = walletOnlyUser;
+    hasNewWallet.value = true;
+    markMigrationComplete("0x759f3b2d9e41c7a05f68d4e9b17c3a2f0e5dc61c");
+    renderSidebar();
+    expect(screen.queryByRole("link", { name: /legacy wallet/i })).toBeNull();
   });
 
   // The Ark ID is the identity people hand out, so the footer names the

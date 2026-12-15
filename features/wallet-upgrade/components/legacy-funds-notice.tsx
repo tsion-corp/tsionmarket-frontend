@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuthSession } from "@/hooks/use-auth-session";
@@ -9,6 +10,7 @@ import { readUpgradeEnv, walletUpgradeConfig } from "@/lib/wallet-upgrade/enviro
 import { useDecaneAccount } from "../hooks/use-decane-account";
 import { useMoveScan } from "../hooks/use-move-funds";
 import { nothingToMove } from "../lib/move-funds";
+import { markWalletUpgradeDone } from "@/lib/wallet-upgrade/visibility";
 import { MoveOldMoneyFrame } from "@/components/layout/move-old-money-frame";
 
 /**
@@ -28,6 +30,10 @@ export function LegacyFundsNotice() {
     { evm: legacy.evmAddress, solana: legacy.solanaAddress },
     config.moveFundsAvailable && hasNew && session.authenticated
   );
+  const fundsEmpty = hasNew && scan.data !== undefined && nothingToMove(scan.data.plan);
+  useEffect(() => {
+    if (fundsEmpty && uid) markWalletUpgradeDone(uid);
+  }, [fundsEmpty, uid]);
 
   const onOwnPage = pathname.startsWith("/upgrade") || pathname.startsWith("/legacy-wallet");
   if (

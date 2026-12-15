@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LockIcon } from "@/components/ui/icons";
+import { markWalletUpgradeDone } from "@/lib/wallet-upgrade/visibility";
 import { NetworkIcon } from "@/components/ui/network-icon";
 import type { WalletUpgradeConfig } from "@/lib/wallet-upgrade/environment";
 import { useDecaneAccount } from "../hooks/use-decane-account";
@@ -24,12 +25,15 @@ export function MoveFundsPanel({
   config,
   linked,
   destinations,
+  accountId,
 }: {
   config: WalletUpgradeConfig;
   /** The old account the link recorded. */
   linked: Addresses | null;
   /** Your NEW wallet, from its validated package. */
   destinations: Addresses;
+  /** Platform account id, so a completed move retires the sidebar entry. */
+  accountId?: string | null;
 }) {
   // The funds being moved are in the Decane wallet, whichever wallet the app is using.
   const session = useDecaneAccount();
@@ -38,6 +42,11 @@ export function MoveFundsPanel({
   const scan = useMoveScan(sources, session.authenticated && matches);
   const run = useRunMove(sources);
   const [checked, setChecked] = useState(false);
+
+  const oldWalletEmpty = scan.data !== undefined && nothingToMove(scan.data.plan);
+  useEffect(() => {
+    if (oldWalletEmpty && accountId) markWalletUpgradeDone(accountId);
+  }, [oldWalletEmpty, accountId]);
 
   if (!session.authenticated) {
     return (
