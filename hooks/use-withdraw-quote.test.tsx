@@ -8,6 +8,7 @@ vi.mock("@/lib/api", () => ({ apiFetch }));
 
 import {
   createWithdrawQuote,
+  submitDextopusDeposit,
   useWithdrawQuote,
   type WithdrawQuoteInput,
 } from "@/hooks/use-deposit";
@@ -100,5 +101,39 @@ describe("withdraw quotes", () => {
     await createWithdrawQuote(input);
     expect(bodies()[0]).toMatchObject({ ...input, strict: true });
     expect(bodies()[0].dry).toBeUndefined();
+  });
+
+  it("submits the funding transaction with the quote request id", async () => {
+    const ok = await submitDextopusDeposit("req-1", "0xhash", "withdrawal");
+    expect(ok).toBe(true);
+    expect(String(apiFetch.mock.calls[0][0])).toBe("/api/dextopus/withdraw/deposit/submit");
+    expect(JSON.parse(String((apiFetch.mock.calls[0][1] as RequestInit).body))).toEqual({
+      requestId: "req-1",
+      txHash: "0xhash",
+    });
+  });
+
+  it("normalizes a documented-field quote response", async () => {
+    apiFetch.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            requestId: "req-doc",
+            depositAddress: "0xabc",
+            isStrictAddress: true,
+            estimatedOutput: "924893",
+            minAmountOut: "924893",
+            status: "PENDING",
+            expiresAt: new Date(Date.now() + 120_000).toISOString(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+    );
+    const quote = await createWithdrawQuote(input);
+    expect(quote.depositRequestId).toBe("req-doc");
+    expect(quote.amountOut).toBe("924893");
+    expect(quote.isStaticAddress).toBe(true);
+    expect(quote.expiresInSeconds).toBeGreaterThan(100);
   });
 });

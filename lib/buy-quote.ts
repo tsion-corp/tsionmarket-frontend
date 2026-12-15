@@ -3,12 +3,13 @@
 // Requests go through the /api/dextopus proxy. Amounts stay in integer base
 // units (bigint) so we never lose precision to floating point.
 //
-// Field names are verified against the live API: the quote returns
-// depositRequestId / amountOut (not the requestId / estimatedOutput the hosted
-// docs list). The quote is EXACT_INPUT: send exactly the quoted amount to the
-// deposit address within expiresInSeconds. dry mode is not used because the live
-// API ignores it and mints a real request either way, so the "you get" preview
-// is derived from market price and the real quote is only fetched at buy time.
+// The live API returns both field families: depositRequestId / amountOut /
+// expiresInSeconds and, in current docs, requestId / estimatedOutput /
+// expiresAt. normalizeBuyQuote accepts either. The quote is EXACT_INPUT: send
+// exactly the quoted amount to the deposit address within its validity window.
+// dry mode is not used because the live API has historically ignored it and
+// minted a real request either way, so the "you get" preview is derived from
+// market price and the real quote is only fetched at buy time.
 
 import { apiFetch } from "@/lib/api";
 import { toBaseUnits } from "@/lib/trade/math";
@@ -57,10 +58,13 @@ export function buildBuyQuoteBody(input: BuyQuoteInput) {
 interface RawBuyQuote {
   success?: boolean;
   depositRequestId?: string;
+  requestId?: string;
   depositAddress?: string;
   amountOut?: string;
+  estimatedOutput?: string;
   minAmountOut?: string;
   expiresInSeconds?: number;
+  expiresAt?: string;
 }
 
 // Parse an output amount the API may return either as integer base units
@@ -72,16 +76,21 @@ function parseOutput(value: string, decimals: number): bigint {
 }
 
 export function normalizeBuyQuote(raw: RawBuyQuote, decimals: number): BuyQuote {
-  if (raw.amountOut == null) throw new Error("The quote returned no output amount.");
-  if (!raw.depositAddress || !raw.depositRequestId) {
+  const output = raw.amountOut ?? raw.estimatedOutput;
+  const requestId = raw.depositRequestId ?? raw.requestId;
+  if (output == null) throw new Error("The quote returned no output amount.");
+  if (!raw.depositAddress || !requestId) {
     throw new Error("The quote did not return a deposit address.");
   }
+  const expiresInSeconds =
+    raw.expiresInSeconds ??
+    (raw.expiresAt ? Math.max(0, Math.floor((Date.parse(raw.expiresAt) - Date.now()) / 1000)) : 0);
   return {
-    estimatedOutput: parseOutput(raw.amountOut, decimals),
-    minOutput: parseOutput(raw.minAmountOut ?? raw.amountOut, decimals),
+    estimatedOutput: parseOutput(output, decimals),
+    minOutput: parseOutput(raw.minAmountOut ?? output, decimals),
     depositAddress: raw.depositAddress,
-    requestId: raw.depositRequestId,
-    expiresInSeconds: raw.expiresInSeconds ?? 0,
+    requestId,
+    expiresInSeconds: Number.isFinite(expiresInSeconds) ? expiresInSeconds : 0,
   };
 }
 

@@ -10,7 +10,7 @@ import { QrCode } from "@/components/ui/qr-code";
 import { SearchIcon } from "@/components/ui/icons";
 import { useModalScreen } from "@/components/ui/modal-shell";
 import { filterChains, filterTokens } from "@/features/funds/lib/search";
-import { useDepositChains, useDepositTokens, useStaticDepositAddress } from "@/hooks/use-deposit";
+import { useDepositChains, useDepositTokens, useStableStaticAddress } from "@/hooks/use-deposit";
 import { useDepositArrival } from "@/features/funds/hooks/use-deposit-arrival";
 import { CheckIcon } from "@/components/ui/icons";
 import { usePortfolio } from "@/hooks/use-portfolio";
@@ -445,7 +445,7 @@ function DepositAddressView({
         }
       : null;
 
-  const staticAddr = useStaticDepositAddress(req);
+  const staticAddr = useStableStaticAddress(req);
   // Watches the USDC the deposit settles into, while this screen shows the address.
   const arrival = useDepositArrival({
     network: settle.alchemyNetwork,

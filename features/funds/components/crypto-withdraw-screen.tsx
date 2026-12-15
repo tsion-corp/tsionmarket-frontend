@@ -13,6 +13,7 @@ import { filterChains, filterTokens } from "@/features/funds/lib/search";
 import { useModalScreen } from "@/components/ui/modal-shell";
 import {
   createWithdrawQuote,
+  submitDextopusDeposit,
   useDepositChains,
   useDepositStatus,
   useTerminalToast,
@@ -428,6 +429,7 @@ export function CryptoWithdrawScreen({ onBack }: CryptoWithdrawScreenProps) {
         to: fresh.depositAddress,
         amount: sendAmount,
       });
+      void submitDextopusDeposit(fresh.depositRequestId, hash, "withdrawal");
       setTxHash(hash);
       setDepositRequestId(fresh.depositRequestId);
       toast.success(

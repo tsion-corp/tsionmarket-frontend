@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { submitDextopusDeposit, type DextopusPurpose } from "@/hooks/use-deposit";
 import { useSendToken } from "@/hooks/use-withdraw";
 import { fetchSellQuote } from "@/lib/sell";
 import { fetchConfirmedSolanaBalance, SolanaBalanceChangedError } from "@/lib/trade/solana-balance";
@@ -25,7 +26,7 @@ export interface SolanaToBaseResult {
 // reads confirmed balances, uses Dextopus's direct deposit route, and always
 // targets Base USDC. An ambiguous failure is never rerouted to another
 // provider, which prevents duplicate cross-chain settlement attempts.
-export function useSolanaToBase() {
+export function useSolanaToBase(purpose: DextopusPurpose = "trade") {
   const { evmAddress, solanaAddress } = useAuthSession();
   const { sendToken } = useSendToken();
 
@@ -62,6 +63,7 @@ export function useSolanaToBase() {
         to: quote.depositAddress,
         amount,
       });
+      void submitDextopusDeposit(quote.requestId, txHash, purpose);
       return {
         rail: "dextopus",
         requestId: quote.requestId,
@@ -69,6 +71,6 @@ export function useSolanaToBase() {
         estimatedOutput: quote.estimatedOutput,
       };
     },
-    [evmAddress, solanaAddress, sendToken]
+    [evmAddress, solanaAddress, sendToken, purpose]
   );
 }

@@ -117,7 +117,6 @@ export interface QuoteRequest {
   recipient: string;
   refundTo?: string;
   slippageBps?: number;
-  static?: boolean;
   // Locks the deposit address to the exact quoted amount: an under/overpay
   // auto-refunds to refundTo instead of settling at a different rate.
   strict?: boolean;
@@ -147,6 +146,49 @@ export interface QuoteResult {
   expiresInSeconds: number;
 }
 
+/** Raw quote response: the live API returns both legacy and documented aliases. */
+export interface RawQuoteResult {
+  success?: boolean;
+  depositRequestId?: string;
+  requestId?: string;
+  depositAddress?: string;
+  isStaticAddress?: boolean;
+  isStrictAddress?: boolean;
+  amountOut?: string;
+  estimatedOutput?: string;
+  minAmountOut?: string;
+  status?: string;
+  expiresInSeconds?: number;
+  expiresAt?: string;
+  quoteType?: string;
+}
+
+/**
+ * Normalize a quote response from either field family in Dextopus's docs:
+ * the live API still returns depositRequestId/amountOut/expiresInSeconds while
+ * newer examples use requestId/estimatedOutput/expiresAt.
+ */
+export function normalizeQuoteResult(raw: RawQuoteResult): QuoteResult {
+  const depositRequestId = raw.depositRequestId ?? raw.requestId;
+  const amountOut = raw.amountOut ?? raw.estimatedOutput;
+  if (!depositRequestId || !raw.depositAddress || amountOut == null) {
+    throw new Error("The quote response did not include a deposit address and amount.");
+  }
+  const expiresInSeconds =
+    raw.expiresInSeconds ??
+    (raw.expiresAt ? Math.max(0, Math.floor((Date.parse(raw.expiresAt) - Date.now()) / 1000)) : 0);
+  return {
+    success: raw.success ?? true,
+    depositRequestId,
+    depositAddress: raw.depositAddress,
+    isStaticAddress: raw.isStaticAddress ?? raw.isStrictAddress ?? false,
+    amountOut,
+    minAmountOut: raw.minAmountOut ?? amountOut,
+    status: raw.status ?? "PENDING",
+    expiresInSeconds: Number.isFinite(expiresInSeconds) ? expiresInSeconds : 0,
+  };
+}
+
 // Dextopus's routing fee, shown as a rate where a flow has no amount to quote.
 export const DEXTOPUS_FEE_RATE = 0.005;
 
@@ -165,6 +207,52 @@ export interface DepositStatusResult {
   destinationTransactionHashes: string[];
   providerUnavailable?: boolean;
   retryAfterMs?: number;
+}
+
+/** Raw status response: legacy arrays plus the documented singular/progress fields. */
+export interface RawDepositStatus {
+  success?: boolean;
+  depositRequestId?: string;
+  requestId?: string;
+  depositAddress?: string;
+  status?: string;
+  executionStatus?: string;
+  originTransactionHashes?: string[];
+  destinationTransactionHashes?: string[];
+  originTxHash?: string;
+  destinationTxHash?: string;
+  progress?: { deposited?: boolean; bridged?: boolean; settled?: boolean };
+  providerUnavailable?: boolean;
+  retryAfterMs?: number;
+}
+
+export function normalizeDepositStatus(
+  raw: RawDepositStatus,
+  requestedId: string
+): DepositStatusResult {
+  const progress = raw.progress;
+  const executionStatus =
+    raw.executionStatus ??
+    (progress?.settled
+      ? "settled"
+      : progress?.bridged
+        ? "processing"
+        : progress?.deposited
+          ? "detected"
+          : "");
+  return {
+    success: raw.success ?? true,
+    depositRequestId: raw.depositRequestId ?? raw.requestId ?? requestedId,
+    depositAddress: raw.depositAddress ?? "",
+    status: raw.status ?? "",
+    executionStatus,
+    originTransactionHashes:
+      raw.originTransactionHashes ?? (raw.originTxHash ? [raw.originTxHash] : []),
+    destinationTransactionHashes:
+      raw.destinationTransactionHashes ?? (raw.destinationTxHash ? [raw.destinationTxHash] : []),
+    providerUnavailable: raw.providerUnavailable,
+    retryAfterMs: raw.retryAfterMs,
+  };
 }
 
 export interface ValidateAddressResult {
@@ -443,6 +531,11 @@ function stageFromToken(raw: string): DepositStage | null {
   if (/(settled|complete|success|filled|done|relayed|fulfilled)/.test(s)) return "settled";
   if (/refund/.test(s)) return "refunded";
   if (/(fail|error|expired|invalid)/.test(s)) return "failed";
+  // PENDING_DEPOSIT is the request's initial state before any funds arrive;
+  // the word "deposit" in it must not read as "Deposit detected".
+  if (/(pending_deposit|pending-deposit|awaiting|^pending$|^created$|^initiated$)/.test(s)) {
+    return "waiting";
+  }
   if (/(process|bridg|relay|submit|inflight|in_flight|executing)/.test(s)) return "processing";
   if (/(detect|deposit|received|confirm|found)/.test(s)) return "detected";
   return "waiting";

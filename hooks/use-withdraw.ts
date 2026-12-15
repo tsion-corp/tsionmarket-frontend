@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useAuthSession } from "@/hooks/use-auth-session";
-import { useCreateQuote, type DextopusPurpose } from "@/hooks/use-deposit";
+import { submitDextopusDeposit, useCreateQuote, type DextopusPurpose } from "@/hooks/use-deposit";
 import { useEvmSend } from "@/hooks/use-evm-send";
 import type { WalletSigner } from "@/lib/signer/types";
 import { buildSolanaSolTransfer, buildSolanaTokenTransfer } from "@/lib/trade/solana-transfer";
@@ -240,9 +240,9 @@ export function useReroutedWithdraw(purpose: DextopusPurpose = "withdrawal") {
         to: result.depositAddress,
         amount,
       });
-      // Dextopus observes its unique deposit address on-chain. Its current
-      // deposit integration does not expose a submit endpoint for these
-      // requests, so status reconciliation begins after the source transfer.
+      // Report the funding tx to Dextopus, then let status polling reconcile
+      // settlement. Best-effort: funds are already broadcast if submit fails.
+      void submitDextopusDeposit(result.depositRequestId, txHash, purpose);
       return {
         depositRequestId: result.depositRequestId,
         txHash,

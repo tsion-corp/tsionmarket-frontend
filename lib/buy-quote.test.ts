@@ -53,6 +53,22 @@ describe("normalizeBuyQuote", () => {
     expect(quote.expiresInSeconds).toBe(120);
   });
 
+  it("accepts the documented requestId / estimatedOutput / expiresAt aliases", () => {
+    const quote = normalizeBuyQuote(
+      {
+        success: true,
+        estimatedOutput: "1000000",
+        depositAddress: "0xd",
+        requestId: "r",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+      6
+    );
+    expect(quote.estimatedOutput).toBe(1_000_000n);
+    expect(quote.requestId).toBe("r");
+    expect(quote.expiresInSeconds).toBeGreaterThan(50);
+  });
+
   it("falls back to amountOut when minAmountOut is absent", () => {
     const quote = normalizeBuyQuote(
       { amountOut: "1000000", depositAddress: "0xd", depositRequestId: "r" },

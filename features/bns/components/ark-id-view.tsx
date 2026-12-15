@@ -12,7 +12,7 @@ import { useRequireSession } from "@/hooks/use-require-session";
 import { useSignedIn } from "@/hooks/use-signed-in";
 import { openSignIn } from "@/hooks/use-sign-in";
 import { useAddFunds } from "@/hooks/use-funds-modal";
-import { fetchDepositStatus } from "@/hooks/use-deposit";
+import { fetchDepositStatus, submitDextopusDeposit } from "@/hooks/use-deposit";
 import { useEvmSend } from "@/hooks/use-evm-send";
 import { usePrices } from "@/hooks/use-prices";
 import { useSendUsdc } from "@/hooks/use-withdraw";
@@ -354,6 +354,7 @@ export function ArkIdView() {
       amount,
       settle: SETTLE_CHAINS.base,
     });
+    void submitDextopusDeposit(quote.requestId, transactionHash, "trade");
     const nextFunding: PendingArkFunding = {
       label: fundingLabel,
       requestId: quote.requestId,

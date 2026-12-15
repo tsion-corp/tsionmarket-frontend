@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { submitDextopusDeposit } from "@/hooks/use-deposit";
 import { useAuthSession } from "@/hooks/use-auth-session";
 import { useSendUsdc } from "@/hooks/use-withdraw";
 import { SETTLE_CHAINS, SOLANA_CHAIN_ID } from "@/lib/deposit";
@@ -45,6 +46,7 @@ export function useBuy() {
         amount,
         settle: SETTLE_CHAINS.base,
       });
+      void submitDextopusDeposit(quote.requestId, txHash, "trade");
       return { requestId: quote.requestId, txHash, estimatedOutput: quote.estimatedOutput };
     },
   });

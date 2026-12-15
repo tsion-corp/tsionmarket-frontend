@@ -9,6 +9,8 @@ import {
   eligibilityLookupAddress,
   encodeErc20Transfer,
   formatCountdown,
+  normalizeDepositStatus,
+  normalizeQuoteResult,
   settlementFor,
   usdcBaseUnits,
 } from "@/lib/deposit";
@@ -137,6 +139,7 @@ describe("depositProgress", () => {
   it("starts at waiting for an empty or pending status", () => {
     expect(depositProgress("").stage).toBe("waiting");
     expect(depositProgress("pending").stage).toBe("waiting");
+    expect(depositProgress("PENDING_DEPOSIT").stage).toBe("waiting");
   });
 
   it("advances through detected and processing to settled", () => {
@@ -157,5 +160,64 @@ describe("depositProgress", () => {
     expect(depositProgress("refund").stage).toBe("refunded");
     expect(depositProgress("failed").stage).toBe("failed");
     expect(depositProgress("refund").terminal).toBe(true);
+  });
+});
+
+describe("normalizeQuoteResult", () => {
+  it("accepts the live quote aliases", () => {
+    expect(
+      normalizeQuoteResult({
+        success: true,
+        depositRequestId: "req-1",
+        depositAddress: "0xabc",
+        isStaticAddress: false,
+        amountOut: "924893",
+        minAmountOut: "924893",
+        status: "PENDING_DEPOSIT",
+        expiresInSeconds: 120,
+      })
+    ).toMatchObject({
+      depositRequestId: "req-1",
+      depositAddress: "0xabc",
+      amountOut: "924893",
+      minAmountOut: "924893",
+      expiresInSeconds: 120,
+    });
+  });
+
+  it("also accepts the documented requestId / estimatedOutput / expiresAt fields", () => {
+    const quote = normalizeQuoteResult({
+      success: true,
+      requestId: "req-2",
+      depositAddress: "0xdef",
+      isStrictAddress: true,
+      estimatedOutput: "1000000",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    expect(quote.depositRequestId).toBe("req-2");
+    expect(quote.isStaticAddress).toBe(true);
+    expect(quote.amountOut).toBe("1000000");
+    expect(quote.minAmountOut).toBe("1000000");
+    expect(quote.expiresInSeconds).toBeGreaterThan(50);
+  });
+});
+
+describe("normalizeDepositStatus", () => {
+  it("maps documented singular hashes and progress", () => {
+    const status = normalizeDepositStatus(
+      {
+        success: true,
+        requestId: "req-2",
+        status: "pending",
+        progress: { deposited: true, bridged: true, settled: false },
+        originTxHash: "0x1",
+        destinationTxHash: "0x2",
+      },
+      "fallback"
+    );
+    expect(status.depositRequestId).toBe("req-2");
+    expect(status.executionStatus).toBe("processing");
+    expect(status.originTransactionHashes).toEqual(["0x1"]);
+    expect(status.destinationTransactionHashes).toEqual(["0x2"]);
   });
 });

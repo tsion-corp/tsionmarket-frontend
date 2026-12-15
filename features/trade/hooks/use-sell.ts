@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { submitDextopusDeposit } from "@/hooks/use-deposit";
 import { useSolanaToBase } from "@/hooks/use-solana-to-base";
 import { useSendToken } from "@/hooks/use-withdraw";
 import { useAuthSession } from "@/hooks/use-auth-session";
@@ -74,6 +75,7 @@ export function useSell() {
         to: quote.depositAddress,
         amount,
       });
+      void submitDextopusDeposit(quote.requestId, txHash, "trade");
       return {
         rail: "dextopus",
         requestId: quote.requestId,

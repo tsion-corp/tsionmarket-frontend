@@ -15,10 +15,14 @@ import {
   quoteReadyDestinationAsset,
   type AddressKind,
   type DepositChain,
+  normalizeDepositStatus,
+  normalizeQuoteResult,
   type DepositStatusResult,
   type DepositToken,
   type QuoteRequest,
   type QuoteResult,
+  type RawDepositStatus,
+  type RawQuoteResult,
   type StaticAddress,
   type StaticAddressListResult,
   type StaticAddressRequest,
@@ -128,15 +132,16 @@ export async function dextopusGet<T>(
   return data as T;
 }
 
-export function fetchDepositStatus(
+export async function fetchDepositStatus(
   depositRequestId: string,
   purpose: DextopusPurpose = "deposit"
 ): Promise<DepositStatusResult> {
-  return dextopusGet<DepositStatusResult>(
+  const raw = await dextopusGet<RawDepositStatus>(
     `deposit/status?depositRequestId=${depositRequestId}`,
     "Couldn't check deposit status",
     purpose
   );
+  return normalizeDepositStatus(raw, depositRequestId);
 }
 
 async function dextopusPost<T>(
@@ -371,24 +376,29 @@ export async function fetchDepositTokens(
     `deposit/tokens?chainId=${chainId}`,
     "Couldn't load tokens"
   );
-  return (data.tokens ?? []).map((t) => {
+  return (data.tokens ?? []).flatMap((t) => {
     // Native SOL is listed here under the generic gas placeholder, but the
     // generate endpoint only accepts the system-program id — normalize so the
     // address we carry is the one that works.
     const address = depositOriginAsset(t.chainId, t.address);
-    return {
-      address,
-      symbol: t.symbol,
-      name: t.name,
-      decimals: t.decimals,
-      chainId: t.chainId,
-      logoUrl: t.logoUrl ?? null,
-      // Master eligibility keys SOL under the wrapped mint, so map the
-      // normalized address back to that form for the lookup.
-      supportsStaticAddress: eligible.has(
-        eligibilityKey(t.chainId, eligibilityLookupAddress(t.chainId, address))
-      ),
-    };
+    // Master eligibility keys SOL under the wrapped mint, so map the
+    // normalized address back to that form for the lookup. Only tokens the
+    // master catalog confirms are offered, because generate rejects the rest.
+    const supportsStaticAddress = eligible.has(
+      eligibilityKey(t.chainId, eligibilityLookupAddress(t.chainId, address))
+    );
+    if (!supportsStaticAddress) return [];
+    return [
+      {
+        address,
+        symbol: t.symbol,
+        name: t.name,
+        decimals: t.decimals,
+        chainId: t.chainId,
+        logoUrl: t.logoUrl ?? null,
+        supportsStaticAddress: true,
+      },
+    ];
   });
 }
 
@@ -412,13 +422,43 @@ export function useDepositTokens(chainId: number | null) {
   });
 }
 
+async function requestQuote(
+  body: unknown,
+  fallback: string,
+  purpose: DextopusPurpose
+): Promise<QuoteResult> {
+  const raw = await dextopusPost<RawQuoteResult>("deposit/quote", body, fallback, purpose);
+  return normalizeQuoteResult(raw);
+}
+
 export function useCreateQuote(purpose: DextopusPurpose = "deposit") {
   return useMutation<QuoteResult, Error, QuoteRequest>({
     mutationFn: (req) =>
-      retryDextopusQuote(() =>
-        dextopusPost<QuoteResult>("deposit/quote", req, "Couldn't create a quote", purpose)
-      ),
+      retryDextopusQuote(() => requestQuote(req, "Couldn't create a quote", purpose)),
   });
+}
+
+/** Tell Dextopus which transaction funded a one-time quote; best-effort after broadcast. */
+export async function submitDextopusDeposit(
+  requestId: string,
+  txHash: string,
+  purpose: DextopusPurpose = "deposit"
+): Promise<boolean> {
+  try {
+    await dextopusPost(
+      "deposit/submit",
+      { requestId, txHash },
+      "Couldn't submit deposit transaction",
+      purpose
+    );
+    return true;
+  } catch (error) {
+    console.warn(
+      "Dextopus deposit submit failed",
+      error instanceof Error ? error.message : "unknown error"
+    );
+    return false;
+  }
 }
 
 export interface WithdrawQuoteInput {
@@ -445,8 +485,7 @@ export async function createWithdrawQuote(
   purpose: DextopusPurpose = "withdrawal",
   options: { dry?: boolean } = {}
 ): Promise<QuoteResult> {
-  return dextopusPost<QuoteResult>(
-    "deposit/quote",
+  return requestQuote(
     { ...input, strict: true, ...(options.dry ? { dry: true } : {}) },
     "Couldn't get a withdrawal quote",
     purpose
