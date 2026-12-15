@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isTerminalProgress, paycrestProgress } from "./types";
-import { isAdult } from "./kyc";
+import { isAdult, isValidIdNumber, normalizeCorridorPhone } from "./kyc";
 
 describe("paycrestProgress", () => {
   it("counts an offramp paid once the provider validates the payout", () => {
@@ -39,5 +39,23 @@ describe("isAdult", () => {
   it("refuses malformed dates", () => {
     expect(isAdult("24/11/1990", today)).toBe(false);
     expect(isAdult("", today)).toBe(false);
+  });
+});
+
+describe("corridor KYC checks", () => {
+  it("accepts 11-digit NGN documents only and allows passports elsewhere", () => {
+    expect(isValidIdNumber("NGN", "BVN", "22212345678")).toBe(true);
+    expect(isValidIdNumber("NGN", "passport", "A1234567")).toBe(false);
+    expect(isValidIdNumber("KES", "nationalID", "12345678")).toBe(true);
+    expect(isValidIdNumber("KES", "passport", "A1234567")).toBe(true);
+    expect(isValidIdNumber("KES", "BVN", "22212345678")).toBe(false);
+  });
+
+  it("normalizes Kenyan phones to E.164 and rejects invalid ones", () => {
+    expect(normalizeCorridorPhone("KES", "0712345678")).toBe("+254712345678");
+    expect(normalizeCorridorPhone("KES", "+254712345678")).toBe("+254712345678");
+    expect(normalizeCorridorPhone("KES", "254712345678")).toBe("+254712345678");
+    expect(normalizeCorridorPhone("KES", "0812345678")).toBeNull();
+    expect(normalizeCorridorPhone("KES", "12345")).toBeNull();
   });
 });

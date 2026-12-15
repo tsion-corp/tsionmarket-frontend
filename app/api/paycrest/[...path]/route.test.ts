@@ -109,6 +109,54 @@ describe("public reads", () => {
     });
   });
 
+  it("serves the live corridor list without a session, cached", async () => {
+    vi.mocked(fetch)
+      .mockReturnValueOnce(
+        upstream({
+          status: "success",
+          data: [
+            { code: "NGN", name: "Nigerian Naira", symbol: "₦", decimals: 2 },
+            { code: "KES", name: "Kenyan Shilling", symbol: "KSh", decimals: 2 },
+          ],
+        })
+      )
+      .mockReturnValueOnce(
+        upstream({
+          status: "success",
+          data: {
+            book: [
+              { side: "buy", token: "USDC", network: "base", fiat: "NGN" },
+              { side: "sell", token: "USDC", network: "base", fiat: "KES" },
+            ],
+          },
+        })
+      );
+    const res = await GET(get("corridors"), ctx("corridors"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("s-maxage=60");
+    expect(await res.json()).toEqual({
+      success: true,
+      data: [
+        {
+          code: "NGN",
+          name: "Nigerian Naira",
+          symbol: "₦",
+          decimals: 2,
+          onramp: true,
+          offramp: false,
+        },
+        {
+          code: "KES",
+          name: "Kenyan Shilling",
+          symbol: "KSh",
+          decimals: 2,
+          onramp: false,
+          offramp: true,
+        },
+      ],
+    });
+  });
+
   it("serves the bank list for a currency without a session, cached", async () => {
     vi.mocked(fetch).mockReturnValue(
       upstream({ status: "success", data: [{ name: "GTBank", code: "GTBINGLA", type: "bank" }] })
@@ -219,6 +267,55 @@ describe("orders and account checks", () => {
     const text = await res.text();
     expect(text).toContain("kyc.idNumber");
     expect(text).not.toContain('123"');
+  });
+
+  it("accepts a Kenyan onramp KYC with a normalized phone and rejects one without", async () => {
+    signedIn();
+    vi.mocked(fetch).mockReturnValue(
+      upstream(
+        {
+          status: "success",
+          data: {
+            id: "660e8400-e29b-41d4-a716-446655440000",
+            status: "initiated",
+            amount: "34.2",
+            providerAccount: {
+              institution: "Safaricom M-Pesa",
+              accountIdentifier: "0712345678",
+              accountName: "Provider / Ada Obi",
+              amountToTransfer: "5000",
+              currency: "KES",
+              validUntil: "2026-11-24T10:05:00Z",
+            },
+          },
+        },
+        201
+      )
+    );
+    const kenyan = {
+      ...onramp,
+      amount: "5000",
+      currency: "KES",
+      refundAccount: {
+        institution: "SAFAKEPC",
+        accountIdentifier: "0712345678",
+        accountName: "Ada Obi",
+      },
+      kyc: {
+        fullName: "Ada Obi",
+        birthDate: "1990-04-12",
+        idType: "nationalID",
+        idNumber: "12345678",
+        phoneE164: "+254712345678",
+      },
+    };
+    expect((await POST(post("orders/onramp", kenyan), ctx("orders/onramp"))).status).toBe(200);
+    const missingPhone = await POST(
+      post("orders/onramp", { ...kenyan, kyc: { ...kenyan.kyc, phoneE164: undefined } }),
+      ctx("orders/onramp")
+    );
+    expect(missingPhone.status).toBe(400);
+    expect(await missingPhone.text()).toContain("kyc.phoneE164");
   });
 
   it("refuses when the account has no wallet yet", async () => {

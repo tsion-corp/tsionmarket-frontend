@@ -12,9 +12,8 @@ export interface ResolvedAccount {
   institutionName: string;
   accountIdentifier: string;
   accountName: string;
+  institutionType?: string;
 }
-
-const ACCOUNT_DIGITS = 10; // NUBAN, the only account format the UI takes today
 
 const BOX =
   "focus-within:border-accent/45 flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#1b1b1b] px-4 py-3.5 transition-colors";
@@ -42,7 +41,11 @@ export function PaycrestAccountField({
   const [picking, setPicking] = useState(false);
   const [bank, setBank] = useState<PaycrestInstitution | null>(() =>
     initialAccount
-      ? { code: initialAccount.institution, name: initialAccount.institutionName, type: "bank" }
+      ? {
+          code: initialAccount.institution,
+          name: initialAccount.institutionName,
+          type: initialAccount.institutionType ?? "bank",
+        }
       : null
   );
   const [account, setAccount] = useState(initialAccount?.accountIdentifier ?? "");
@@ -51,9 +54,15 @@ export function PaycrestAccountField({
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = (institutions.data ?? []).filter((i) => i.type === "bank");
-    return (q ? list.filter((i) => i.name.toLowerCase().includes(q)) : list).slice(0, 40);
+    const list = [...(institutions.data ?? [])].sort((a, b) => {
+      if (a.type === b.type) return 0;
+      return a.type === "mobile_money" ? -1 : 1;
+    });
+    return (q ? list.filter((i) => i.name.toLowerCase().includes(q)) : list).slice(0, 50);
   }, [query, institutions.data]);
+
+  const isNgn = currency === "NGN";
+  const minVerifyLength = isNgn ? 10 : 4;
 
   const verified =
     restored || (verify.isSuccess && verify.variables?.accountIdentifier === account);
@@ -66,6 +75,7 @@ export function PaycrestAccountField({
 
   const bankCode = bank?.code ?? null;
   const bankName = bank?.name ?? "";
+  const bankType = bank?.type ?? undefined;
   useEffect(() => {
     onChange(
       bankCode && verified && resolvedName.length >= 2
@@ -74,12 +84,36 @@ export function PaycrestAccountField({
             institutionName: bankName,
             accountIdentifier: account,
             accountName: resolvedName,
+            institutionType: bankType,
           }
         : null
     );
     // Callers pass a state setter, which is stable, so this runs only when the
     // account itself changes.
-  }, [onChange, bankCode, bankName, account, verified, resolvedName]);
+  }, [onChange, bankCode, bankName, bankType, account, verified, resolvedName]);
+
+  // Verify automatically once the identifier looks complete. NGN bank numbers
+  // are a fixed 10 digits and verify at once; other corridors have mixed bank
+  // accounts, mobile numbers and till/paybill references, so wait for a short
+  // pause instead of guessing an exact length. A failed verification does not
+  // loop because verify.variables remembers the attempted pair.
+  useEffect(() => {
+    if (!bank || !account || restored) return;
+    if (
+      verify.variables?.institution === bank.code &&
+      verify.variables?.accountIdentifier === account
+    )
+      return;
+    if (verify.isPending || account.length < minVerifyLength) return;
+    if (isNgn && account.length !== 10) return;
+    const run = () => verify.mutate({ institution: bank.code, accountIdentifier: account });
+    if (isNgn) {
+      run();
+      return;
+    }
+    const timer = setTimeout(run, 600);
+    return () => clearTimeout(timer);
+  }, [bank, account, isNgn, minVerifyLength, restored, verify]);
 
   const pick = (next: PaycrestInstitution) => {
     setRestored(false);
@@ -92,14 +126,13 @@ export function PaycrestAccountField({
   };
 
   const onAccount = (raw: string) => {
-    const next = raw.replace(/\D/g, "").slice(0, ACCOUNT_DIGITS);
+    const next = isNgn
+      ? raw.replace(/\D/g, "").slice(0, 10)
+      : raw.replace(/[^0-9A-Za-z+_-]/g, "").slice(0, 32);
     setRestored(false);
     setAccount(next);
     setManualName("");
     verify.reset();
-    if (bank && next.length === ACCOUNT_DIGITS) {
-      verify.mutate({ institution: bank.code, accountIdentifier: next });
-    }
   };
 
   return (
@@ -171,12 +204,12 @@ export function PaycrestAccountField({
       <div>
         <div className={BOX}>
           <input
-            inputMode="numeric"
+            inputMode={isNgn ? "numeric" : bank?.type === "mobile_money" ? "tel" : "text"}
             value={account}
             disabled={disabled || !bank}
             onChange={(e) => onAccount(e.target.value)}
-            placeholder={t("accountNumber")}
-            aria-label={t("accountNumber")}
+            placeholder={bank?.type === "mobile_money" ? "Mobile money number" : t("accountNumber")}
+            aria-label={bank?.type === "mobile_money" ? "Mobile money number" : t("accountNumber")}
             className={`tnum ${INPUT}`}
           />
           {verify.isPending ? (

@@ -111,15 +111,42 @@ const onrampOrder = {
 let orderStatus = "validated";
 
 function routes(path: string, init?: RequestInit) {
+  if (path === "/api/paycrest/corridors") {
+    return ok([
+      {
+        code: "NGN",
+        name: "Nigerian Naira",
+        symbol: "₦",
+        decimals: 2,
+        onramp: true,
+        offramp: true,
+      },
+      {
+        code: "KES",
+        name: "Kenyan Shilling",
+        symbol: "KSh",
+        decimals: 2,
+        onramp: true,
+        offramp: true,
+      },
+    ]);
+  }
   if (path === "/api/paycrest/institutions/NGN") {
     return ok([
       { code: "GTBINGLA", name: "Guaranty Trust Bank", type: "bank" },
       { code: "OPAYNGPC", name: "OPay", type: "mobile_money" },
     ]);
   }
+  if (path === "/api/paycrest/institutions/KES") {
+    return ok([{ code: "SAFAKEPC", name: "M-Pesa", type: "mobile_money" }]);
+  }
   if (path === "/api/paycrest/verify-account") return ok({ accountName: "ADA OBI" });
   if (path.startsWith("/api/paycrest/rates/USDC/")) {
-    return ok({ buy: null, sell: { rate: "1441.2", providerIds: ["YyPrHKaI"] } });
+    const fiat = path.split("/").at(-1);
+    return ok({
+      buy: null,
+      sell: { rate: fiat === "KES" ? "130" : "1441.2", providerIds: ["YyPrHKaI"] },
+    });
   }
   if (path === "/api/paycrest/orders/offramp") return ok(offrampOrder);
   if (path === "/api/paycrest/orders/onramp") return ok(onrampOrder);
@@ -146,9 +173,8 @@ function renderWith(ui: React.ReactNode) {
 
 async function pickVerifiedAccount() {
   fireEvent.click(screen.getByRole("button", { name: /Select bank/ }));
+  expect(await screen.findByRole("button", { name: "OPay" })).toBeInTheDocument();
   fireEvent.click(await screen.findByRole("button", { name: "Guaranty Trust Bank" }));
-  // Mobile-money institutions are not offered as banks.
-  expect(screen.queryByRole("button", { name: "OPay" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Account number"), { target: { value: "0123456789" } });
   await screen.findByText("ADA OBI");
 }
@@ -297,6 +323,43 @@ describe("PaycrestDepositScreen", () => {
     });
   });
 
+  it("switches deposit to a Kenyan corridor and sends KE KYC with phone", async () => {
+    orderStatus = "initiated";
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    await screen.findByRole("option", { name: /KES/ });
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "KES" } });
+    fireEvent.change(screen.getByLabelText("Amount (KES)"), { target: { value: "5000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Select bank/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "M-Pesa" }));
+    fireEvent.change(screen.getByLabelText("Mobile money number"), {
+      target: { value: "0712345678" },
+    });
+    expect(await screen.findByText("ADA OBI", {}, { timeout: 2000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "1990-04-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(screen.getByLabelText("National ID number"), {
+      target: { value: "12345678" },
+    });
+    fireEvent.change(screen.getByLabelText("Phone number"), {
+      target: { value: "0712345678" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
+    expect(await screen.findByText("KSh50,000")).toBeInTheDocument();
+    expect(bodyOf("/api/paycrest/orders/onramp")).toMatchObject({
+      amount: "5000",
+      currency: "KES",
+      refundAccount: { institution: "SAFAKEPC", accountIdentifier: "0712345678" },
+      kyc: {
+        fullName: "ADA OBI",
+        idType: "nationalID",
+        idNumber: "12345678",
+        phoneE164: "+254712345678",
+      },
+    });
+  });
+
   it("reports the USDC once the order settles and refreshes the Base balance", async () => {
     orderStatus = "settled";
     await fillForm();
@@ -306,6 +369,31 @@ describe("PaycrestDepositScreen", () => {
     await waitFor(() => expect(portfolio.refetchFresh).toHaveBeenCalledWith(["base-mainnet"]));
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(portfolio.refetchFresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("withdraws to Kenyan M-Pesa in KES", async () => {
+    renderWith(<PaycrestWithdrawScreen onBack={vi.fn()} />);
+    await screen.findByRole("option", { name: /KES/ });
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "KES" } });
+    fireEvent.click(screen.getByRole("button", { name: /Select bank/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "M-Pesa" }));
+    fireEvent.change(screen.getByLabelText("Mobile money number"), {
+      target: { value: "0712345678" },
+    });
+    expect(await screen.findByText("ADA OBI", {}, { timeout: 2000 })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Amount (USDC)"), { target: { value: "25" } });
+    expect(await screen.findByText(/You receive about KSh3,250/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await screen.findByText("Paid to your bank");
+    expect(bodyOf("/api/paycrest/orders/offramp")).toMatchObject({
+      amount: "25",
+      currency: "KES",
+      recipient: {
+        institution: "SAFAKEPC",
+        accountIdentifier: "0712345678",
+        metadata: { channel: "Mobile" },
+      },
+    });
   });
 
   it("keeps the button off for anyone under 18", async () => {

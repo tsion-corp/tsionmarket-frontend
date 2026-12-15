@@ -12,6 +12,7 @@ import { useSendToken } from "@/hooks/use-withdraw";
 import {
   paycrestReference,
   useCreatePaycrestOfframp,
+  usePaycrestCorridors,
   usePaycrestOrder,
   usePaycrestQuote,
 } from "@/hooks/use-paycrest";
@@ -19,25 +20,21 @@ import { SETTLE_CHAINS } from "@/lib/deposit";
 import { friendlyError } from "@/lib/errors";
 import { fiatForToken, formatUnits, groupDecimal, parseUnits } from "@/lib/paycrest/amounts";
 import { paycrestProgress, type PaycrestOrder } from "@/lib/paycrest/types";
+import { corridorFor, formatFiatUnits, PAYCREST_CORRIDORS } from "@/lib/paycrest/corridors";
 import {
   PaycrestAccountField,
   type ResolvedAccount,
 } from "@/features/funds/components/paycrest-account-field";
 
 const BASE = SETTLE_CHAINS.base;
-const FIAT = "NGN";
-const FIAT_DECIMALS = 2;
 const AMOUNT_INPUT = /^\d*\.?\d{0,6}$/;
 
-function naira(units: bigint): string {
-  return `₦${groupDecimal(formatUnits(units, FIAT_DECIMALS))}`;
-}
-
-// Withdraw USDC on Base to a Nigerian bank over Paycrest. The user picks and
-// verifies an account, enters a USDC amount (the live sell rate shows the
-// naira estimate), and the app opens an order, then sends exactly the order's
-// amountToTransfer to its receive address. Paycrest pays the bank and the
-// order is polled until it is paid, refunded or expired.
+// Withdraw USDC on Base to a local bank or mobile-money account over Paycrest.
+// The user picks a corridor, picks and verifies an account, enters a USDC
+// amount (the live sell rate shows the local-currency estimate), and the app
+// opens an order, then sends exactly the order's amountToTransfer to its
+// receive address. Paycrest pays the destination and the order is polled until
+// it is paid, refunded or expired.
 export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   const t = useTranslations("paycrest");
   useModalScreen({ back: onBack, fullScreen: true });
@@ -45,13 +42,31 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   const { tokens, refetchFresh } = usePortfolio();
   const { sendToken } = useSendToken();
   const create = useCreatePaycrestOfframp();
+  const corridors = usePaycrestCorridors();
 
+  const [currency, setCurrency] = useState("NGN");
   const [account, setAccount] = useState<ResolvedAccount | null>(null);
   const [amountInput, setAmountInput] = useState("");
   const [order, setOrder] = useState<PaycrestOrder | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+
+  const corridor = corridorFor(currency) ?? PAYCREST_CORRIDORS.NGN;
+  const offrampCurrencies = (corridors.data ?? []).filter((c) => c.offramp);
+  const currencyOptions =
+    offrampCurrencies.length > 0
+      ? offrampCurrencies
+      : [
+          {
+            code: "NGN",
+            name: "Nigerian Naira",
+            symbol: "₦",
+            decimals: 2,
+            onramp: false,
+            offramp: true,
+          },
+        ];
 
   const usdc = tokens.find(
     (tk) => tk.network === BASE.alchemyNetwork && tk.symbol.toUpperCase() === "USDC"
@@ -61,9 +76,11 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   const overBalance = amountUnits > balanceUnits;
   const validAmount = amountUnits > 0n && !overBalance;
 
-  const quote = usePaycrestQuote("USDC", validAmount ? amountInput : null, FIAT);
+  const quote = usePaycrestQuote("USDC", validAmount ? amountInput : null, currency);
   const sell = quote.data?.sell ?? null;
-  const estimate = sell ? fiatForToken(amountUnits, BASE.decimals, sell.rate, FIAT_DECIMALS) : null;
+  const estimate = sell
+    ? fiatForToken(amountUnits, BASE.decimals, sell.rate, corridor.decimals)
+    : null;
 
   const status = usePaycrestOrder(txHash ? (order?.id ?? null) : null, "offramp");
   const live = status.data ?? order;
@@ -86,7 +103,7 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
       const created = await create.mutateAsync({
         amount: formatUnits(amountUnits, BASE.decimals),
         token: "USDC",
-        currency: FIAT,
+        currency,
         rate: sell.rate,
         providerIds: sell.providerIds,
         recipient: {
@@ -95,6 +112,9 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
           accountName: account.accountName,
           // Shown on the bank statement; one fixed label in every locale.
           memo: "Ark withdrawal",
+          ...(currency === "KES" && account.institutionType === "mobile_money"
+            ? { metadata: { channel: "Mobile" as const } }
+            : {}),
         },
         reference: paycrestReference("offramp"),
       });
@@ -144,7 +164,7 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
 
   if (txHash && live) {
     const progress = paycrestProgress(live.status, "offramp");
-    const amount = estimate !== null ? naira(estimate) : "";
+    const amount = estimate !== null ? formatFiatUnits(estimate, currency) : "";
     const title =
       progress === "paid"
         ? t("withdrawPaidTitle")
@@ -209,7 +229,39 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
     <div>
       <SheetNav title={t("withdrawTitle")} subtitle={t("withdrawSubtitle")} />
       <div className="mt-6">
-        <PaycrestAccountField currency={FIAT} onChange={setAccount} disabled={submitting} />
+        <label
+          htmlFor="paycrest-withdraw-currency"
+          className="mb-1.5 block text-[12px] font-medium tracking-[0.02em] text-white/45 uppercase"
+        >
+          Currency
+        </label>
+        <select
+          id="paycrest-withdraw-currency"
+          aria-label="Currency"
+          value={currency}
+          disabled={submitting}
+          onChange={(e) => {
+            setCurrency(e.target.value);
+            setAccount(null);
+            setAmountInput("");
+            setFeedback(null);
+          }}
+          className="focus:border-accent/45 w-full cursor-pointer rounded-2xl border border-white/15 bg-[#1b1b1b] px-4 py-3.5 font-sans text-[14px] text-white outline-none"
+        >
+          {currencyOptions.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code} — {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="mt-4">
+        <PaycrestAccountField
+          key={currency}
+          currency={currency}
+          onChange={setAccount}
+          disabled={submitting}
+        />
       </div>
 
       <div className="mt-5 rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 pt-4 pb-5">
@@ -249,9 +301,13 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
             <span className="text-down">{t("quoteFailed")}</span>
           ) : (
             <span className="flex justify-between gap-3">
-              <span>{t("youReceive", { amount: estimate !== null ? naira(estimate) : "" })}</span>
+              <span>
+                {t("youReceive", {
+                  amount: estimate !== null ? formatFiatUnits(estimate, currency) : "",
+                })}
+              </span>
               <span className="tnum text-white/45">
-                {t("rateLine", { rate: `₦${groupDecimal(sell.rate)}` })}
+                {t("rateLine", { rate: `${corridor.symbol}${groupDecimal(sell.rate)}` })}
               </span>
             </span>
           )}

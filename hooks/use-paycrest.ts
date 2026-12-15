@@ -14,6 +14,7 @@ import {
   type PaycrestQuote,
   type PaycrestToken,
 } from "@/lib/paycrest/types";
+import type { PaycrestCorridorAvailability } from "@/lib/paycrest/corridors";
 import { isDecimalString } from "@/lib/paycrest/amounts";
 
 // Client hooks over the Paycrest proxy (/api/paycrest). The proxy validates
@@ -21,6 +22,20 @@ import { isDecimalString } from "@/lib/paycrest/amounts";
 // unwrap the { success, data | error } envelope.
 
 const POLL_MS = 5_000;
+
+/** Currencies Paycrest currently quotes for deposits and withdrawals. */
+export function usePaycrestCorridors() {
+  return useQuery<PaycrestCorridorAvailability[]>({
+    queryKey: ["paycrest-corridors"],
+    staleTime: 60 * 1000,
+    retry: 1,
+    queryFn: async () =>
+      unwrap<PaycrestCorridorAvailability[]>(
+        await apiFetch("/api/paycrest/corridors"),
+        "Could not load supported currencies"
+      ),
+  });
+}
 
 /** The banks and mobile wallets Paycrest pays out to for one currency. */
 export function usePaycrestInstitutions(currency: string, enabled = true) {

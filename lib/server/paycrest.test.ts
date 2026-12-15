@@ -255,9 +255,41 @@ describe("onramp orders", () => {
 
   it("refuses a corridor it cannot take KYC for, before calling Paycrest", async () => {
     await expect(
-      createPaycrestOnrampOrder({ ...request, currency: "KES" }, WALLET)
+      createPaycrestOnrampOrder({ ...request, currency: "XAF" }, WALLET)
     ).rejects.toMatchObject({ status: 400 });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("builds Kenyan KYC with KE issuer and the required payment phone", async () => {
+    vi.mocked(fetch).mockReturnValue(respond({ status: "success", data: onrampOrder }, 201));
+    await createPaycrestOnrampOrder(
+      {
+        ...request,
+        currency: "KES",
+        amount: "5000",
+        refundAccount: {
+          institution: "SAFAKEPC",
+          accountIdentifier: "0712345678",
+          accountName: "Ada Obi",
+        },
+        kyc: {
+          fullName: "Ada Obi",
+          birthDate: "1990-04-12",
+          idType: "nationalID",
+          idNumber: "12345678",
+          phoneE164: "+254712345678",
+        },
+      },
+      WALLET
+    );
+    const body = lastCall().body;
+    expect(body.source.currency).toBe("KES");
+    expect(body.source.kyc.personDetails.idDocument).toEqual({
+      type: "nationalID",
+      number: "12345678",
+      issuerCountry: "KE",
+    });
+    expect(body.source.kyc.personDetails.contact).toEqual({ phoneE164: "+254712345678" });
   });
 });
 

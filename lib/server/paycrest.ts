@@ -10,6 +10,7 @@ import {
   type PaycrestOrder,
   type PaycrestQuote,
 } from "@/lib/paycrest/types";
+import { corridorFor, PAYCREST_CORRIDORS, PAYCREST_CURRENCY_CODES } from "@/lib/paycrest/corridors";
 
 // Server-only client for Paycrest's v2 Sender API, the bank rail for both
 // directions (see docs/adr/ADR-2026-11-24-paycrest-ramping.md). Paycrest is a
@@ -137,6 +138,52 @@ export async function getPaycrestCurrencies(): Promise<PaycrestCurrency[]> {
   }));
 }
 
+const marketsSchema = z.object({
+  book: z.array(
+    z
+      .object({
+        side: z.enum(["buy", "sell"]),
+        token: z.string(),
+        network: z.string(),
+        fiat: z.string(),
+      })
+      .passthrough()
+  ),
+});
+
+export interface PaycrestCorridor {
+  code: string;
+  name: string;
+  symbol: string;
+  decimals: number;
+  /** Live fiat→crypto liquidity for USDC on Base (deposit). */
+  onramp: boolean;
+  /** Live crypto→fiat liquidity for USDC on Base (withdrawal). */
+  offramp: boolean;
+}
+
+/** Currencies joined with Paycrest's live USDC/Base orderbook availability. */
+export async function getPaycrestCorridors(): Promise<PaycrestCorridor[]> {
+  const [currencies, markets] = await Promise.all([
+    getPaycrestCurrencies(),
+    call("markets", { revalidate: 60 }).then((data) => parse(marketsSchema, data, "markets")),
+  ]);
+  const onramp = new Set<string>();
+  const offramp = new Set<string>();
+  for (const row of markets.book) {
+    if (row.token !== "USDC" || row.network !== PAYCREST_NETWORK) continue;
+    if (!PAYCREST_CORRIDORS[row.fiat]) continue;
+    (row.side === "buy" ? onramp : offramp).add(row.fiat);
+  }
+  return currencies
+    .filter((currency) => Boolean(PAYCREST_CORRIDORS[currency.code]))
+    .map((currency) => ({
+      ...currency,
+      onramp: onramp.has(currency.code),
+      offramp: offramp.has(currency.code),
+    }));
+}
+
 const institutionSchema = z.object({ code: z.string(), name: z.string(), type: z.string() });
 
 export async function getPaycrestInstitutions(currency: string): Promise<PaycrestInstitution[]> {
@@ -261,11 +308,10 @@ function toOrder(raw: z.infer<typeof orderSchema>): PaycrestOrder {
   };
 }
 
-// The issuing country for the ID documents each onramp corridor accepts.
-const KYC_ISSUER: Record<string, string> = { NGN: "NG" };
-
-/** Fiat currencies the onramp can take KYC for today. */
-export const ONRAMP_CURRENCIES = Object.keys(KYC_ISSUER);
+/** Fiat currencies the app can build an onramp KYC payload for. */
+export const ONRAMP_CURRENCIES = PAYCREST_CURRENCY_CODES;
+/** Fiat currencies the app can build an offramp payout for. */
+export const OFFRAMP_CURRENCIES = PAYCREST_CURRENCY_CODES;
 
 function requireDeposit(order: PaycrestOrder, kind: PaycrestDeposit["kind"]): PaycrestOrder {
   // A new order without somewhere to pay is useless to the user, and paying a
@@ -322,8 +368,8 @@ export async function createPaycrestOnrampOrder(
   input: OnrampOrderRequest,
   recipientAddress: string
 ): Promise<PaycrestOrder> {
-  const issuerCountry = KYC_ISSUER[input.currency];
-  if (!issuerCountry) {
+  const corridor = corridorFor(input.currency);
+  if (!corridor) {
     throw new PaycrestError(`Deposits in ${input.currency} are not supported`, 400, "UPSTREAM");
   }
   const body = {
@@ -341,7 +387,12 @@ export async function createPaycrestOnrampOrder(
         personDetails: {
           fullName: input.kyc.fullName,
           birthDate: input.kyc.birthDate,
-          idDocument: { type: input.kyc.idType, number: input.kyc.idNumber, issuerCountry },
+          idDocument: {
+            type: input.kyc.idType,
+            number: input.kyc.idNumber,
+            issuerCountry: corridor.countryCode,
+          },
+          ...(input.kyc.phoneE164 ? { contact: { phoneE164: input.kyc.phoneE164 } } : {}),
         },
       },
     },

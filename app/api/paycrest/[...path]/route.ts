@@ -4,16 +4,20 @@ import { getRequestIdentity, verifyRequest } from "@/lib/server/auth";
 import {
   createPaycrestOfframpOrder,
   createPaycrestOnrampOrder,
+  getPaycrestCorridors,
   getPaycrestCurrencies,
   getPaycrestInstitutions,
   getPaycrestOrder,
   getPaycrestQuote,
+  OFFRAMP_CURRENCIES,
   ONRAMP_CURRENCIES,
   PaycrestError,
   verifyPaycrestAccount,
 } from "@/lib/server/paycrest";
 import { parseUnits } from "@/lib/paycrest/amounts";
-import { PAYCREST_TOKENS } from "@/lib/paycrest/types";
+import { PAYCREST_TOKENS, type PaycrestIdType } from "@/lib/paycrest/types";
+import { corridorFor } from "@/lib/paycrest/corridors";
+import { isValidIdNumber, normalizeCorridorPhone } from "@/lib/paycrest/kyc";
 
 // The browser's only door to Paycrest (docs/adr/ADR-2026-11-24-paycrest-ramping.md).
 // Rates, currencies and bank lists are public. Account checks and orders need
@@ -29,7 +33,7 @@ const FIAT_DECIMALS = 2;
 const currencyCode = z.string().regex(/^[A-Z]{3}$/);
 const decimalText = z.string().regex(/^\d+(\.\d+)?$/);
 const institution = z.string().regex(/^[A-Z0-9]{4,16}$/);
-const accountIdentifier = z.string().regex(/^[0-9A-Za-z+-]{4,32}$/);
+const accountIdentifier = z.string().regex(/^[0-9A-Za-z+_-]{4,32}$/);
 const accountName = z.string().trim().min(2).max(120);
 const reference = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
@@ -44,7 +48,7 @@ const offrampBody = z
   .object({
     amount: amountIn(TOKEN_DECIMALS),
     token: z.enum(PAYCREST_TOKENS),
-    currency: currencyCode,
+    currency: currencyCode.refine((c) => OFFRAMP_CURRENCIES.includes(c), "Unsupported currency"),
     rate: decimalText.optional(),
     providerIds: z
       .array(z.string().regex(/^[A-Za-z]{8}$/))
@@ -56,11 +60,20 @@ const offrampBody = z
         accountIdentifier,
         accountName,
         memo: z.string().trim().min(1).max(140),
+        metadata: z
+          .object({
+            channel: z.enum(["Mobile", "Till", "Paybill"]).optional(),
+            businessNumber: z.string().trim().min(1).max(32).optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
     reference,
   })
   .strict();
+
+const ID_TYPES = ["BVN", "nationalID", "passport", "driverLicense"] as const;
 
 const onrampBody = z
   .object({
@@ -72,14 +85,46 @@ const onrampBody = z
       .object({
         fullName: accountName,
         birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        idType: z.enum(["BVN", "nationalID"]),
-        // NGN's BVN and NIN are both 11 digits, the only corridor taken today.
-        idNumber: z.string().regex(/^\d{11}$/),
+        idType: z.enum(ID_TYPES),
+        idNumber: z
+          .string()
+          .trim()
+          .min(4)
+          .max(32)
+          .regex(/^[A-Za-z0-9-]+$/),
+        phoneE164: z
+          .string()
+          .regex(/^\+[1-9]\d{7,14}$/)
+          .optional(),
       })
       .strict(),
     reference,
   })
-  .strict();
+  .strict()
+  .superRefine((body, ctx) => {
+    const corridor = corridorFor(body.currency);
+    if (!corridor) return;
+    const kyc = body.kyc;
+    if (!isValidIdNumber(body.currency, kyc.idType as PaycrestIdType, kyc.idNumber)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["kyc", "idNumber"],
+        message: "Invalid KYC document",
+      });
+    }
+    if (corridor.phoneRequired) {
+      if (
+        !kyc.phoneE164 ||
+        normalizeCorridorPhone(body.currency, kyc.phoneE164) !== kyc.phoneE164
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["kyc", "phoneE164"],
+          message: "Invalid phone number",
+        });
+      }
+    }
+  });
 
 const verifyBody = z.object({ institution, accountIdentifier }).strict();
 
@@ -131,6 +176,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
   try {
     if (path.length === 1 && path[0] === "currencies") {
       return ok(await getPaycrestCurrencies(), 600);
+    }
+    if (path.length === 1 && path[0] === "corridors") {
+      return ok(await getPaycrestCorridors(), 60);
     }
     if (path.length === 2 && path[0] === "institutions") {
       if (!currencyCode.safeParse(path[1]).success)

@@ -110,12 +110,17 @@ export interface OfframpOrderRequest {
     accountIdentifier: string;
     accountName: string;
     memo: string;
+    /** KES mobile-money channel; Mobile is the default for phone numbers. */
+    metadata?: {
+      channel?: "Mobile" | "Till" | "Paybill";
+      businessNumber?: string;
+    };
   };
   /** Client idempotency key, reused verbatim on retry. */
   reference: string;
 }
 
-export type PaycrestIdType = "BVN" | "nationalID";
+export type PaycrestIdType = "BVN" | "nationalID" | "passport" | "driverLicense";
 
 /** Body the browser posts to /api/paycrest/orders/onramp. */
 export interface OnrampOrderRequest {
@@ -135,6 +140,8 @@ export interface OnrampOrderRequest {
     birthDate: string;
     idType: PaycrestIdType;
     idNumber: string;
+    /** E.164 phone; required for KES on-ramp payment prompts. */
+    phoneE164?: string;
   };
   reference: string;
 }

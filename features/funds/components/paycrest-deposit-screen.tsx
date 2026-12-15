@@ -8,7 +8,12 @@ import { CheckIcon, CopyIcon } from "@/components/ui/icons";
 import { FormFeedback, asError, type Feedback } from "@/components/ui/form-feedback";
 import { useAuthSession } from "@/hooks/use-auth-session";
 import { usePortfolio } from "@/hooks/use-portfolio";
-import { paycrestReference, useCreatePaycrestOnramp, usePaycrestOrder } from "@/hooks/use-paycrest";
+import {
+  paycrestReference,
+  useCreatePaycrestOnramp,
+  usePaycrestCorridors,
+  usePaycrestOrder,
+} from "@/hooks/use-paycrest";
 import { copyText } from "@/lib/clipboard";
 import { friendlyError } from "@/lib/errors";
 import { formatUnits, groupDecimal, parseUnits } from "@/lib/paycrest/amounts";
@@ -18,17 +23,21 @@ import {
   type PaycrestIdType,
   type PaycrestOrder,
 } from "@/lib/paycrest/types";
-import { isAdult } from "@/lib/paycrest/kyc";
+import {
+  corridorFor,
+  defaultIdType,
+  formatFiatText,
+  idTypeLabel,
+  PAYCREST_CORRIDORS,
+} from "@/lib/paycrest/corridors";
+import { isAdult, isValidIdNumber, normalizeCorridorPhone } from "@/lib/paycrest/kyc";
 import { DateField } from "@/features/funds/components/kyc/date-field";
 import {
   PaycrestAccountField,
   type ResolvedAccount,
 } from "@/features/funds/components/paycrest-account-field";
 
-const FIAT = "NGN";
-const FIAT_DECIMALS = 2;
 const AMOUNT_INPUT = /^\d*\.?\d{0,2}$/;
-const ID_DIGITS = 11; // BVN and NIN
 
 const BOX =
   "focus-within:border-accent/45 flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#1b1b1b] px-4 py-3.5 transition-colors";
@@ -41,21 +50,25 @@ type DepositStep = 1 | 2 | 3 | 4;
 
 interface DepositDraft {
   step: DepositStep;
+  currency: string;
   amountInput: string;
   account: ResolvedAccount | null;
   birthDate: string;
   idType: PaycrestIdType;
   idNumber: string;
+  phone: string;
   order: PaycrestOrder | null;
 }
 
 const EMPTY_DRAFT: DepositDraft = {
   step: 1,
+  currency: "NGN",
   amountInput: "",
   account: null,
   birthDate: "",
   idType: "BVN",
   idNumber: "",
+  phone: "",
   order: null,
 };
 
@@ -65,11 +78,19 @@ function readDraft(): DepositDraft {
     const raw = window.sessionStorage.getItem(DRAFT_KEY);
     if (!raw) return EMPTY_DRAFT;
     const parsed = JSON.parse(raw) as Partial<DepositDraft>;
+    const currency = parsed.currency && corridorFor(parsed.currency) ? parsed.currency : "NGN";
+    const corridor = corridorFor(currency) ?? PAYCREST_CORRIDORS.NGN;
+    const idType =
+      parsed.idType && corridor.idTypes.includes(parsed.idType)
+        ? parsed.idType
+        : defaultIdType(currency);
     return {
       ...EMPTY_DRAFT,
       ...parsed,
       step: parsed.step && parsed.step >= 1 && parsed.step <= 4 ? parsed.step : 1,
-      idType: parsed.idType === "nationalID" ? "nationalID" : "BVN",
+      currency,
+      idType,
+      phone: typeof parsed.phone === "string" ? parsed.phone : "",
       account: parsed.account ?? null,
       order: parsed.order ?? null,
     };
@@ -86,27 +107,41 @@ function writeDraft(draft: DepositDraft): void {
   }
 }
 
-function naira(text: string): string {
-  return `₦${groupDecimal(text)}`;
-}
-
-// Add USDC on Base from a Nigerian bank over Paycrest. Paycrest requires the
-// customer's KYC on every deposit: the verified name on their own refund
-// account is the KYC full name (Paycrest rejects a mismatch anyway), plus date
-// of birth and BVN or NIN. They are sent with the order and kept in the
-// browser draft so a refresh does not erase an in-progress funding flow.
-// The order returns a virtual account; the user pays the exact amount into it
-// and the USDC arrives in their wallet.
+// Add USDC on Base from a local bank or mobile-money account over Paycrest.
+// Paycrest requires the customer's KYC on every deposit: the verified name on
+// their own refund account is the KYC full name (Paycrest rejects a mismatch
+// anyway), plus date of birth and the corridor's identity document. They are
+// sent with the order and kept in the browser draft so a refresh does not
+// erase an in-progress funding flow. The order returns a virtual account or
+// payment request; the user pays the exact amount into it and the USDC arrives
+// in their wallet.
 export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
   const t = useTranslations("paycrest");
   useModalScreen({ back: onBack, fullScreen: true });
   const { evmAddress } = useAuthSession();
   const { refetchFresh } = usePortfolio();
   const create = useCreatePaycrestOnramp();
+  const corridors = usePaycrestCorridors();
   const [draft, setDraft] = useState<DepositDraft>(readDraft);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   useEffect(() => writeDraft(draft), [draft]);
+
+  const corridor = corridorFor(draft.currency) ?? PAYCREST_CORRIDORS.NGN;
+  const onrampCurrencies = (corridors.data ?? []).filter((c) => c.onramp);
+  const currencyOptions =
+    onrampCurrencies.length > 0
+      ? onrampCurrencies
+      : [
+          {
+            code: "NGN",
+            name: "Nigerian Naira",
+            symbol: "₦",
+            decimals: 2,
+            onramp: true,
+            offramp: false,
+          },
+        ];
 
   const update = useCallback((next: Partial<DepositDraft>) => {
     setDraft((current) => ({ ...current, ...next }));
@@ -119,28 +154,54 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
   const status = usePaycrestOrder(draft.order?.id ?? null, "onramp");
   const live = status.data ?? draft.order;
 
-  const amountUnits = parseUnits(draft.amountInput || "0", FIAT_DECIMALS) ?? 0n;
+  const amountUnits = parseUnits(draft.amountInput || "0", corridor.decimals) ?? 0n;
   const adult = isAdult(draft.birthDate);
-  const idValid = draft.idNumber.length === ID_DIGITS;
+  const idValid = isValidIdNumber(draft.currency, draft.idType, draft.idNumber);
+  const phoneE164 = corridor.phoneRequired
+    ? normalizeCorridorPhone(draft.currency, draft.phone)
+    : null;
+  const phoneValid = !corridor.phoneRequired || phoneE164 !== null;
   const ready =
     amountUnits > 0n &&
     Boolean(draft.account) &&
     adult &&
     idValid &&
+    phoneValid &&
     Boolean(evmAddress) &&
     !create.isPending;
+
+  const changeCurrency = (next: string) => {
+    setFeedback(null);
+    update({
+      currency: next,
+      amountInput: "",
+      account: null,
+      idType: defaultIdType(next),
+      idNumber: "",
+      phone: "",
+      order: null,
+      step: 1,
+    });
+  };
 
   const submit = async () => {
     if (!ready || !draft.account) {
       setFeedback(asError(t("createFailed")));
       return;
     }
+    const normalizedPhone = corridor.phoneRequired
+      ? normalizeCorridorPhone(draft.currency, draft.phone)
+      : null;
+    if (corridor.phoneRequired && !normalizedPhone) {
+      setFeedback(asError("Enter a valid phone number for this country."));
+      return;
+    }
     setFeedback(null);
     try {
       const created = await create.mutateAsync({
-        amount: formatUnits(amountUnits, FIAT_DECIMALS),
+        amount: formatUnits(amountUnits, corridor.decimals),
         token: "USDC",
-        currency: FIAT,
+        currency: draft.currency,
         refundAccount: {
           institution: draft.account.institution,
           accountIdentifier: draft.account.accountIdentifier,
@@ -151,6 +212,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
           birthDate: draft.birthDate,
           idType: draft.idType,
           idNumber: draft.idNumber,
+          ...(normalizedPhone ? { phoneE164: normalizedPhone } : {}),
         },
         reference: paycrestReference("onramp"),
       });
@@ -180,6 +242,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
     return (
       <DepositInstructions
         deposit={deposit}
+        currency={draft.currency}
         progress={liveProgress ?? paycrestProgress(live.status, "onramp")}
         statusError={status.isError}
         usdc={live.amount}
@@ -201,13 +264,13 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
         ? Boolean(draft.account)
         : draft.step === 3
           ? adult
-          : idValid;
+          : idValid && phoneValid;
 
   return (
     <div className="pb-2">
       <SheetNav
         title={t("depositTitle")}
-        subtitle="Add money from your bank account."
+        subtitle="Add money from your bank or mobile money account."
         onBack={draft.step === 1 ? onBack : goBack}
       />
       <div className="mb-6 flex items-center gap-2" aria-label={`Step ${draft.step} of 4`}>
@@ -224,14 +287,38 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
       {draft.step === 1 ? (
         <Step
           title="How much do you want to add?"
-          body="Choose the amount you want to send from your bank account."
+          body="Choose the amount you want to send from your bank or mobile money account."
         >
+          <div className="mb-4">
+            <label
+              htmlFor="paycrest-deposit-currency"
+              className="mb-1.5 block text-[12px] font-medium tracking-[0.02em] text-white/45 uppercase"
+            >
+              Currency
+            </label>
+            <select
+              id="paycrest-deposit-currency"
+              aria-label="Currency"
+              value={draft.currency}
+              disabled={create.isPending}
+              onChange={(e) => changeCurrency(e.target.value)}
+              className="focus:border-accent/45 w-full cursor-pointer rounded-2xl border border-white/15 bg-[#1b1b1b] px-4 py-3.5 font-sans text-[14px] text-white outline-none"
+            >
+              {currencyOptions.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} — {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 pt-4 pb-5">
-            <div className="mb-3 text-[13.5px] font-medium text-white/50">Amount (NGN)</div>
+            <div className="mb-3 text-[13.5px] font-medium text-white/50">
+              Amount ({draft.currency})
+            </div>
             <input
               inputMode="decimal"
               value={draft.amountInput}
-              aria-label="Amount (NGN)"
+              aria-label={`Amount (${draft.currency})`}
               disabled={create.isPending}
               onChange={(e) => {
                 const raw = e.target.value.replace(/,/g, "");
@@ -247,13 +334,16 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
         </Step>
       ) : draft.step === 2 ? (
         <Step
-          title="Your bank account"
+          title="Your bank or mobile money account"
           body="Use an account that belongs to you so your payment can be matched safely."
         >
           <div className="rounded-2xl border border-white/12 bg-[#1b1b1b] p-4">
-            <div className="mb-3 text-[13px] font-medium text-white/70">Your bank account</div>
+            <div className="mb-3 text-[13px] font-medium text-white/70">
+              Your bank or mobile money account
+            </div>
             <PaycrestAccountField
-              currency={FIAT}
+              key={draft.currency}
+              currency={draft.currency}
               initialAccount={draft.account}
               onChange={handleAccountChange}
               disabled={create.isPending}
@@ -276,12 +366,16 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
         </Step>
       ) : (
         <Step
-          title="Your BVN or NIN"
-          body="Choose one and enter the number linked to your identity."
+          title={draft.currency === "NGN" ? "Your BVN or NIN" : "Your identity document"}
+          body={
+            draft.currency === "NGN"
+              ? "Choose one and enter the number linked to your identity."
+              : "Choose a document and enter the number linked to your identity."
+          }
         >
           <div className="flex flex-col gap-3">
             <div className="flex gap-2" role="radiogroup" aria-label="ID type">
-              {(["BVN", "nationalID"] as const).map((type) => (
+              {corridor.idTypes.map((type) => (
                 <button
                   key={type}
                   type="button"
@@ -295,24 +389,72 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
                       : undefined
                   }
                 >
-                  {type === "BVN" ? "BVN" : "NIN"}
+                  {idTypeLabel(draft.currency, type)}
                 </button>
               ))}
             </div>
             <label className={BOX}>
               <input
-                inputMode="numeric"
+                inputMode={draft.currency === "NGN" ? "numeric" : "text"}
                 autoComplete="off"
                 value={draft.idNumber}
                 disabled={create.isPending}
-                onChange={(e) =>
-                  update({ idNumber: e.target.value.replace(/\D/g, "").slice(0, ID_DIGITS) })
+                onChange={(e) => {
+                  const next =
+                    draft.currency === "NGN"
+                      ? e.target.value.replace(/\D/g, "").slice(0, 11)
+                      : e.target.value.replace(/[^A-Za-z0-9-]/g, "").slice(0, 32);
+                  update({ idNumber: next });
+                }}
+                placeholder={
+                  draft.currency === "NGN"
+                    ? draft.idType === "BVN"
+                      ? "11-digit BVN"
+                      : "11-digit NIN"
+                    : `${idTypeLabel(draft.currency, draft.idType)} number`
                 }
-                placeholder={draft.idType === "BVN" ? "11-digit BVN" : "11-digit NIN"}
-                aria-label={draft.idType === "BVN" ? "11-digit BVN" : "11-digit NIN"}
+                aria-label={
+                  draft.currency === "NGN"
+                    ? draft.idType === "BVN"
+                      ? "11-digit BVN"
+                      : "11-digit NIN"
+                    : `${idTypeLabel(draft.currency, draft.idType)} number`
+                }
                 className={`tnum ${INPUT}`}
               />
             </label>
+            {corridor.phoneRequired ? (
+              <div>
+                <div className="mb-1.5 text-[12px] font-medium tracking-[0.02em] text-white/45 uppercase">
+                  Phone number <span className="text-accent">*</span>
+                </div>
+                <label className={BOX}>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={draft.phone}
+                    disabled={create.isPending}
+                    onChange={(e) =>
+                      update({
+                        phone: e.target.value.replace(/[^\d+]/g, "").slice(0, 16),
+                      })
+                    }
+                    placeholder="+254712345678"
+                    aria-label="Phone number"
+                    className={`tnum ${INPUT}`}
+                  />
+                </label>
+                <p className="mt-1.5 text-[12px] text-white/45">
+                  Paycrest sends the payment prompt to this mobile number.
+                </p>
+                {draft.phone && !phoneValid ? (
+                  <span className="text-down mt-1.5 block text-[12px]">
+                    Enter a valid Kenyan phone number, e.g. 0712345678 or +254712345678.
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </Step>
       )}
@@ -386,12 +528,14 @@ function CopyRow({ label, value, display }: { label: string; value: string; disp
 
 function DepositInstructions({
   deposit,
+  currency,
   progress,
   statusError,
   usdc,
   onFinish,
 }: {
   deposit: PaycrestFiatDeposit;
+  currency: string;
   progress: ReturnType<typeof paycrestProgress>;
   statusError: boolean;
   usdc: string;
@@ -447,7 +591,7 @@ function DepositInstructions({
         <CopyRow
           label={t("payAmount")}
           value={deposit.amountToTransfer}
-          display={naira(deposit.amountToTransfer)}
+          display={formatFiatText(deposit.amountToTransfer, currency)}
         />
         <CopyRow label={t("payAccountNumber")} value={deposit.accountIdentifier} />
         <CopyRow label={t("payBank")} value={deposit.institution} />
