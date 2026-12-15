@@ -20,6 +20,13 @@ import {
 export const PAYCREST_BASE_URL = "https://api.paycrest.io/v2";
 const TIMEOUT_MS = 20_000;
 
+// Our markup on every Paycrest order. Paycrest adds it to the customer's
+// amount and settles it on-chain in USDC to the fee address configured on the
+// sender profile. The customer also covers network gas so the fee is not
+// consumed by transactionFee.
+export const PAYCREST_SENDER_FEE_PERCENT = "2";
+const PAYCREST_TRANSACTION_FEE_PAYER = "customer";
+
 /** An error Paycrest itself returned, or a response we could not parse. */
 export class PaycrestError extends Error {
   constructor(
@@ -284,6 +291,8 @@ export async function createPaycrestOfframpOrder(
   const body = {
     amount: input.amount,
     ...(input.rate ? { rate: input.rate } : {}),
+    senderFeePercent: PAYCREST_SENDER_FEE_PERCENT,
+    transactionFeePayer: PAYCREST_TRANSACTION_FEE_PAYER,
     reference: input.reference,
     source: {
       type: "crypto",
@@ -320,6 +329,8 @@ export async function createPaycrestOnrampOrder(
   const body = {
     amount: input.amount,
     amountIn: "fiat",
+    senderFeePercent: PAYCREST_SENDER_FEE_PERCENT,
+    transactionFeePayer: PAYCREST_TRANSACTION_FEE_PAYER,
     reference: input.reference,
     source: {
       type: "fiat",

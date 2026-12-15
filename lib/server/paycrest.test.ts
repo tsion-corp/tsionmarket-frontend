@@ -145,6 +145,8 @@ describe("offramp orders", () => {
     expect(body).toEqual({
       amount: "100",
       rate: "1441.2",
+      senderFeePercent: "2",
+      transactionFeePayer: "customer",
       reference: "offramp-abc12345",
       source: { type: "crypto", currency: "USDC", network: "base", refundAddress: WALLET },
       destination: {
@@ -222,6 +224,8 @@ describe("onramp orders", () => {
     expect(lastCall().body).toEqual({
       amount: "50000",
       amountIn: "fiat",
+      senderFeePercent: "2",
+      transactionFeePayer: "customer",
       reference: "onramp-abc12345",
       source: {
         type: "fiat",
