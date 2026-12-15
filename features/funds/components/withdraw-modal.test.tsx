@@ -15,7 +15,9 @@ vi.mock("@/features/funds/components/bank-withdraw-screen", () => ({
   BankWithdrawScreen: () => <div>bank screen</div>,
 }));
 vi.mock("@/features/funds/components/paycrest-withdraw-screen", () => ({
-  PaycrestWithdrawScreen: () => <div>paycrest bank screen</div>,
+  PaycrestWithdrawScreen: ({ onSuccess }: { onBack: () => void; onSuccess?: () => void }) => (
+    <button onClick={onSuccess}>paycrest bank screen</button>
+  ),
 }));
 
 const flag = vi.hoisted(() => ({ enabled: false, rail: "paycrest" }));
@@ -71,6 +73,14 @@ describe("WithdrawModal bank rail", () => {
     renderModal();
     fireEvent.click(screen.getByRole("button", { name: /To bank/ }));
     expect(screen.getByText("paycrest bank screen")).toBeInTheDocument();
+  });
+
+  it("closes the entire withdrawal sheet when the bank payout succeeds", () => {
+    flag.enabled = true;
+    const onClose = renderModal();
+    fireEvent.click(screen.getByRole("button", { name: /To bank/ }));
+    fireEvent.click(screen.getByRole("button", { name: "paycrest bank screen" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to the previous screen when the rail is switched back", () => {

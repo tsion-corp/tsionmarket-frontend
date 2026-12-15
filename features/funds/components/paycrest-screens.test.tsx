@@ -65,6 +65,7 @@ vi.mock("@/features/funds/components/kyc/date-field", () => ({
 
 import { PaycrestWithdrawScreen } from "./paycrest-withdraw-screen";
 import { PaycrestDepositScreen } from "./paycrest-deposit-screen";
+import { GlobalSuccessModal, hideGlobalSuccessModal } from "@/components/ui/global-success-modal";
 
 function ok(data: unknown) {
   return new Response(JSON.stringify({ success: true, data }), { status: 200 });
@@ -191,7 +192,10 @@ beforeEach(() => {
   orderStatus = "validated";
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  hideGlobalSuccessModal();
+});
 
 describe("PaycrestWithdrawScreen", () => {
   it("opens an order and sends exactly amountToTransfer to the receive address", async () => {
@@ -226,6 +230,65 @@ describe("PaycrestWithdrawScreen", () => {
         tokenAddress: SETTLE_CHAINS.base.usdc,
       })
     );
+  });
+
+  it("keeps the order and retries the same transfer when the wallet send fails", async () => {
+    orderStatus = "initiated";
+    sendToken.mockRejectedValueOnce(new Error("Wallet is locked"));
+    renderWith(<PaycrestWithdrawScreen onBack={vi.fn()} onSuccess={vi.fn()} />);
+    await pickVerifiedAccount();
+
+    fireEvent.change(screen.getByLabelText("Amount (USDC)"), { target: { value: "25" } });
+    await screen.findByText("You receive about ₦36,030");
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    expect(await screen.findByText("Transfer not sent")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try sending again" })).toBeInTheDocument();
+    expect(sendToken).toHaveBeenCalledTimes(1);
+    // Polling starts from the order id even before a tx hash exists.
+    await waitFor(() =>
+      expect(apiFetch.mock.calls.some(([path]) => path === "/api/paycrest/orders/off-1")).toBe(true)
+    );
+
+    sendToken.mockResolvedValueOnce("0xsecondhash");
+    fireEvent.click(screen.getByRole("button", { name: "Try sending again" }));
+    await waitFor(() => expect(sendToken).toHaveBeenCalledTimes(2));
+    expect(
+      apiFetch.mock.calls.filter(([path]) => path === "/api/paycrest/orders/offramp")
+    ).toHaveLength(1);
+    expect(sendToken.mock.calls[1][0]).toMatchObject({
+      to: RECEIVE,
+      amount: 25_620_000n,
+    });
+  });
+
+  it("closes the sheet and shows the app-level bank success modal when paid", async () => {
+    orderStatus = "validated";
+    const onBack = vi.fn();
+    const onSuccess = vi.fn();
+    renderWith(
+      <>
+        <PaycrestWithdrawScreen onBack={onBack} onSuccess={onSuccess} />
+        <GlobalSuccessModal />
+      </>
+    );
+    await pickVerifiedAccount();
+
+    fireEvent.change(screen.getByLabelText("Amount (USDC)"), { target: { value: "25" } });
+    await screen.findByText("You receive about ₦36,030");
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onBack).not.toHaveBeenCalled();
+    expect(await screen.findByRole("dialog", { name: /Money sent/ })).toBeInTheDocument();
+    expect(
+      screen.getByText("Your money has been sent to your local bank. Kindly enjoy your money.")
+    ).toBeInTheDocument();
+    expect(screen.getByText(/₦36,030 sent to your bank/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("sends nothing when the fees take the transfer past the balance", async () => {

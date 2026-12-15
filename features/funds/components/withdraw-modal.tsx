@@ -19,7 +19,7 @@ export function WithdrawModal({ onClose }: { onClose: () => void }) {
   if (step === "crypto") return <CryptoWithdrawScreen onBack={back} />;
   if (step === "bank") {
     return BANK_RAIL === "paycrest" ? (
-      <PaycrestWithdrawScreen onBack={back} />
+      <PaycrestWithdrawScreen onBack={back} onSuccess={onClose} />
     ) : (
       <BankWithdrawScreen onBack={back} />
     );

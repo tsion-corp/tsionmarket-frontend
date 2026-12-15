@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { useModalScreen } from "@/components/ui/modal-shell";
 import { ArrowUpRightIcon, CheckIcon } from "@/components/ui/icons";
 import { SuccessModal } from "@/components/ui/success-modal";
+import { showGlobalSuccessModal } from "@/components/ui/global-success-modal";
 import { FormFeedback, asError, asNotice, type Feedback } from "@/components/ui/form-feedback";
 import { useAuthSession } from "@/hooks/use-auth-session";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useSendToken } from "@/hooks/use-withdraw";
+import { isSubmittedEvmOperationError } from "@/lib/trade/sponsor";
+import { requestWalletUnlock } from "@/lib/signer/unlock-request";
 import {
   paycrestReference,
   useCreatePaycrestOfframp,
@@ -40,13 +43,22 @@ const FIAT_AMOUNT_INPUT = /^\d*\.?\d{0,2}$/;
 // here so a tiny amount never sends a doomed /rates request and gets a 404.
 const MIN_WITHDRAW_USDC_UNITS = 500_000n;
 
+type SendStatus = "idle" | "sending" | "sent" | "confirming" | "failed";
+
 // Withdraw USDC on Base to a local bank or mobile-money account over Paycrest.
 // The user picks a corridor, picks and verifies an account, enters a USDC
 // amount (the live sell rate shows the local-currency estimate), and the app
 // opens an order, then sends exactly the order's amountToTransfer to its
 // receive address. Paycrest pays the destination and the order is polled until
 // it is paid, refunded or expired.
-export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
+export function PaycrestWithdrawScreen({
+  onBack,
+  onSuccess,
+}: {
+  onBack: () => void;
+  /** Closes the whole withdrawal sheet; the app-level success modal stays up. */
+  onSuccess?: () => void;
+}) {
   const t = useTranslations("paycrest");
   useModalScreen({ back: onBack, fullScreen: true });
   const { evmAddress } = useAuthSession();
@@ -61,9 +73,15 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   const [amountInput, setAmountInput] = useState("");
   const [order, setOrder] = useState<PaycrestOrder | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
+  const [sendStatus, setSendStatus] = useState<SendStatus>("idle");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [successOpen, setSuccessOpen] = useState(false);
+  const [successDismissed, setSuccessDismissed] = useState(false);
+  // Keep one idempotency reference per create attempt; a retry after a failed
+  // request reuses it so Paycrest cannot open two orders for the same tap.
+  const referenceRef = useRef<string | null>(null);
+  const submitLock = useRef(false);
+  const sendLock = useRef(false);
 
   const corridor = corridorFor(currency) ?? PAYCREST_CORRIDORS.NGN;
   const offrampCurrencies = (corridors.data ?? []).filter((c) => c.offramp);
@@ -118,11 +136,80 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   const quoteError = quote.error instanceof Error ? quote.error.message : "";
   const quoteErrorIsMinimum = /no provider|minimum|too low|too small/i.test(quoteError);
 
-  const status = usePaycrestOrder(txHash ? (order?.id ?? null) : null, "offramp");
+  // Poll from the moment the order exists: the transfer hash is not the only
+  // thing that can confirm settlement, and starting only after txHash left a
+  // failed send with no status updates at all.
+  const status = usePaycrestOrder(order?.id ?? null, "offramp");
   const live = status.data ?? order;
-  const liveProgress = txHash && live ? paycrestProgress(live.status, "offramp") : null;
+  const liveProgress = live ? paycrestProgress(live.status, "offramp") : null;
   const syncedOrder = useRef<string | null>(null);
   const notifiedOrder = useRef<string | null>(null);
+
+  /** Send the order's exact deposit to Paycrest; retrying reuses the order. */
+  const sendDepositForOrder = async (target: PaycrestOrder) => {
+    if (sendLock.current) return;
+    const deposit = target.deposit;
+    // The proxy guarantees a crypto deposit; these guard what we then send.
+    if (
+      deposit?.kind !== "crypto" ||
+      deposit.network !== "base" ||
+      deposit.currency.toUpperCase() !== "USDC" ||
+      deposit.memo
+    ) {
+      setSendStatus("failed");
+      setFeedback(asError(t("unexpectedDeposit")));
+      return;
+    }
+    const toSend = parseUnits(deposit.amountToTransfer, BASE.decimals);
+    if (toSend === null || toSend <= 0n) {
+      setSendStatus("failed");
+      setFeedback(asError(t("unexpectedDeposit")));
+      return;
+    }
+    if (toSend > balanceUnits) {
+      setSendStatus("failed");
+      setFeedback(
+        asError(t("feesOverBalance", { amount: groupDecimal(formatUnits(toSend, BASE.decimals)) }))
+      );
+      return;
+    }
+    sendLock.current = true;
+    setFeedback(null);
+    setSendStatus("sending");
+    try {
+      const hash = await sendToken({
+        network: BASE.alchemyNetwork,
+        tokenAddress: BASE.usdc,
+        decimals: BASE.decimals,
+        to: deposit.receiveAddress,
+        amount: toSend,
+      });
+      setTxHash(hash);
+      setSendStatus("sent");
+    } catch (e) {
+      if (isSubmittedEvmOperationError(e)) {
+        // The user operation reached the bundler; its receipt just timed out.
+        // Never invite a second send here — polling the order catches it.
+        setSendStatus("confirming");
+        setFeedback(asNotice(t("sendUnconfirmed")));
+      } else {
+        const raw = e instanceof Error ? e.message : String(e);
+        if (/locked|unlock/i.test(raw)) requestWalletUnlock();
+        setSendStatus("failed");
+        setFeedback(
+          asError(friendlyError(e, "We couldn't start the transfer. Nothing left your wallet."))
+        );
+      }
+    } finally {
+      sendLock.current = false;
+    }
+  };
+
+  const handleAccountChange = useCallback((next: ResolvedAccount | null) => {
+    referenceRef.current = null;
+    setAccount(next);
+  }, []);
+
   useEffect(() => {
     if (liveProgress !== "paid" || !live?.id || syncedOrder.current === live.id) return;
     syncedOrder.current = live.id;
@@ -130,19 +217,49 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
     // USDC disappears from the balance without waiting for the TTL.
     void refetchFresh(["base-mainnet"]);
   }, [liveProgress, live?.id, refetchFresh]);
+
   useEffect(() => {
     if (liveProgress !== "paid" || !live?.id || notifiedOrder.current === live.id) return;
     notifiedOrder.current = live.id;
-    setSuccessOpen(true);
-  }, [liveProgress, live?.id]);
+    const successRate = live.rate ?? sell?.rate ?? null;
+    const successUsdc = parseUnits(live.amount, BASE.decimals);
+    const successFiat =
+      successUsdc !== null && successRate
+        ? fiatForToken(successUsdc, BASE.decimals, successRate, corridor.decimals)
+        : estimate;
+    const amount = successFiat !== null ? formatFiatUnits(successFiat, currency) : "";
+    if (onSuccess) {
+      // Close the entire withdrawal sheet. The success modal is hosted above
+      // the app, so it stays visible after this screen unmounts.
+      showGlobalSuccessModal({
+        eyebrow: "Withdrawal complete",
+        title: "Money sent! 🎉",
+        message: "Your money has been sent to your local bank. Kindly enjoy your money.",
+        detail: amount ? `${amount} sent to your bank` : undefined,
+      });
+      onSuccess();
+    }
+  }, [
+    liveProgress,
+    live?.id,
+    live?.amount,
+    live?.rate,
+    sell?.rate,
+    corridor.decimals,
+    currency,
+    estimate,
+    onSuccess,
+  ]);
 
   const submit = async () => {
-    if (!account || !validAmount || !evmAddress || !sell) return;
+    if (!account || !validAmount || !evmAddress || !sell || submitLock.current) return;
+    submitLock.current = true;
     setFeedback(null);
     setSubmitting(true);
-    let broadcasting = false;
+    let created: PaycrestOrder;
     try {
-      const created = await create.mutateAsync({
+      const reference = (referenceRef.current ??= paycrestReference("offramp"));
+      created = await create.mutateAsync({
         amount: formatUnits(usdcUnits, BASE.decimals),
         token: "USDC",
         currency,
@@ -158,54 +275,47 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
             ? { metadata: { channel: "Mobile" as const } }
             : {}),
         },
-        reference: paycrestReference("offramp"),
+        reference,
       });
-      setOrder(created);
-      const deposit = created.deposit;
-      // The proxy guarantees a crypto deposit; these guard what we then send.
-      if (
-        deposit?.kind !== "crypto" ||
-        deposit.network !== "base" ||
-        deposit.currency.toUpperCase() !== "USDC" ||
-        deposit.memo
-      ) {
-        setFeedback(asError(t("unexpectedDeposit")));
-        return;
-      }
-      const toSend = parseUnits(deposit.amountToTransfer, BASE.decimals);
-      if (toSend === null || toSend <= 0n) {
-        setFeedback(asError(t("unexpectedDeposit")));
-        return;
-      }
-      if (toSend > balanceUnits) {
-        setFeedback(
-          asError(
-            t("feesOverBalance", { amount: groupDecimal(formatUnits(toSend, BASE.decimals)) })
-          )
-        );
-        return;
-      }
-      broadcasting = true;
-      const hash = await sendToken({
-        network: BASE.alchemyNetwork,
-        tokenAddress: BASE.usdc,
-        decimals: BASE.decimals,
-        to: deposit.receiveAddress,
-        amount: toSend,
-      });
-      setTxHash(hash);
+      referenceRef.current = null;
     } catch (e) {
-      // After broadcast the transfer may already be on chain: never call it failed.
-      setFeedback(
-        broadcasting ? asNotice(t("sendUnconfirmed")) : asError(friendlyError(e, t("createFailed")))
-      );
+      setFeedback(asError(friendlyError(e, t("createFailed"))));
+      return;
     } finally {
       setSubmitting(false);
+      submitLock.current = false;
     }
+    const deposit = created.deposit;
+    // The proxy guarantees a crypto deposit; these guard what we then send.
+    if (
+      deposit?.kind !== "crypto" ||
+      deposit.network !== "base" ||
+      deposit.currency.toUpperCase() !== "USDC" ||
+      deposit.memo
+    ) {
+      setFeedback(asError(t("unexpectedDeposit")));
+      return;
+    }
+    const toSend = parseUnits(deposit.amountToTransfer, BASE.decimals);
+    if (toSend === null || toSend <= 0n) {
+      setFeedback(asError(t("unexpectedDeposit")));
+      return;
+    }
+    if (toSend > balanceUnits) {
+      setFeedback(
+        asError(t("feesOverBalance", { amount: groupDecimal(formatUnits(toSend, BASE.decimals)) }))
+      );
+      return;
+    }
+    // From here on this order owns the screen: the form unmounts so a second
+    // Withdraw tap cannot create and fund another order.
+    setOrder(created);
+    await sendDepositForOrder(created);
   };
 
   const switchInputCurrency = (next: "USDC" | "FIAT") => {
     if (next === inputCurrency) return;
+    referenceRef.current = null;
     setFeedback(null);
     const rate = sell?.rate ?? probeSell?.rate;
     if (!rate || !hasAmount) {
@@ -224,12 +334,12 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   };
 
   const finishWithdrawal = () => {
-    setSuccessOpen(false);
+    setSuccessDismissed(true);
     void refetchFresh(["base-mainnet"]);
     onBack();
   };
 
-  if (txHash && live) {
+  if (order && live) {
     const progress = paycrestProgress(live.status, "offramp");
     const successRate = live.rate ?? sell?.rate ?? null;
     const successUsdc = parseUnits(live.amount, BASE.decimals);
@@ -238,6 +348,12 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
         ? fiatForToken(successUsdc, BASE.decimals, successRate, corridor.decimals)
         : estimate;
     const amount = successFiat !== null ? formatFiatUnits(successFiat, currency) : "";
+    const terminal =
+      progress === "paid" ||
+      progress === "refunded" ||
+      progress === "expired" ||
+      progress === "failed";
+    const sendFailed = sendStatus === "failed" && !terminal;
     const title =
       progress === "paid"
         ? t("withdrawPaidTitle")
@@ -245,7 +361,13 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
           ? t("refundedTitle")
           : progress === "expired"
             ? t("expiredTitle")
-            : t("withdrawSentTitle");
+            : sendFailed
+              ? "Transfer not sent"
+              : sendStatus === "confirming"
+                ? "Confirming your transfer"
+                : sendStatus === "sending"
+                  ? "Sending your USDC"
+                  : t("withdrawSentTitle");
     const body =
       progress === "paid"
         ? t("withdrawPaidBody", { amount })
@@ -253,27 +375,47 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
           ? t("withdrawRefundedBody")
           : progress === "expired"
             ? t("withdrawExpiredBody")
-            : t("withdrawSentBody", { amount });
+            : sendFailed
+              ? "Nothing left your wallet. You can try sending to this order again."
+              : sendStatus === "confirming"
+                ? "Your transfer was submitted and is confirming on Base. We'll update this screen automatically."
+                : sendStatus === "sending"
+                  ? "Confirming your transfer to Paycrest. Please keep this screen open."
+                  : t("withdrawSentBody", { amount });
+    const showSpinner = !terminal && !sendFailed;
     return (
       <>
         <div className="px-1 py-2 text-center">
-          <span className="bg-accent/14 text-accent inline-grid h-[56px] w-[56px] place-items-center rounded-full">
-            <CheckIcon size={26} />
+          <span
+            className={
+              sendFailed
+                ? "inline-grid h-[56px] w-[56px] place-items-center rounded-full border border-amber-300/25 bg-amber-300/10 text-amber-200"
+                : "bg-accent/14 text-accent inline-grid h-[56px] w-[56px] place-items-center rounded-full"
+            }
+          >
+            {sendFailed ? (
+              <span className="text-[24px] leading-none">!</span>
+            ) : (
+              <CheckIcon size={26} />
+            )}
           </span>
           <div className="ws-display mt-4 text-[21px]">{title}</div>
           <p className="mx-auto mt-2 max-w-[34ch] text-[13.5px] leading-[1.55] text-white/60">
             {body}
           </p>
-          <a
-            href={`https://basescan.org/tx/${txHash}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-accent mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium hover:underline"
-          >
-            {t("viewTransaction")}
-            <ArrowUpRightIcon size={14} />
-          </a>
-          {progress === "awaiting" || progress === "processing" ? (
+          <FormFeedback feedback={feedback} />
+          {txHash ? (
+            <a
+              href={`https://basescan.org/tx/${txHash}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-accent mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium hover:underline"
+            >
+              {t("viewTransaction")}
+              <ArrowUpRightIcon size={14} />
+            </a>
+          ) : null}
+          {showSpinner ? (
             <div
               role="status"
               aria-label={t("processing")}
@@ -283,14 +425,30 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
           {status.isError ? (
             <p className="mt-3 text-[12.5px] text-white/50">{t("statusUnavailable")}</p>
           ) : null}
+          {sendFailed ? (
+            <button
+              onClick={() => void sendDepositForOrder(order)}
+              className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90"
+            >
+              Try sending again
+            </button>
+          ) : null}
           <button
             onClick={finishWithdrawal}
-            className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90"
+            className={
+              sendFailed
+                ? "mt-3 flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/5 font-sans text-[15px] font-semibold text-white/75 hover:bg-white/10"
+                : "mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90"
+            }
           >
-            {t("finish")}
+            {sendFailed ? "Cancel" : t("finish")}
           </button>
         </div>
-        <SuccessModal open={successOpen} title="Withdrawal successful" onDone={finishWithdrawal}>
+        <SuccessModal
+          open={!onSuccess && progress === "paid" && !successDismissed}
+          title="Withdrawal successful"
+          onDone={finishWithdrawal}
+        >
           {`Your withdrawal was successful.${amount ? ` ${amount} has been sent to your account.` : ""}`}
         </SuccessModal>
       </>
@@ -316,6 +474,7 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
           value={currency}
           disabled={submitting}
           onChange={(e) => {
+            referenceRef.current = null;
             setCurrency(e.target.value);
             setInputCurrency("USDC");
             setAccount(null);
@@ -335,7 +494,7 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
         <PaycrestAccountField
           key={currency}
           currency={currency}
-          onChange={setAccount}
+          onChange={handleAccountChange}
           disabled={submitting}
         />
       </div>
@@ -368,6 +527,7 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             onClick={() => {
+              referenceRef.current = null;
               setInputCurrency("USDC");
               setAmountInput(formatUnits(balanceUnits, BASE.decimals));
             }}
@@ -388,6 +548,7 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
             const raw = e.target.value.replace(/,/g, "");
             const pattern = fiatInput ? FIAT_AMOUNT_INPUT : AMOUNT_INPUT;
             if (pattern.test(raw)) {
+              referenceRef.current = null;
               setFeedback(null);
               setAmountInput(raw);
             }

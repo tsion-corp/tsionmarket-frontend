@@ -18,6 +18,7 @@ import { DecaneRecoveryHost } from "@/components/providers/decane-recovery-host"
 import { AddressBarReferral } from "@/components/layout/address-bar-referral";
 import { SignInModalHost } from "@/components/auth/sign-in-modal-host";
 import { FundsModalHost } from "@/components/layout/funds-modal-host";
+import { GlobalSuccessModal } from "@/components/ui/global-success-modal";
 import { CustomWalletBanner } from "@/components/layout/custom-wallet-banner";
 import { WalletPriorityHost } from "@/components/layout/wallet-priority-host";
 
@@ -214,6 +215,7 @@ export function SessionProviders({ children }: { children: React.ReactNode }) {
             <LegacyFundsNoticeHost />
             <SignInModalHost />
             <FundsModalHost />
+            <GlobalSuccessModal />
           </BalanceVisibilityProvider>
         </NetworkStatusProvider>
       </DecaneKit>
