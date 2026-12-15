@@ -4,6 +4,7 @@ import { useAuthSession } from "@/hooks/use-auth-session";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DepositStatus } from "@/components/ui/deposit-status";
+import { SuccessModal } from "@/components/ui/success-modal";
 import { QrScanSheet } from "@/features/funds/components/qr-scan-sheet";
 import { useSendToken } from "@/hooks/use-withdraw";
 import { AssetIcon } from "@/components/ui/asset-icon";
@@ -24,6 +25,7 @@ import {
 import { usePortfolio } from "@/hooks/use-portfolio";
 
 import {
+  depositProgress,
   quoteFee,
   SETTLE_CHAINS,
   txExplorerUrl,
@@ -186,6 +188,7 @@ export function CryptoWithdrawScreen({ onBack }: CryptoWithdrawScreenProps) {
   const [txHash, setTxHash] = useState<string | null>(null);
   const [depositRequestId, setDepositRequestId] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  const [successDismissed, setSuccessDismissed] = useState(false);
 
   // Step: token -> network -> form. Same modal, content swaps.
   const showingNetworks = destSymbol !== null && destChainId === null;
@@ -361,6 +364,11 @@ export function CryptoWithdrawScreen({ onBack }: CryptoWithdrawScreenProps) {
     failed: t("withdrawalFailedRefunded"),
     refunded: t("withdrawalRefunded"),
   });
+  const routedSettled =
+    Boolean(depositRequestId) &&
+    status.data != null &&
+    depositProgress(status.data.status, status.data.executionStatus).stage === "settled";
+  const showSuccessModal = Boolean(txHash) && !successDismissed && (isDirectSend || routedSettled);
 
   // The immediate tx is the USDC send on whichever chain it left from.
   const originChain = (allChains.data ?? []).find((c) => c.chainId === source.chainId) ?? null;
@@ -467,76 +475,85 @@ export function CryptoWithdrawScreen({ onBack }: CryptoWithdrawScreenProps) {
 
   if (txHash) {
     return (
-      <div className="flex flex-col items-center px-6 pb-8">
-        {/* Success icon */}
-        <div className="flex justify-center py-6">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/market/withdrawal-success.svg" alt="" className="size-[101px]" />
-        </div>
-
-        {/* Title + amount */}
-        <div className="flex flex-col items-center gap-2 text-center text-white">
-          <p className="text-[22px] font-medium">Withdrawal Successful</p>
-          <p className="text-[29px] font-semibold tracking-[-1.16px]">
-            {formatAmount(Number(amount))}
-          </p>
-        </div>
-
-        {/* Status tracker for routed withdrawals */}
-        {depositRequestId && (
-          <div className="mt-4 w-full">
-            <DepositStatus
-              status={status.data?.status ?? "waiting"}
-              executionStatus={status.data?.executionStatus}
-              isError={status.isError}
-              onRetry={() => status.refetch()}
-            />
+      <>
+        <div className="flex flex-col items-center px-6 pb-8">
+          {/* Success icon */}
+          <div className="flex justify-center py-6">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/market/withdrawal-success.svg" alt="" className="size-[101px]" />
           </div>
-        )}
 
-        {/* Explorer links */}
-        {originExplorerUrl && (
-          <a
-            href={originExplorerUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="tnum text-accent mt-3 text-[12px] font-normal break-all underline"
-          >
-            View transaction
-          </a>
-        )}
-        {destExplorerUrls.length > 0 && (
-          <div className="mt-2 flex flex-col gap-1">
-            {destExplorerUrls.map((url) => (
-              <a
-                key={url}
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="tnum text-accent text-[12px] font-normal break-all underline"
-              >
-                {t("viewOnChain", { chain: destChainLabel })}
-              </a>
-            ))}
+          {/* Title + amount */}
+          <div className="flex flex-col items-center gap-2 text-center text-white">
+            <p className="text-[22px] font-medium">Withdrawal Successful</p>
+            <p className="text-[29px] font-semibold tracking-[-1.16px]">
+              {formatAmount(Number(amount))}
+            </p>
           </div>
-        )}
 
-        {/* Buttons */}
-        <div className="mt-9 flex w-full flex-col gap-3">
-          <button
-            onClick={onBack}
-            className="flex h-12 w-full cursor-pointer items-center justify-center rounded-[24px] bg-[#0ecb81] text-[15px] font-semibold tracking-[0.15px] text-white transition-opacity hover:opacity-90"
-          >
-            View Dashboard
-          </button>
-          <button
-            onClick={onBack}
-            className="flex h-12 w-full cursor-pointer items-center justify-center rounded-[24px] border border-white/10 text-[15px] font-semibold tracking-[0.15px] text-white/50 transition-colors hover:bg-white/6"
-          >
-            Share Receipt
-          </button>
+          {/* Status tracker for routed withdrawals */}
+          {depositRequestId && (
+            <div className="mt-4 w-full">
+              <DepositStatus
+                status={status.data?.status ?? "waiting"}
+                executionStatus={status.data?.executionStatus}
+                isError={status.isError}
+                onRetry={() => status.refetch()}
+              />
+            </div>
+          )}
+
+          {/* Explorer links */}
+          {originExplorerUrl && (
+            <a
+              href={originExplorerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tnum text-accent mt-3 text-[12px] font-normal break-all underline"
+            >
+              View transaction
+            </a>
+          )}
+          {destExplorerUrls.length > 0 && (
+            <div className="mt-2 flex flex-col gap-1">
+              {destExplorerUrls.map((url) => (
+                <a
+                  key={url}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="tnum text-accent text-[12px] font-normal break-all underline"
+                >
+                  {t("viewOnChain", { chain: destChainLabel })}
+                </a>
+              ))}
+            </div>
+          )}
+
+          {/* Buttons */}
+          <div className="mt-9 flex w-full flex-col gap-3">
+            <button
+              onClick={onBack}
+              className="flex h-12 w-full cursor-pointer items-center justify-center rounded-[24px] bg-[#0ecb81] text-[15px] font-semibold tracking-[0.15px] text-white transition-opacity hover:opacity-90"
+            >
+              View Dashboard
+            </button>
+            <button
+              onClick={onBack}
+              className="flex h-12 w-full cursor-pointer items-center justify-center rounded-[24px] border border-white/10 text-[15px] font-semibold tracking-[0.15px] text-white/50 transition-colors hover:bg-white/6"
+            >
+              Share Receipt
+            </button>
+          </div>
         </div>
-      </div>
+        <SuccessModal
+          open={showSuccessModal}
+          title="Withdrawal successful"
+          onDone={() => setSuccessDismissed(true)}
+        >
+          {`Your withdrawal was successful. ${formatAmount(Number(amount))} USDC has been sent.`}
+        </SuccessModal>
+      </>
     );
   }
 

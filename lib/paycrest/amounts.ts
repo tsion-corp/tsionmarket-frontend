@@ -76,6 +76,20 @@ export function tokenForFiat(
   );
 }
 
+/** Token base units needed to cover a fiat amount, rounded up. */
+export function tokenForFiatCeil(
+  fiatUnits: bigint,
+  fiatDecimals: number,
+  rate: string,
+  tokenDecimals: number
+): bigint | null {
+  const r = rateFraction(rate);
+  if (!r) return null;
+  const numerator = fiatUnits * r.scale * 10n ** BigInt(tokenDecimals);
+  const denominator = r.numerator * 10n ** BigInt(fiatDecimals);
+  return (numerator + denominator - 1n) / denominator;
+}
+
 /** Group the whole part for display ("1,234,567.5"). Display edge only. */
 export function groupDecimal(text: string): string {
   const [whole, frac] = text.split(".");

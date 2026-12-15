@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { useModalScreen } from "@/components/ui/modal-shell";
 import { CheckIcon, CopyIcon } from "@/components/ui/icons";
+import { SuccessModal } from "@/components/ui/success-modal";
 import { FormFeedback, asError, type Feedback } from "@/components/ui/form-feedback";
 import { useAuthSession } from "@/hooks/use-auth-session";
 import { usePortfolio } from "@/hooks/use-portfolio";
@@ -124,6 +125,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
   const corridors = usePaycrestCorridors();
   const [draft, setDraft] = useState<DepositDraft>(readDraft);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [successOpen, setSuccessOpen] = useState(false);
 
   useEffect(() => writeDraft(draft), [draft]);
 
@@ -231,6 +233,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
   const deposit = draft.order?.deposit?.kind === "fiat" ? draft.order.deposit : null;
   const liveProgress = live && deposit ? paycrestProgress(live.status, "onramp") : null;
   const syncedOrder = useRef<string | null>(null);
+  const notifiedOrder = useRef<string | null>(null);
   useEffect(() => {
     if (liveProgress !== "paid" || !live?.id || syncedOrder.current === live.id) return;
     syncedOrder.current = live.id;
@@ -238,20 +241,33 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
     // the server snapshot cache so the balance updates without waiting for TTL.
     void refetchFresh(["base-mainnet"]);
   }, [liveProgress, live?.id, refetchFresh]);
+  useEffect(() => {
+    if (liveProgress !== "paid" || !live?.id || notifiedOrder.current === live.id) return;
+    notifiedOrder.current = live.id;
+    setSuccessOpen(true);
+  }, [liveProgress, live?.id]);
+  const finishDeposit = () => {
+    setSuccessOpen(false);
+    void refetchFresh(["base-mainnet"]);
+    update({ order: null, step: 1 });
+    onBack();
+  };
   if (live && deposit) {
     return (
-      <DepositInstructions
-        deposit={deposit}
-        currency={draft.currency}
-        progress={liveProgress ?? paycrestProgress(live.status, "onramp")}
-        statusError={status.isError}
-        usdc={live.amount}
-        onFinish={() => {
-          void refetchFresh(["base-mainnet"]);
-          update({ order: null, step: 1 });
-          onBack();
-        }}
-      />
+      <>
+        <DepositInstructions
+          deposit={deposit}
+          currency={draft.currency}
+          progress={liveProgress ?? paycrestProgress(live.status, "onramp")}
+          statusError={status.isError}
+          usdc={live.amount}
+          onFinish={finishDeposit}
+          onDismiss={onBack}
+        />
+        <SuccessModal open={successOpen} title="Deposit successful" onDone={finishDeposit}>
+          {`Your deposit was successful. ${groupDecimal(live.amount)} USDC is now in your wallet.`}
+        </SuccessModal>
+      </>
     );
   }
 
@@ -533,6 +549,7 @@ function DepositInstructions({
   statusError,
   usdc,
   onFinish,
+  onDismiss,
 }: {
   deposit: PaycrestFiatDeposit;
   currency: string;
@@ -540,6 +557,7 @@ function DepositInstructions({
   statusError: boolean;
   usdc: string;
   onFinish: () => void;
+  onDismiss: () => void;
 }) {
   const t = useTranslations("paycrest");
   const deadline = new Date(deposit.validUntil);
@@ -617,7 +635,7 @@ function DepositInstructions({
         <p className="mt-2 text-center text-[12.5px] text-white/45">{t("statusUnavailable")}</p>
       ) : null}
       <button
-        onClick={onFinish}
+        onClick={onDismiss}
         className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/5 font-sans text-[15px] font-semibold text-white hover:bg-white/10"
       >
         {t("done")}

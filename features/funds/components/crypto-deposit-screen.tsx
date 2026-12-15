@@ -13,6 +13,7 @@ import { filterChains, filterTokens } from "@/features/funds/lib/search";
 import { useDepositChains, useDepositTokens, useStableStaticAddress } from "@/hooks/use-deposit";
 import { useDepositArrival } from "@/features/funds/hooks/use-deposit-arrival";
 import { CheckIcon } from "@/components/ui/icons";
+import { SuccessModal } from "@/components/ui/success-modal";
 import { usePortfolio } from "@/hooks/use-portfolio";
 
 import { isRefundOptional, originFamily, refundChainType } from "@/lib/deposit-catalog";
@@ -422,6 +423,7 @@ function DepositAddressView({
 }) {
   const t = useTranslations("fundsFlow");
   const { ready, authenticated, evmAddress, solanaAddress, profile } = useAuthSession();
+  const [successDismissed, setSuccessDismissed] = useState(false);
   const addressFor = (chain: string) => (chain === "solana" ? solanaAddress : evmAddress);
   const { refetchFresh } = usePortfolio();
 
@@ -509,114 +511,125 @@ function DepositAddressView({
   };
 
   return (
-    <div className="flex h-full flex-col">
-      {/* Token title + network */}
-      <div className="flex flex-col items-center">
-        <div className="flex items-center gap-2">
-          <AssetIcon sym={token.symbol} bg="#26262b" size={28} logo={token.logoUrl} />
-          <h2 className="text-[20px] font-bold text-white">{token.symbol} -Deposit</h2>
+    <>
+      <div className="flex h-full flex-col">
+        {/* Token title + network */}
+        <div className="flex flex-col items-center">
+          <div className="flex items-center gap-2">
+            <AssetIcon sym={token.symbol} bg="#26262b" size={28} logo={token.logoUrl} />
+            <h2 className="text-[20px] font-bold text-white">{token.symbol} -Deposit</h2>
+          </div>
+          <p className="mt-1.5 text-[13px] font-normal text-white/50">Network: {chain.name}</p>
         </div>
-        <p className="mt-1.5 text-[13px] font-normal text-white/50">Network: {chain.name}</p>
-      </div>
 
-      {/* QR code with token icon centered — QrCode only, no address */}
-      <div className="mt-4 flex min-h-0 flex-1 items-center justify-center">
-        <div className="relative overflow-hidden rounded-[20px] bg-white p-4">
-          <QrCode value={addr} />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-            <AssetIcon sym={token.symbol} bg="white" size={40} logo={token.logoUrl} />
+        {/* QR code with token icon centered — QrCode only, no address */}
+        <div className="mt-4 flex min-h-0 flex-1 items-center justify-center">
+          <div className="relative overflow-hidden rounded-[20px] bg-white p-4">
+            <QrCode value={addr} />
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+              <AssetIcon sym={token.symbol} bg="white" size={40} logo={token.logoUrl} />
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Wallet address card */}
-      <div className="mt-4 shrink-0 rounded-[14px] border border-white/12 bg-white/[0.04] px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-medium text-white/70">Wallet Address &gt;</p>
-            <p className="mt-1.5 truncate text-[13px] font-normal text-white/50">{truncated}</p>
+        {/* Wallet address card */}
+        <div className="mt-4 shrink-0 rounded-[14px] border border-white/12 bg-white/[0.04] px-4 py-3">
+          <div className="flex items-center justify-between">
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-medium text-white/70">Wallet Address &gt;</p>
+              <p className="mt-1.5 truncate text-[13px] font-normal text-white/50">{truncated}</p>
+            </div>
+            <button
+              onClick={copyAddress}
+              className="ml-3 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-white/12 text-white/50 transition-colors hover:bg-white/8 hover:text-white"
+              aria-label="Copy address"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+            </button>
           </div>
+        </div>
+
+        {/* Warning */}
+        <div className="mt-2.5 flex shrink-0 items-center gap-2">
+          <span className="flex size-4 shrink-0 items-center justify-center rounded-full border border-red-400/50 text-[8px] text-red-400">
+            !
+          </span>
+          <p className="text-[13px] font-normal text-red-400">
+            Only send {token.symbol} on {chain.name} to this address.
+          </p>
+        </div>
+
+        {/* Minimum deposit */}
+        <div className="mt-2.5 flex shrink-0 items-start gap-2">
+          <span className="flex size-4 shrink-0 items-center justify-center rounded-full border border-white/25 text-[8px] text-white/50">
+            !
+          </span>
+          <p className="text-[13px] font-normal text-white/50">
+            Minimum deposit is about{" "}
+            <span className="tnum font-semibold text-white">${minimum}.</span> Smaller amounts may
+            not be credited.
+          </p>
+        </div>
+
+        {/* Arrival: waiting, received, or stopped watching */}
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-3 flex shrink-0 items-center justify-center gap-2 text-[13px] font-normal text-white/50"
+        >
+          {arrival.state === "received" ? (
+            <span className="flex items-center gap-2 font-medium text-[#5dd9a3]">
+              <CheckIcon size={14} />
+              Deposit received: {formatArrival(arrival.raw, arrival.decimals)} USDC
+            </span>
+          ) : arrival.state === "stopped" ? (
+            <span>
+              Still nothing yet. It can take a while; it will show in your balance when it lands.
+            </span>
+          ) : (
+            <>
+              <span className="bg-accent size-1.5 animate-pulse rounded-full" />
+              Waiting for your deposit…
+            </>
+          )}
+        </div>
+
+        {/* Bottom buttons */}
+        <div className="mt-3 flex shrink-0 gap-3">
+          {/* <button className="flex-1 cursor-pointer rounded-full border border-white/20 py-3.5 text-[14px] font-semibold text-white/60 transition-colors hover:bg-white/6">
+          Save Picture
+        </button> */}
           <button
             onClick={copyAddress}
-            className="ml-3 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-white/12 text-white/50 transition-colors hover:bg-white/8 hover:text-white"
-            aria-label="Copy address"
+            className="flex-1 cursor-pointer rounded-full bg-[#5dd9a3] py-3 text-[14px] font-semibold text-black transition-opacity hover:opacity-90"
           >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden
-            >
-              <rect x="9" y="9" width="13" height="13" rx="2" />
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-            </svg>
+            Copy Address
           </button>
         </div>
       </div>
-
-      {/* Warning */}
-      <div className="mt-2.5 flex shrink-0 items-center gap-2">
-        <span className="flex size-4 shrink-0 items-center justify-center rounded-full border border-red-400/50 text-[8px] text-red-400">
-          !
-        </span>
-        <p className="text-[13px] font-normal text-red-400">
-          Only send {token.symbol} on {chain.name} to this address.
-        </p>
-      </div>
-
-      {/* Minimum deposit */}
-      <div className="mt-2.5 flex shrink-0 items-start gap-2">
-        <span className="flex size-4 shrink-0 items-center justify-center rounded-full border border-white/25 text-[8px] text-white/50">
-          !
-        </span>
-        <p className="text-[13px] font-normal text-white/50">
-          Minimum deposit is about{" "}
-          <span className="tnum font-semibold text-white">${minimum}.</span> Smaller amounts may not
-          be credited.
-        </p>
-      </div>
-
-      {/* Arrival: waiting, received, or stopped watching */}
-      <div
-        role="status"
-        aria-live="polite"
-        className="mt-3 flex shrink-0 items-center justify-center gap-2 text-[13px] font-normal text-white/50"
+      <SuccessModal
+        open={arrival.state === "received" && !successDismissed}
+        title="Deposit successful"
+        onDone={() => setSuccessDismissed(true)}
       >
-        {arrival.state === "received" ? (
-          <span className="flex items-center gap-2 font-medium text-[#5dd9a3]">
-            <CheckIcon size={14} />
-            Deposit received: {formatArrival(arrival.raw, arrival.decimals)} USDC
-          </span>
-        ) : arrival.state === "stopped" ? (
-          <span>
-            Still nothing yet. It can take a while; it will show in your balance when it lands.
-          </span>
-        ) : (
-          <>
-            <span className="bg-accent size-1.5 animate-pulse rounded-full" />
-            Waiting for your deposit…
-          </>
-        )}
-      </div>
-
-      {/* Bottom buttons */}
-      <div className="mt-3 flex shrink-0 gap-3">
-        {/* <button className="flex-1 cursor-pointer rounded-full border border-white/20 py-3.5 text-[14px] font-semibold text-white/60 transition-colors hover:bg-white/6">
-          Save Picture
-        </button> */}
-        <button
-          onClick={copyAddress}
-          className="flex-1 cursor-pointer rounded-full bg-[#5dd9a3] py-3 text-[14px] font-semibold text-black transition-opacity hover:opacity-90"
-        >
-          Copy Address
-        </button>
-      </div>
-    </div>
+        {arrival.state === "received"
+          ? `Your deposit was successful. ${formatArrival(arrival.raw, arrival.decimals)} USDC is now in your wallet.`
+          : ""}
+      </SuccessModal>
+    </>
   );
 }
 

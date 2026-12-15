@@ -366,6 +366,7 @@ describe("PaycrestDepositScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
     expect(await screen.findByText("USDC added")).toBeInTheDocument();
     expect(screen.getByText("34.2 USDC is now in your wallet.")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Deposit successful" })).toBeInTheDocument();
     await waitFor(() => expect(portfolio.refetchFresh).toHaveBeenCalledWith(["base-mainnet"]));
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(portfolio.refetchFresh).toHaveBeenCalledTimes(2);
@@ -385,6 +386,9 @@ describe("PaycrestDepositScreen", () => {
     expect(await screen.findByText(/You receive about KSh3,250/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     await screen.findByText("Paid to your bank");
+    expect(
+      await screen.findByRole("dialog", { name: "Withdrawal successful" })
+    ).toBeInTheDocument();
     expect(bodyOf("/api/paycrest/orders/offramp")).toMatchObject({
       amount: "25",
       currency: "KES",
@@ -394,6 +398,30 @@ describe("PaycrestDepositScreen", () => {
         metadata: { channel: "Mobile" },
       },
     });
+  });
+
+  it("shows the minimum instead of requesting a below-minimum rate", async () => {
+    renderWith(<PaycrestWithdrawScreen onBack={vi.fn()} />);
+    await pickVerifiedAccount();
+    fireEvent.change(screen.getByLabelText("Amount (USDC)"), { target: { value: "0.3" } });
+    expect(await screen.findByText("Minimum withdrawal is 0.5 USDC.")).toBeInTheDocument();
+    expect(apiFetch.mock.calls.some(([path]) => String(path).includes("/rates/USDC/0.3/"))).toBe(
+      false
+    );
+  });
+
+  it("lets the user enter the withdrawal amount in NGN", async () => {
+    renderWith(<PaycrestWithdrawScreen onBack={vi.fn()} />);
+    await pickVerifiedAccount();
+    fireEvent.click(screen.getByRole("button", { name: "NGN" }));
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "1000" } });
+    expect(await screen.findByText(/You send about 0\.69/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await screen.findByText("Paid to your bank");
+    expect(bodyOf("/api/paycrest/orders/offramp")).toMatchObject({
+      currency: "NGN",
+    });
+    expect(Number(bodyOf("/api/paycrest/orders/offramp").amount)).toBeGreaterThanOrEqual(0.5);
   });
 
   it("keeps the button off for anyone under 18", async () => {
