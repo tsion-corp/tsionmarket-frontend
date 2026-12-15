@@ -23,13 +23,13 @@ import { isReferralCode } from "@/lib/referral-code";
 
 // The closed site's own endpoints. The landing page is what it serves while
 // shut, so the routes that page calls have to survive the guard.
-const OPEN_PATHS = new Set(["/", "/api/waitlist"]);
+const OPEN_PATHS = new Set(["/", "/api/waitlist", "/api/webhooks/dextopus"]);
 
 // Under maintenance the legal documents are the pages that stay genuinely
 // open: they do not depend on the app being up, and they should keep
 // answering 200 so they stay reachable and indexed. Everything else, the
 // landing page included, is closed.
-const MAINTENANCE_OPEN_PATHS = new Set(["/privacy", "/terms"]);
+const MAINTENANCE_OPEN_PATHS = new Set(["/privacy", "/terms", "/api/webhooks/dextopus"]);
 
 // How long a crawler should wait before trying again, in seconds. Deliberately
 // short: it is a hint, and an hour is long enough to be polite without telling
