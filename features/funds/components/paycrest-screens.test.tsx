@@ -15,7 +15,11 @@ const RECEIVE = "0x2222222222222222222222222222222222222222";
 
 const apiFetch = vi.hoisted(() => vi.fn());
 const sendToken = vi.hoisted(() => vi.fn());
-const portfolio = vi.hoisted(() => ({ rawBalance: "100000000" }));
+const portfolio = vi.hoisted(() => ({
+  rawBalance: "100000000",
+  refetch: vi.fn(),
+  refetchFresh: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({ apiFetch }));
 vi.mock("@/hooks/use-auth-session", () => ({
@@ -32,7 +36,8 @@ vi.mock("@/hooks/use-portfolio", () => ({
         balance: Number(portfolio.rawBalance) / 1e6,
       },
     ],
-    refetch: vi.fn(),
+    refetch: portfolio.refetch,
+    refetchFresh: portfolio.refetchFresh,
   }),
 }));
 vi.mock("@/hooks/use-withdraw", () => ({ useSendToken: () => ({ sendToken }) }));
@@ -154,6 +159,8 @@ beforeEach(() => {
   window.sessionStorage.clear();
   sendToken.mockReset();
   sendToken.mockResolvedValue("0xhash");
+  portfolio.refetch.mockReset();
+  portfolio.refetchFresh.mockReset();
   portfolio.rawBalance = "100000000";
   orderStatus = "validated";
 });
@@ -290,12 +297,15 @@ describe("PaycrestDepositScreen", () => {
     });
   });
 
-  it("reports the USDC once the order settles", async () => {
+  it("reports the USDC once the order settles and refreshes the Base balance", async () => {
     orderStatus = "settled";
     await fillForm();
     fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
     expect(await screen.findByText("USDC added")).toBeInTheDocument();
     expect(screen.getByText("34.2 USDC is now in your wallet.")).toBeInTheDocument();
+    await waitFor(() => expect(portfolio.refetchFresh).toHaveBeenCalledWith(["base-mainnet"]));
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(portfolio.refetchFresh).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the button off for anyone under 18", async () => {

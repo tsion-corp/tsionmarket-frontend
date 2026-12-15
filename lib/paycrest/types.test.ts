@@ -15,6 +15,7 @@ describe("paycrestProgress", () => {
 
   it("maps the waiting and end states", () => {
     expect(paycrestProgress("initiated", "onramp")).toBe("awaiting");
+    expect(paycrestProgress("pending", "onramp")).toBe("awaiting");
     expect(paycrestProgress("deposited", "offramp")).toBe("processing");
     expect(paycrestProgress("refunding", "offramp")).toBe("refunded");
     expect(paycrestProgress("expired", "onramp")).toBe("expired");

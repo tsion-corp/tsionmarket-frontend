@@ -150,6 +150,9 @@ export function paycrestProgress(
   switch (status) {
     case "initiated":
       return "awaiting";
+    // Onramp orders start pending until the user sends the bank transfer.
+    case "pending":
+      return direction === "onramp" ? "awaiting" : "processing";
     // Offramp: the fiat has reached the bank once the provider validates it.
     case "validated":
       return direction === "offramp" ? "paid" : "processing";

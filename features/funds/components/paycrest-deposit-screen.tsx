@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { useModalScreen } from "@/components/ui/modal-shell";
@@ -101,7 +101,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
   const t = useTranslations("paycrest");
   useModalScreen({ back: onBack, fullScreen: true });
   const { evmAddress } = useAuthSession();
-  const { refetch: refetchPortfolio } = usePortfolio();
+  const { refetchFresh } = usePortfolio();
   const create = useCreatePaycrestOnramp();
   const [draft, setDraft] = useState<DepositDraft>(readDraft);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -167,16 +167,24 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
   // The deposit instructions stay on screen for the life of the order. The
   // first response carries them; later polls may not, so keep the first.
   const deposit = draft.order?.deposit?.kind === "fiat" ? draft.order.deposit : null;
+  const liveProgress = live && deposit ? paycrestProgress(live.status, "onramp") : null;
+  const syncedOrder = useRef<string | null>(null);
+  useEffect(() => {
+    if (liveProgress !== "paid" || !live?.id || syncedOrder.current === live.id) return;
+    syncedOrder.current = live.id;
+    // Paycrest marks settled only after the Base transaction confirms. Bypass
+    // the server snapshot cache so the balance updates without waiting for TTL.
+    void refetchFresh(["base-mainnet"]);
+  }, [liveProgress, live?.id, refetchFresh]);
   if (live && deposit) {
-    const progress = paycrestProgress(live.status, "onramp");
     return (
       <DepositInstructions
         deposit={deposit}
-        progress={progress}
+        progress={liveProgress ?? paycrestProgress(live.status, "onramp")}
         statusError={status.isError}
         usdc={live.amount}
         onFinish={() => {
-          refetchPortfolio();
+          void refetchFresh(["base-mainnet"]);
           update({ order: null, step: 1 });
           onBack();
         }}
@@ -449,6 +457,10 @@ function DepositInstructions({
         {t("payExactNote", { usdc: groupDecimal(usdc) })}
       </p>
       <p className="mt-2 text-[12.5px] leading-[1.55] text-white/55">{t("payOwnAccountNote")}</p>
+      <p className="mt-2 text-[12.5px] leading-[1.55] text-white/55">
+        Send the exact amount once. If you have already sent a second transfer, contact support
+        before sending again.
+      </p>
       <div className="mt-6 flex items-center justify-center gap-3 text-[13px] text-white/55">
         <span
           role="status"

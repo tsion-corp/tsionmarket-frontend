@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { useModalScreen } from "@/components/ui/modal-shell";
@@ -42,7 +42,7 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   const t = useTranslations("paycrest");
   useModalScreen({ back: onBack, fullScreen: true });
   const { evmAddress } = useAuthSession();
-  const { tokens, refetch: refetchPortfolio } = usePortfolio();
+  const { tokens, refetchFresh } = usePortfolio();
   const { sendToken } = useSendToken();
   const create = useCreatePaycrestOfframp();
 
@@ -67,6 +67,15 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
 
   const status = usePaycrestOrder(txHash ? (order?.id ?? null) : null, "offramp");
   const live = status.data ?? order;
+  const liveProgress = txHash && live ? paycrestProgress(live.status, "offramp") : null;
+  const syncedOrder = useRef<string | null>(null);
+  useEffect(() => {
+    if (liveProgress !== "paid" || !live?.id || syncedOrder.current === live.id) return;
+    syncedOrder.current = live.id;
+    // The payout is confirmed; bypass the server snapshot cache so the spent
+    // USDC disappears from the balance without waiting for the TTL.
+    void refetchFresh(["base-mainnet"]);
+  }, [liveProgress, live?.id, refetchFresh]);
 
   const submit = async () => {
     if (!account || !validAmount || !evmAddress || !sell) return;
@@ -182,7 +191,7 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
         ) : null}
         <button
           onClick={() => {
-            refetchPortfolio();
+            void refetchFresh(["base-mainnet"]);
             onBack();
           }}
           className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90"
