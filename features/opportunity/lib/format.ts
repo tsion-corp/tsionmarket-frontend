@@ -218,8 +218,10 @@ export function cleanText(input: string | null | undefined): string {
     text = next;
   }
   text = stripTagsOnce(decodeEntities(text));
-  // Remove generic CSS class remnants that can leak from malformed markup.
+  // Remove generic CSS class remnants and truncated tag fragments (e.g. a
+  // stored summary cut mid-tag: `<div …`) that can leak from malformed feeds.
   text = text.replace(/\bclass="[^"]*"/gi, " ");
+  text = text.replace(/<[a-z!/?][^<>]{0,300}$/gim, " ");
   return text
     .replace(/[ \t\f\v]+/g, " ")
     .replace(/ *\n */g, "\n")

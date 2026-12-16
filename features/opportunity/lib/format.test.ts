@@ -137,6 +137,8 @@ describe("opportunity format helpers", () => {
       "Second paragraph.",
     ]);
     expect(cleanText(null)).toBe("");
+    expect(cleanText("<div …")).toBe("");
+    expect(cleanText('Useful text <span class="x"')).toBe("Useful text");
     expect(hostnameFromUrl("https://www.example.com/jobs/1")).toBe("example.com");
     expect(hostnameFromUrl("not a url")).toBeNull();
   });
