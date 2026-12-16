@@ -348,7 +348,7 @@ function ProfileEditor({ initial }: { initial: ProfileResponse }) {
         title="Application profile"
         description="Fill this once and reuse it for eligibility checks, recommendations, AI document preparation and applications. Sensitive details are optional until a listing needs them."
         actions={
-          <Link href="/opportunities/documents" className={secondaryButtonClass}>
+          <Link prefetch={false} href="/opportunities/documents" className={secondaryButtonClass}>
             Manage documents
           </Link>
         }

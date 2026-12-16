@@ -415,9 +415,7 @@ export async function withdrawApplication(id: string): Promise<ApplicationRecord
   );
 }
 
-export async function fetchApplicationTimeline(
-  id: string
-): Promise<{
+export async function fetchApplicationTimeline(id: string): Promise<{
   applicationId: string;
   status: string;
   events: Array<{ id: string; type: string; message: string; data: unknown; createdAt: string }>;

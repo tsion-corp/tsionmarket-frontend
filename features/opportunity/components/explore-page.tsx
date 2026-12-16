@@ -1,11 +1,25 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Filter, LayoutGrid, List, Search, SlidersHorizontal, Sparkles } from "lucide-react";
-import { AsyncEmpty, AsyncError, AsyncLoading } from "@/components/ui/async-state";
-import { StatusChip } from "@/components/ui/status-chip";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  Check,
+  ChevronDown,
+  Filter,
+  LayoutGrid,
+  List,
+  Search,
+  SearchX,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { AsyncError } from "@/components/ui/async-state";
 import { useSignedIn } from "@/hooks/use-signed-in";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -17,20 +31,18 @@ import {
   fetchSavedSearches,
   semanticSearch,
 } from "../lib/api";
+import { CATEGORY_PLURAL, MODE_LABELS, cleanInline, formatEnum } from "../lib/format";
 import type { OpportunityCard as CardType, OpportunityCategory } from "../lib/types";
-import { CATEGORY_LABELS, CATEGORY_PLURAL } from "../lib/format";
-import { OpportunityCardGrid } from "./opportunity-card";
+import { CategoryIcon } from "./category-icon";
+import { OpportunityCardGrid, OpportunityGridSkeleton } from "./opportunity-card";
 import {
   FieldLabel,
   ModulePageHeader,
-  Panel,
   inputClass,
   primaryButtonClass,
   secondaryButtonClass,
   smallButtonClass,
 } from "./opportunities-shell";
-
-const CATEGORY_OPTIONS = CATEGORY_ROUTES.map((entry) => entry.category);
 
 const FILTER_KEYS = [
   "q",
@@ -51,6 +63,90 @@ const FILTER_KEYS = [
   "page",
 ] as const;
 
+type FilterDraft = {
+  country: string;
+  mode: string;
+  funding: string;
+  education: string;
+  deadlineWithinDays: string;
+  verification: string;
+  minCompensation: string;
+  maxCompensation: string;
+  currency: string;
+  freeApplication: boolean;
+  visaSponsorship: boolean;
+};
+
+type RawParams = Record<string, string>;
+
+const QUICK_FILTERS = [
+  { id: "remote", label: "Remote", patch: { mode: "REMOTE" } },
+  { id: "hybrid", label: "Hybrid", patch: { mode: "HYBRID" } },
+  { id: "onsite", label: "Onsite", patch: { mode: "ONSITE" } },
+  { id: "free", label: "No application fee", patch: { freeApplication: "1" } },
+  { id: "closing", label: "Closing soon", patch: { deadlineWithinDays: "30" } },
+  { id: "visa", label: "Visa sponsorship", patch: { visaSponsorship: "1" } },
+] as const;
+
+function draftFromRaw(raw: RawParams): FilterDraft {
+  return {
+    country: raw.country ?? "",
+    mode: raw.mode ?? "",
+    funding: raw.funding ?? "",
+    education: raw.education ?? "",
+    deadlineWithinDays: raw.deadlineWithinDays ?? "",
+    verification: raw.verification ?? "",
+    minCompensation: raw.minCompensation ?? "",
+    maxCompensation: raw.maxCompensation ?? "",
+    currency: raw.currency ?? "",
+    freeApplication: raw.freeApplication === "1",
+    visaSponsorship: raw.visaSponsorship === "1",
+  };
+}
+
+function countActiveFilters(raw: RawParams, ignoreCategory: boolean): number {
+  let count = 0;
+  const quickExcluded = new Set(["q", "semantic", "category", "sort", "page"]);
+  for (const [key, value] of Object.entries(raw)) {
+    if (!value || quickExcluded.has(key)) continue;
+    if (ignoreCategory && key === "category") continue;
+    count += 1;
+  }
+  return count;
+}
+
+function activeFilterChips(raw: RawParams): Array<{ key: string; label: string }> {
+  const chips: Array<{ key: string; label: string }> = [];
+  if (raw.mode) chips.push({ key: "mode", label: MODE_LABELS[raw.mode] ?? raw.mode });
+  if (raw.funding) chips.push({ key: "funding", label: formatEnum(raw.funding) });
+  if (raw.country) chips.push({ key: "country", label: raw.country });
+  if (raw.education) chips.push({ key: "education", label: formatEnum(raw.education) });
+  if (raw.deadlineWithinDays) {
+    chips.push({ key: "deadlineWithinDays", label: `Closing in ${raw.deadlineWithinDays} days` });
+  }
+  if (raw.verification) chips.push({ key: "verification", label: formatEnum(raw.verification) });
+  if (raw.minCompensation) {
+    chips.push({
+      key: "minCompensation",
+      label: `Min ${raw.currency ? `${raw.currency} ` : ""}${Number(raw.minCompensation).toLocaleString("en-GB")}`,
+    });
+  }
+  if (raw.maxCompensation) {
+    chips.push({
+      key: "maxCompensation",
+      label: `Max ${raw.currency ? `${raw.currency} ` : ""}${Number(raw.maxCompensation).toLocaleString("en-GB")}`,
+    });
+  }
+  if (raw.currency && !raw.minCompensation && !raw.maxCompensation) {
+    chips.push({ key: "currency", label: raw.currency });
+  }
+  if (raw.freeApplication === "1")
+    chips.push({ key: "freeApplication", label: "No application fee" });
+  if (raw.visaSponsorship === "1")
+    chips.push({ key: "visaSponsorship", label: "Visa sponsorship" });
+  return chips;
+}
+
 export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCategory }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -59,11 +155,9 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
   const queryClient = useQueryClient();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [saveName, setSaveName] = useState("");
-  const [showSaveForm, setShowSaveForm] = useState(false);
 
-  const raw = useMemo(() => {
-    const record: Record<string, string> = {};
+  const raw = useMemo<RawParams>(() => {
+    const record: RawParams = {};
     for (const key of FILTER_KEYS) {
       const value = searchParams.get(key);
       if (value) record[key] = value;
@@ -76,6 +170,7 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
   const category = fixedCategory ?? (raw.category as OpportunityCategory | undefined);
   const page = Number(raw.page ?? "1") || 1;
   const routeInfo = fixedCategory ? categoryRoute(fixedCategory) : undefined;
+  const activeFilterCount = countActiveFilters(raw, Boolean(fixedCategory));
 
   const updateParams = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams(searchParams.toString());
@@ -86,6 +181,18 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
     if (!("page" in patch)) next.delete("page");
     const query = next.toString();
     router.replace(`${pathname}${query ? `?${query}` : ""}`, { scroll: false });
+  };
+
+  const clearFilters = () => {
+    const next = new URLSearchParams();
+    if (q) next.set("q", q);
+    if (semantic && q) next.set("semantic", "1");
+    if (fixedCategory) {
+      // Fixed-category pages already imply the category.
+    } else if (raw.category) {
+      next.set("category", raw.category);
+    }
+    router.replace(`${pathname}${next.toString() ? `?${next.toString()}` : ""}`, { scroll: false });
   };
 
   const apiParams = useMemo(() => {
@@ -115,6 +222,7 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
     queryKey: ["opportunity", "explore", apiParams, signedIn],
     queryFn: () => fetchOpportunities(apiParams, signedIn),
     enabled: !(semantic && q),
+    placeholderData: keepPreviousData,
   });
 
   const semanticQuery = useQuery({
@@ -143,102 +251,571 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
         signedIn
       ),
     enabled: Boolean(semantic && q),
+    placeholderData: keepPreviousData,
   });
 
-  const activeQuery = semantic && q ? semanticQuery : keywordQuery;
   const savedSearchesQuery = useQuery({
     queryKey: ["opportunity", "saved-searches"],
     queryFn: fetchSavedSearches,
     enabled: signedIn,
   });
-  const saveSearch = useMutation({
-    mutationFn: () =>
-      createSavedSearch({
-        name: saveName.trim() || q.slice(0, 80) || "Opportunity search",
-        query: q,
-        filters: apiParams,
-      }),
-    onSuccess: () => {
-      toast.success("Search saved");
-      setShowSaveForm(false);
-      setSaveName("");
-      void queryClient.invalidateQueries({ queryKey: ["opportunity", "saved-searches"] });
-    },
-    onError: () => toast.error("Couldn't save this search"),
-  });
-  const removeSavedSearch = useMutation({
-    mutationFn: deleteSavedSearch,
-    onSuccess: () => {
-      toast.success("Saved search removed");
-      void queryClient.invalidateQueries({ queryKey: ["opportunity", "saved-searches"] });
-    },
-  });
 
-  const items: CardType[] =
-    semantic && q ? (semanticQuery.data?.items ?? []) : (keywordQuery.data?.items ?? []);
-  const total = semantic && q ? (semanticQuery.data?.total ?? 0) : (keywordQuery.data?.total ?? 0);
+  const isSemantic = semantic && Boolean(q);
+  const activeQuery = isSemantic ? semanticQuery : keywordQuery;
+  const items: CardType[] = isSemantic
+    ? (semanticQuery.data?.items ?? [])
+    : (keywordQuery.data?.items ?? []);
+  const total = isSemantic ? (semanticQuery.data?.total ?? 0) : (keywordQuery.data?.total ?? 0);
   const totalPages = keywordQuery.data?.totalPages ?? 1;
   const loading = activeQuery.isLoading;
-  const hasFilters = Boolean(
-    raw.country ||
-    raw.mode ||
-    raw.funding ||
-    raw.education ||
-    raw.deadlineWithinDays ||
-    raw.minCompensation ||
-    raw.maxCompensation ||
-    raw.currency ||
-    raw.freeApplication ||
-    raw.visaSponsorship ||
-    raw.verification ||
-    (!fixedCategory && raw.category)
-  );
+  const fetching = activeQuery.isFetching;
+  const chips = activeFilterChips(raw);
+  const hasAnyCriteria = Boolean(q || chips.length > 0 || activeFilterCount > 0);
+  const appliedDraft = draftFromRaw(raw);
 
-  const clearFilters = () => {
-    const next = new URLSearchParams();
-    if (q) next.set("q", q);
-    if (semantic && q) next.set("semantic", "1");
-    router.replace(`${pathname}${next.toString() ? `?${next.toString()}` : ""}`, { scroll: false });
-  };
+  return (
+    <div>
+      <ModulePageHeader
+        eyebrow={routeInfo ? "Opportunity category" : "Explore"}
+        title={routeInfo?.label ?? "Explore opportunities"}
+        description={
+          routeInfo?.tagline ??
+          "Search across jobs, education funding, grants, hackathons and freelance work — filter by location, eligibility, funding, deadline and verification."
+        }
+      />
 
-  const filterPanel = (
-    <div className="flex flex-col gap-4">
-      {!fixedCategory ? (
-        <div>
-          <FieldLabel htmlFor="filter-category">Category</FieldLabel>
-          <select
-            id="filter-category"
-            className={inputClass}
-            value={raw.category ?? ""}
-            onChange={(event) => updateParams({ category: event.target.value || undefined })}
-          >
-            <option value="">All categories</option>
-            {CATEGORY_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {CATEGORY_PLURAL[option]}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
-      <div>
-        <FieldLabel htmlFor="filter-country">Country</FieldLabel>
-        <input
-          id="filter-country"
-          className={inputClass}
-          placeholder="e.g. Germany, Nigeria, Remote"
-          value={raw.country ?? ""}
-          onChange={(event) => updateParams({ country: event.target.value || undefined })}
+      <div className="mb-5 flex flex-col gap-3">
+        <ExploreSearchBar
+          key={`${q}|${semantic ? "1" : "0"}`}
+          initialQuery={q}
+          initialSemantic={semantic || !q}
+          onSubmit={(value, useSemantic) => {
+            updateParams({
+              q: value || undefined,
+              semantic: value ? (useSemantic ? "1" : undefined) : undefined,
+            });
+          }}
         />
+
+        <div className="flex [scrollbar-width:none] items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden">
+          {fixedCategory ? (
+            <>
+              <Link
+                href="/opportunities/explore"
+                prefetch={false}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[12px] font-medium text-white/50 transition-colors hover:border-white/25 hover:text-white"
+              >
+                All categories
+              </Link>
+              {CATEGORY_ROUTES.map((entry) => {
+                const active = entry.category === fixedCategory;
+                return (
+                  <Link
+                    key={entry.category}
+                    href={entry.route}
+                    prefetch={false}
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors",
+                      active
+                        ? "text-ink border-white/25 bg-white"
+                        : "border-white/8 bg-white/[0.025] text-white/50 hover:border-white/20 hover:text-white"
+                    )}
+                  >
+                    <CategoryIcon category={entry.category} size={12} />
+                    {CATEGORY_PLURAL[entry.category]}
+                  </Link>
+                );
+              })}
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => updateParams({ category: undefined })}
+                className={cn(
+                  "inline-flex shrink-0 cursor-pointer items-center rounded-full border px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors",
+                  !category
+                    ? "text-ink border-white/25 bg-white"
+                    : "border-white/8 bg-white/[0.025] text-white/50 hover:border-white/20 hover:text-white"
+                )}
+              >
+                All categories
+              </button>
+              {CATEGORY_ROUTES.map((entry) => {
+                const active = entry.category === category;
+                return (
+                  <button
+                    key={entry.category}
+                    type="button"
+                    onClick={() => updateParams({ category: active ? undefined : entry.category })}
+                    className={cn(
+                      "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors",
+                      active
+                        ? "text-ink border-white/25 bg-white"
+                        : "border-white/8 bg-white/[0.025] text-white/50 hover:border-white/20 hover:text-white"
+                    )}
+                  >
+                    <CategoryIcon category={entry.category} size={12} />
+                    {CATEGORY_PLURAL[entry.category]}
+                  </button>
+                );
+              })}
+            </>
+          )}
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+
+      <div className="mb-4 flex flex-col gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-white/50">
+            <span>
+              <strong className="font-semibold text-white">{total.toLocaleString("en-GB")}</strong>{" "}
+              {total === 1 ? "opportunity" : "opportunities"}
+            </span>
+            {isSemantic ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-white/55">
+                <Sparkles size={11} /> Semantic ranking
+              </span>
+            ) : null}
+            {fetching && !loading ? (
+              <span className="text-[11px] text-white/30">Updating…</span>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((open) => !open)}
+              className={cn(
+                "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-medium transition-colors",
+                filtersOpen || activeFilterCount > 0
+                  ? "border-white/25 bg-white/[0.09] text-white"
+                  : "border-white/12 bg-white/[0.04] text-white/70 hover:border-white/25 hover:text-white"
+              )}
+              aria-expanded={filtersOpen}
+            >
+              <SlidersHorizontal size={13} />
+              Filters
+              {activeFilterCount > 0 ? (
+                <span className="text-ink grid size-[18px] place-items-center rounded-full bg-white text-[10.5px] font-semibold">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+              <ChevronDown
+                size={13}
+                className={cn("transition-transform duration-200", filtersOpen && "rotate-180")}
+              />
+            </button>
+
+            <select
+              aria-label="Sort opportunities"
+              value={raw.sort ?? ""}
+              onChange={(event) => updateParams({ sort: event.target.value || undefined })}
+              className="h-9 rounded-full border border-white/12 bg-white/[0.04] px-3 text-[12px] font-medium text-white/70 transition-colors outline-none hover:border-white/25 focus:border-white/30"
+            >
+              <option value="" className="bg-[#0b0b0d]">
+                Newest
+              </option>
+              <option value="deadline" className="bg-[#0b0b0d]">
+                Closing soonest
+              </option>
+              <option value="compensation" className="bg-[#0b0b0d]">
+                Highest compensation
+              </option>
+              <option value="trending" className="bg-[#0b0b0d]">
+                Trending
+              </option>
+            </select>
+
+            <div className="flex rounded-full border border-white/12 bg-white/[0.04] p-1">
+              <button
+                type="button"
+                onClick={() => setLayout("grid")}
+                aria-label="Grid layout"
+                aria-pressed={layout === "grid"}
+                className={cn(
+                  "grid size-7 cursor-pointer place-items-center rounded-full transition-colors",
+                  layout === "grid" ? "bg-white/14 text-white" : "text-white/40 hover:text-white"
+                )}
+              >
+                <LayoutGrid size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayout("list")}
+                aria-label="List layout"
+                aria-pressed={layout === "list"}
+                className={cn(
+                  "grid size-7 cursor-pointer place-items-center rounded-full transition-colors",
+                  layout === "list" ? "bg-white/14 text-white" : "text-white/40 hover:text-white"
+                )}
+              >
+                <List size={14} />
+              </button>
+            </div>
+
+            {signedIn ? (
+              <SaveSearchButton
+                onSave={(name) => {
+                  const filters = { ...apiParams } as Record<string, unknown>;
+                  filters.category = category;
+                  return createSavedSearch({ name, query: q, filters });
+                }}
+                onSaved={() => {
+                  void queryClient.invalidateQueries({
+                    queryKey: ["opportunity", "saved-searches"],
+                  });
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex [scrollbar-width:none] items-center gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden">
+          {QUICK_FILTERS.map((quick) => {
+            const [paramKey, paramValue] = Object.entries(quick.patch)[0] ?? ["", ""];
+            const active = raw[paramKey] === paramValue;
+            return (
+              <button
+                key={quick.id}
+                type="button"
+                onClick={() => updateParams({ [paramKey]: active ? undefined : paramValue })}
+                className={cn(
+                  "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium whitespace-nowrap transition-colors",
+                  active
+                    ? "text-ink border-white/30 bg-white"
+                    : "border-white/8 bg-white/[0.025] text-white/45 hover:border-white/20 hover:text-white"
+                )}
+              >
+                {active ? <Check size={11} /> : null}
+                {quick.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {chips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {chips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => updateParams({ [chip.key]: undefined })}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[11.5px] text-white/65 transition-colors hover:border-white/25 hover:text-white"
+              >
+                {cleanInline(chip.label)}
+                <X size={11} className="text-white/40" />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="cursor-pointer px-1 text-[11.5px] text-white/40 underline underline-offset-2 transition-colors hover:text-white"
+            >
+              Clear all
+            </button>
+          </div>
+        ) : null}
+
+        {isSemantic ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-white/8 bg-white/[0.025] px-3.5 py-2.5 text-[12px] text-white/50">
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <Sparkles size={13} className="shrink-0 text-white/45" />
+              <span className="truncate">Ranked by meaning for “{cleanInline(q)}”</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => updateParams({ semantic: undefined })}
+              className="shrink-0 cursor-pointer text-[11.5px] font-medium text-white/70 underline underline-offset-2 hover:text-white"
+            >
+              Switch to keyword
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {filtersOpen ? (
+        <ExploreFiltersPanel
+          key={JSON.stringify(appliedDraft)}
+          initial={appliedDraft}
+          onApply={(draft) => {
+            updateParams({
+              country: draft.country.trim() || undefined,
+              mode: draft.mode || undefined,
+              funding: draft.funding || undefined,
+              education: draft.education || undefined,
+              deadlineWithinDays: draft.deadlineWithinDays || undefined,
+              verification: draft.verification || undefined,
+              minCompensation: draft.minCompensation || undefined,
+              maxCompensation: draft.maxCompensation || undefined,
+              currency: draft.currency.trim().toUpperCase() || undefined,
+              freeApplication: draft.freeApplication ? "1" : undefined,
+              visaSponsorship: draft.visaSponsorship ? "1" : undefined,
+            });
+            setFiltersOpen(false);
+          }}
+          onClear={() => {
+            clearFilters();
+            setFiltersOpen(false);
+          }}
+          onClose={() => setFiltersOpen(false)}
+        />
+      ) : null}
+
+      {signedIn && (savedSearchesQuery.data?.length ?? 0) > 0 ? (
+        <SavedSearchesRow
+          searches={savedSearchesQuery.data ?? []}
+          onApply={(search) => {
+            const next = new URLSearchParams();
+            if (search.query) next.set("q", search.query);
+            const filters = search.filters ?? {};
+            for (const key of FILTER_KEYS) {
+              if (key === "q" || key === "page" || key === "category") continue;
+              const value = filters[key];
+              if (value === undefined || value === null || value === "") continue;
+              if (typeof value === "boolean") {
+                if (value)
+                  next.set(
+                    key,
+                    key === "freeApplication" || key === "visaSponsorship" ? "1" : "true"
+                  );
+              } else {
+                next.set(key, String(value));
+              }
+            }
+            const savedCategory = fixedCategory ?? (filters.category as string | undefined);
+            if (!fixedCategory && savedCategory) next.set("category", savedCategory);
+            router.replace(`${pathname}${next.toString() ? `?${next.toString()}` : ""}`, {
+              scroll: false,
+            });
+          }}
+          onDelete={(id) =>
+            deleteSavedSearch(id).then(() => {
+              toast.success("Saved search removed");
+              void queryClient.invalidateQueries({ queryKey: ["opportunity", "saved-searches"] });
+            })
+          }
+        />
+      ) : null}
+
+      {loading ? (
+        <OpportunityGridSkeleton count={6} layout={layout} />
+      ) : activeQuery.isError ? (
+        <div className="rounded-[22px] border border-white/8 bg-white/[0.025] p-4">
+          <AsyncError
+            error={activeQuery.error}
+            subject="opportunities"
+            onRetry={() => void activeQuery.refetch()}
+          />
+        </div>
+      ) : items.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-white/12 bg-white/[0.02] px-5 py-16 text-center">
+          <span className="grid size-12 place-items-center rounded-2xl border border-white/8 bg-white/[0.04] text-white/45">
+            <SearchX size={22} />
+          </span>
+          <h2 className="mt-4 font-serif text-[18px] font-bold text-white">
+            {q ? `No matches for “${cleanInline(q)}”` : "No opportunities match these filters"}
+          </h2>
+          <p className="mt-1.5 max-w-md text-[12.5px] leading-relaxed text-white/45">
+            {isSemantic
+              ? "Try switching to keyword search, removing a filter, or using a broader query."
+              : "Try removing a filter or exploring another category."}
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            {isSemantic ? (
+              <button
+                type="button"
+                onClick={() => updateParams({ semantic: undefined })}
+                className={primaryButtonClass}
+              >
+                Try keyword search
+              </button>
+            ) : null}
+            {hasAnyCriteria ? (
+              <button type="button" onClick={clearFilters} className={secondaryButtonClass}>
+                Clear filters
+              </button>
+            ) : null}
+            <Link href="/opportunities/explore" prefetch={false} className={secondaryButtonClass}>
+              Explore all categories
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div
+            className={cn(
+              "transition-opacity duration-200",
+              fetching ? "opacity-70" : "opacity-100"
+            )}
+          >
+            <OpportunityCardGrid items={items} layout={layout} />
+          </div>
+          {!isSemantic && totalPages > 1 ? (
+            <div className="mt-7 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                className={smallButtonClass}
+                disabled={page <= 1}
+                onClick={() => updateParams({ page: String(page - 1) })}
+              >
+                <ArrowLeft size={12} /> Previous
+              </button>
+              <span className="min-w-[110px] text-center text-[12.5px] text-white/45">
+                Page <span className="font-medium text-white">{page}</span> of {totalPages}
+              </span>
+              <button
+                type="button"
+                className={smallButtonClass}
+                disabled={page >= totalPages}
+                onClick={() => updateParams({ page: String(page + 1) })}
+              >
+                Next <ArrowRight size={12} />
+              </button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ExploreSearchBar({
+  initialQuery,
+  initialSemantic,
+  onSubmit,
+}: {
+  initialQuery: string;
+  initialSemantic: boolean;
+  onSubmit: (query: string, semantic: boolean) => void;
+}) {
+  const [query, setQuery] = useState(initialQuery);
+  const [semantic, setSemantic] = useState(initialSemantic);
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(query.trim(), semantic);
+      }}
+      className="rounded-[20px] border border-white/10 bg-white/[0.035] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] sm:p-3"
+    >
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+        <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-[14px] border border-white/8 bg-black/35 px-3.5 transition-colors focus-within:border-white/25">
+          <Search size={16} className="shrink-0 text-white/35" />
+          <label htmlFor="opportunity-explore-search" className="sr-only">
+            Search opportunities
+          </label>
+          <input
+            id="opportunity-explore-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search roles, organisations, skills…"
+            autoComplete="off"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/30 [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {query ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setQuery("")}
+              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-white/35 transition-colors hover:bg-white/8 hover:text-white"
+            >
+              <X size={12} />
+            </button>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex h-11 shrink-0 items-center rounded-full border border-white/8 bg-black/35 p-1">
+            <button
+              type="button"
+              onClick={() => setSemantic(false)}
+              className={cn(
+                "h-9 cursor-pointer rounded-full px-3 text-[12px] font-medium transition-colors",
+                !semantic ? "bg-white/12 text-white" : "text-white/45 hover:text-white"
+              )}
+            >
+              Keyword
+            </button>
+            <button
+              type="button"
+              onClick={() => setSemantic(true)}
+              className={cn(
+                "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors",
+                semantic ? "bg-white/12 text-white" : "text-white/45 hover:text-white"
+              )}
+            >
+              <Sparkles size={12} /> Smart
+            </button>
+          </div>
+          <button
+            type="submit"
+            className="text-ink inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-5 text-[13px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] transition-all hover:bg-white/90 active:scale-[0.98] sm:flex-none"
+          >
+            Search
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function ExploreFiltersPanel({
+  initial,
+  onApply,
+  onClear,
+  onClose,
+}: {
+  initial: FilterDraft;
+  onApply: (draft: FilterDraft) => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<FilterDraft>(initial);
+
+  return (
+    <section className="mb-5 rounded-[22px] border border-white/10 bg-white/[0.035] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] sm:p-5">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-8 place-items-center rounded-[11px] border border-white/8 bg-white/5 text-white/65">
+            <Filter size={14} />
+          </span>
+          <div>
+            <h2 className="font-serif text-[16px] font-bold text-white">Filter opportunities</h2>
+            <p className="text-[11.5px] text-white/35">
+              Narrow by location, eligibility, funding and deadline.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close filters"
+          className="grid size-8 cursor-pointer place-items-center rounded-full border border-white/10 text-white/50 transition-colors hover:border-white/25 hover:text-white"
+        >
+          <X size={13} />
+        </button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <FieldLabel htmlFor="filter-country">Country or region</FieldLabel>
+          <input
+            id="filter-country"
+            className={inputClass}
+            placeholder="e.g. Germany, Nigeria"
+            value={draft.country}
+            onChange={(event) => setDraft({ ...draft, country: event.target.value })}
+          />
+        </div>
         <div>
           <FieldLabel htmlFor="filter-mode">Participation</FieldLabel>
           <select
             id="filter-mode"
             className={inputClass}
-            value={raw.mode ?? ""}
-            onChange={(event) => updateParams({ mode: event.target.value || undefined })}
+            value={draft.mode}
+            onChange={(event) => setDraft({ ...draft, mode: event.target.value })}
           >
             <option value="">Any</option>
             <option value="REMOTE">Remote</option>
@@ -247,12 +824,12 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
           </select>
         </div>
         <div>
-          <FieldLabel htmlFor="filter-funding">Funding</FieldLabel>
+          <FieldLabel htmlFor="filter-funding">Funding type</FieldLabel>
           <select
             id="filter-funding"
             className={inputClass}
-            value={raw.funding ?? ""}
-            onChange={(event) => updateParams({ funding: event.target.value || undefined })}
+            value={draft.funding}
+            onChange={(event) => setDraft({ ...draft, funding: event.target.value })}
           >
             <option value="">Any</option>
             <option value="FULLY_FUNDED">Fully funded</option>
@@ -261,32 +838,28 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
             <option value="FREE">Free</option>
           </select>
         </div>
-      </div>
-      <div>
-        <FieldLabel htmlFor="filter-education">Education requirement</FieldLabel>
-        <select
-          id="filter-education"
-          className={inputClass}
-          value={raw.education ?? ""}
-          onChange={(event) => updateParams({ education: event.target.value || undefined })}
-        >
-          <option value="">Any</option>
-          <option value="HIGH_SCHOOL">High school</option>
-          <option value="BACHELORS">Bachelor&apos;s</option>
-          <option value="MASTERS">Master&apos;s</option>
-          <option value="PHD">PhD</option>
-        </select>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <FieldLabel htmlFor="filter-education">Education requirement</FieldLabel>
+          <select
+            id="filter-education"
+            className={inputClass}
+            value={draft.education}
+            onChange={(event) => setDraft({ ...draft, education: event.target.value })}
+          >
+            <option value="">Any</option>
+            <option value="HIGH_SCHOOL">High school</option>
+            <option value="BACHELORS">Bachelor&apos;s</option>
+            <option value="MASTERS">Master&apos;s</option>
+            <option value="PHD">PhD</option>
+          </select>
+        </div>
         <div>
           <FieldLabel htmlFor="filter-deadline">Deadline</FieldLabel>
           <select
             id="filter-deadline"
             className={inputClass}
-            value={raw.deadlineWithinDays ?? ""}
-            onChange={(event) =>
-              updateParams({ deadlineWithinDays: event.target.value || undefined })
-            }
+            value={draft.deadlineWithinDays}
+            onChange={(event) => setDraft({ ...draft, deadlineWithinDays: event.target.value })}
           >
             <option value="">Any time</option>
             <option value="7">Next 7 days</option>
@@ -299,8 +872,8 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
           <select
             id="filter-verification"
             className={inputClass}
-            value={raw.verification ?? ""}
-            onChange={(event) => updateParams({ verification: event.target.value || undefined })}
+            value={draft.verification}
+            onChange={(event) => setDraft({ ...draft, verification: event.target.value })}
           >
             <option value="">Any</option>
             <option value="OFFICIAL_SOURCE_CONFIRMED">Official source</option>
@@ -308,359 +881,180 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
             <option value="UNVERIFIED">Unverified</option>
           </select>
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
         <div>
-          <FieldLabel htmlFor="filter-min-comp">Min compensation</FieldLabel>
+          <FieldLabel htmlFor="filter-min-comp">Minimum compensation</FieldLabel>
           <input
             id="filter-min-comp"
             type="number"
             min={0}
+            inputMode="numeric"
             className={inputClass}
             placeholder="e.g. 50000"
-            value={raw.minCompensation ?? ""}
-            onChange={(event) => updateParams({ minCompensation: event.target.value || undefined })}
+            value={draft.minCompensation}
+            onChange={(event) => setDraft({ ...draft, minCompensation: event.target.value })}
           />
         </div>
         <div>
-          <FieldLabel htmlFor="filter-max-comp">Max compensation</FieldLabel>
+          <FieldLabel htmlFor="filter-max-comp">Maximum compensation</FieldLabel>
           <input
             id="filter-max-comp"
             type="number"
             min={0}
+            inputMode="numeric"
             className={inputClass}
             placeholder="e.g. 150000"
-            value={raw.maxCompensation ?? ""}
-            onChange={(event) => updateParams({ maxCompensation: event.target.value || undefined })}
+            value={draft.maxCompensation}
+            onChange={(event) => setDraft({ ...draft, maxCompensation: event.target.value })}
           />
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
         <div>
           <FieldLabel htmlFor="filter-currency">Currency</FieldLabel>
           <input
             id="filter-currency"
             className={inputClass}
             placeholder="USD"
-            value={raw.currency ?? ""}
-            onChange={(event) =>
-              updateParams({ currency: event.target.value.toUpperCase() || undefined })
-            }
+            maxLength={6}
+            value={draft.currency}
+            onChange={(event) => setDraft({ ...draft, currency: event.target.value.toUpperCase() })}
           />
         </div>
-        <div>
-          <FieldLabel htmlFor="filter-sort">Sort by</FieldLabel>
-          <select
-            id="filter-sort"
-            className={inputClass}
-            value={raw.sort ?? ""}
-            onChange={(event) => updateParams({ sort: event.target.value || undefined })}
-          >
-            <option value="">Newest</option>
-            <option value="deadline">Closing soonest</option>
-            <option value="compensation">Highest compensation</option>
-            <option value="trending">Trending</option>
-          </select>
+        <div className="flex flex-col justify-end gap-2.5 sm:col-span-2 lg:col-span-3">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-white/65">
+            <input
+              type="checkbox"
+              className="size-4 accent-white"
+              checked={draft.freeApplication}
+              onChange={(event) => setDraft({ ...draft, freeApplication: event.target.checked })}
+            />
+            No application fee
+          </label>
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-white/65">
+            <input
+              type="checkbox"
+              className="size-4 accent-white"
+              checked={draft.visaSponsorship}
+              onChange={(event) => setDraft({ ...draft, visaSponsorship: event.target.checked })}
+            />
+            Visa sponsorship available
+          </label>
         </div>
       </div>
-      <div className="flex flex-col gap-2">
-        <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-white/65">
-          <input
-            type="checkbox"
-            className="accent-white"
-            checked={raw.freeApplication === "1"}
-            onChange={(event) =>
-              updateParams({ freeApplication: event.target.checked ? "1" : undefined })
-            }
-          />
-          Free application
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-white/65">
-          <input
-            type="checkbox"
-            className="accent-white"
-            checked={raw.visaSponsorship === "1"}
-            onChange={(event) =>
-              updateParams({ visaSponsorship: event.target.checked ? "1" : undefined })
-            }
-          />
-          Visa sponsorship available
-        </label>
-      </div>
-      <button
-        type="button"
-        onClick={clearFilters}
-        className={secondaryButtonClass}
-        disabled={!hasFilters}
-      >
-        Clear filters
-      </button>
 
-      {signedIn && savedSearchesQuery.data && savedSearchesQuery.data.length > 0 ? (
-        <div className="border-t border-white/8 pt-4">
-          <p className="mb-2 text-[11.5px] font-medium tracking-wide text-white/50 uppercase">
-            Saved searches
-          </p>
-          <ul className="flex flex-col gap-1.5">
-            {savedSearchesQuery.data.map((search) => (
-              <li key={search.id} className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = new URLSearchParams();
-                    if (search.query) next.set("q", search.query);
-                    for (const [key, value] of Object.entries(search.filters ?? {})) {
-                      if (value === undefined || value === null || value === "") continue;
-                      next.set(key, String(value));
-                    }
-                    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
-                  }}
-                  className="min-w-0 flex-1 cursor-pointer truncate text-left text-[12.5px] text-white/60 hover:text-white"
-                >
-                  {search.name}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete ${search.name}`}
-                  onClick={() => removeSavedSearch.mutate(search.id)}
-                  className="cursor-pointer text-[11px] text-white/35 hover:text-white"
-                >
-                  Delete
-                </button>
-              </li>
-            ))}
-          </ul>
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-white/6 pt-4">
+        <button type="button" onClick={onClear} className={secondaryButtonClass}>
+          Clear all
+        </button>
+        <button type="button" onClick={() => onApply(draft)} className={primaryButtonClass}>
+          <Check size={14} /> Show results
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function SaveSearchButton({
+  onSave,
+  onSaved,
+}: {
+  onSave: (name: string) => Promise<unknown>;
+  onSaved: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((value) => !value)} className={smallButtonClass}>
+        <Bookmark size={12} /> Save search
+      </button>
+      {open ? (
+        <div className="absolute right-0 z-30 mt-2 flex w-[260px] flex-col gap-2.5 rounded-[18px] border border-white/12 bg-[#0c0c0e] p-3.5 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.95)]">
+          <label
+            className="text-[11px] tracking-wide text-white/45 uppercase"
+            htmlFor="save-search-name"
+          >
+            Search name
+          </label>
+          <input
+            id="save-search-name"
+            className={inputClass}
+            placeholder="e.g. Remote Python jobs"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" className={smallButtonClass} onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={primaryButtonClass}
+              disabled={saving}
+              onClick={() => {
+                const trimmed = name.trim() || "Opportunity search";
+                setSaving(true);
+                void onSave(trimmed)
+                  .then(() => {
+                    toast.success("Search saved");
+                    setOpen(false);
+                    setName("");
+                    onSaved();
+                  })
+                  .catch(() => toast.error("Couldn't save this search"))
+                  .finally(() => setSaving(false));
+              }}
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
         </div>
       ) : null}
     </div>
   );
+}
 
+function SavedSearchesRow({
+  searches,
+  onApply,
+  onDelete,
+}: {
+  searches: Array<{ id: string; name: string; query: string; filters: Record<string, unknown> }>;
+  onApply: (search: {
+    id: string;
+    name: string;
+    query: string;
+    filters: Record<string, unknown>;
+  }) => void;
+  onDelete: (id: string) => Promise<unknown>;
+}) {
   return (
-    <div>
-      <ModulePageHeader
-        eyebrow={routeInfo ? "Opportunity category" : "Explore"}
-        title={routeInfo?.label ?? "Explore opportunities"}
-        description={
-          routeInfo?.tagline ??
-          "Search and filter jobs, hackathons, scholarships, fellowships, grants, internships, accelerators, competitions, bounties, bootcamps, conferences and freelance work."
-        }
-      />
-
-      {fixedCategory ? (
-        <div className="mb-5 flex flex-wrap gap-2">
-          <StatusChip tone="done" label={`${total} live opportunities`} />
-          {CATEGORY_ROUTES.filter((entry) => entry.category !== fixedCategory)
-            .slice(0, 6)
-            .map((entry) => (
-              <a
-                key={entry.category}
-                href={entry.route}
-                className="rounded-full border border-white/10 bg-white/4 px-3 py-1 text-[11.5px] text-white/55 transition-colors hover:border-white/25 hover:text-white"
-              >
-                {CATEGORY_LABELS[entry.category]}
-              </a>
-            ))}
-        </div>
-      ) : null}
-
-      <div className="mb-5 flex flex-col gap-3">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const value = new FormData(event.currentTarget).get("q");
-            const next = new URLSearchParams(searchParams.toString());
-            if (typeof value === "string" && value.trim()) next.set("q", value.trim());
-            else next.delete("q");
-            if (value && semantic) next.set("semantic", "1");
-            else if (value) next.set("semantic", "0");
-            next.delete("page");
-            router.replace(`${pathname}?${next.toString()}`, { scroll: false });
-          }}
-          className="flex flex-col gap-2 sm:flex-row sm:items-center"
+    <div className="mb-4 flex [scrollbar-width:none] items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden">
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-white/30">
+        <Bookmark size={12} /> Saved searches
+      </span>
+      {searches.map((search) => (
+        <span
+          key={search.id}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/8 bg-white/[0.03] py-1 pr-1 pl-3 text-[11.5px] text-white/60"
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/12 bg-white/5 px-3">
-            <Search size={15} className="shrink-0 text-white/40" />
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder="Search titles, organisations, skills or ask in natural language…"
-              className="h-[42px] min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/35"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const nextSemantic = !semantic;
-                updateParams({
-                  semantic: nextSemantic && q ? "1" : undefined,
-                });
-              }}
-              className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
-                semantic
-                  ? "border-accent/40 bg-accent/15 text-white"
-                  : "border-white/10 text-white/50 hover:text-white"
-              )}
-              title="Toggle natural-language semantic ranking"
-            >
-              <Sparkles size={12} /> Semantic
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="submit" className={primaryButtonClass}>
-              Search
-            </button>
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((open) => !open)}
-              className={cn(secondaryButtonClass, "lg:hidden")}
-            >
-              <SlidersHorizontal size={14} /> Filters
-            </button>
-          </div>
-        </form>
-        {semantic && q ? (
-          <div className="flex flex-wrap items-center gap-2 rounded-[14px] border border-white/8 bg-white/[0.03] px-3 py-2 text-[12px] text-white/55">
-            <Sparkles size={13} /> Semantic ranking is on for “{q}”.
-            <button
-              type="button"
-              onClick={() => updateParams({ semantic: undefined })}
-              className="cursor-pointer text-white/75 underline underline-offset-2 hover:text-white"
-            >
-              Switch to keyword search
-            </button>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className={cn("lg:block", filtersOpen ? "block" : "hidden")}>
-          <Panel title="Filters" className="lg:sticky lg:top-[96px]">
-            {filterPanel}
-          </Panel>
-        </aside>
-
-        <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-white/55">
-              <Filter size={13} />
-              <span>
-                <strong className="font-semibold text-white">{total}</strong>{" "}
-                {total === 1 ? "opportunity" : "opportunities"}
-                {semantic && q ? " ranked by semantic relevance" : ""}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {signedIn ? (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowSaveForm((open) => !open)}
-                    className={smallButtonClass}
-                  >
-                    Save search
-                  </button>
-                  {showSaveForm ? (
-                    <div className="ws-card absolute right-0 z-20 mt-2 flex w-[260px] flex-col gap-2 p-3">
-                      <input
-                        className={inputClass}
-                        placeholder="Name this search"
-                        value={saveName}
-                        onChange={(event) => setSaveName(event.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className={primaryButtonClass}
-                        disabled={saveSearch.isPending}
-                        onClick={() => saveSearch.mutate()}
-                      >
-                        {saveSearch.isPending ? "Saving…" : "Save"}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              <div className="flex rounded-full border border-white/10 bg-white/4 p-1">
-                <button
-                  type="button"
-                  onClick={() => setLayout("grid")}
-                  aria-label="Grid layout"
-                  aria-pressed={layout === "grid"}
-                  className={cn(
-                    "grid size-8 cursor-pointer place-items-center rounded-full transition-colors",
-                    layout === "grid" ? "bg-white/12 text-white" : "text-white/45 hover:text-white"
-                  )}
-                >
-                  <LayoutGrid size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLayout("list")}
-                  aria-label="List layout"
-                  aria-pressed={layout === "list"}
-                  className={cn(
-                    "grid size-8 cursor-pointer place-items-center rounded-full transition-colors",
-                    layout === "list" ? "bg-white/12 text-white" : "text-white/45 hover:text-white"
-                  )}
-                >
-                  <List size={15} />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {loading ? (
-            <AsyncLoading label="Loading opportunities" rows={6} />
-          ) : activeQuery.isError ? (
-            <AsyncError
-              error={activeQuery.error}
-              subject="opportunities"
-              onRetry={() => void activeQuery.refetch()}
-            />
-          ) : items.length === 0 ? (
-            <AsyncEmpty>
-              <div className="flex flex-col items-center gap-3">
-                <p>
-                  {q
-                    ? `No opportunities match “${q}” with these filters.`
-                    : "No opportunities match these filters yet."}
-                </p>
-                {hasFilters ? (
-                  <button type="button" onClick={clearFilters} className={smallButtonClass}>
-                    Clear filters
-                  </button>
-                ) : null}
-              </div>
-            </AsyncEmpty>
-          ) : (
-            <>
-              <OpportunityCardGrid items={items} layout={layout} />
-              {!(semantic && q) && totalPages > 1 ? (
-                <div className="mt-6 flex items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    disabled={page <= 1}
-                    onClick={() => updateParams({ page: String(page - 1) })}
-                  >
-                    Previous
-                  </button>
-                  <span className="text-[12.5px] text-white/50">
-                    Page {page} of {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    disabled={page >= totalPages}
-                    onClick={() => updateParams({ page: String(page + 1) })}
-                  >
-                    Next
-                  </button>
-                </div>
-              ) : null}
-            </>
-          )}
-        </div>
-      </div>
+          <button
+            type="button"
+            onClick={() => onApply(search)}
+            className="max-w-[180px] cursor-pointer truncate transition-colors hover:text-white"
+          >
+            {search.name}
+          </button>
+          <button
+            type="button"
+            aria-label={`Delete ${search.name}`}
+            onClick={() => void onDelete(search.id)}
+            className="grid size-5 cursor-pointer place-items-center rounded-full text-white/30 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <X size={10} />
+          </button>
+        </span>
+      ))}
     </div>
   );
 }

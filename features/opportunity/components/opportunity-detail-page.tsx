@@ -10,18 +10,26 @@ import {
   BookmarkCheck,
   CalendarClock,
   CheckCircle2,
+  ClipboardList,
+  Copy,
   ExternalLink,
+  FileCheck2,
   FileText,
   Flag,
   GraduationCap,
   HelpCircle,
   MapPin,
+  MessageSquare,
+  PenLine,
+  Send,
   Share2,
+  ShieldCheck,
   Sparkles,
+  Target,
   Wallet,
   XCircle,
 } from "lucide-react";
-import { AsyncEmpty, AsyncError, AsyncLoading } from "@/components/ui/async-state";
+import { AsyncError, AsyncLoading } from "@/components/ui/async-state";
 import { StatusChip } from "@/components/ui/status-chip";
 import { useSignedIn } from "@/hooks/use-signed-in";
 import { openSignIn } from "@/hooks/use-sign-in";
@@ -48,17 +56,28 @@ import {
   MODE_LABELS,
   STATUS_LABELS,
   VERIFICATION_LABELS,
+  cleanInline,
+  cleanText,
   closingTone,
   formatCompensationDisplay,
   formatDate,
   formatDateTime,
   formatEnum,
+  hostnameFromUrl,
   relativeDeadline,
+  splitParagraphs,
 } from "../lib/format";
-import { CompanyMark, OpportunityCardGrid, TrustNote } from "./opportunity-card";
+import { CategoryIcon } from "./category-icon";
+import {
+  CompanyMark,
+  OpportunityCardGrid,
+  OpportunityGridSkeleton,
+  TrustNote,
+} from "./opportunity-card";
 import { EligibilityChip, VerificationChip } from "./eligibility-chip";
 import {
   Panel,
+  inputClass,
   primaryButtonClass,
   secondaryButtonClass,
   smallButtonClass,
@@ -73,18 +92,30 @@ const REPORT_REASONS = [
   "Other",
 ];
 
-function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-4 border-b border-white/6 py-2.5 last:border-b-0">
-      <span className="text-[12px] text-white/45">{label}</span>
-      <span className="text-right text-[12.5px] font-medium text-white/80">{children}</span>
-    </div>
-  );
-}
+const HIDDEN_DETAIL_KEYS = new Set([
+  "slugSeed",
+  "applicationForm",
+  "publishedByOrganization",
+  "attributionUrl",
+  "sourceLegal",
+  "feedTitle",
+]);
+
+const AI_TOOLS = [
+  { id: "cv", label: "Tailor my CV", icon: FileCheck2, hint: "Highlight relevant experience" },
+  { id: "letter", label: "Cover letter", icon: PenLine, hint: "Draft from your profile" },
+  { id: "gap", label: "Skill gap", icon: Target, hint: "See what is missing" },
+  {
+    id: "interview",
+    label: "Interview prep",
+    icon: MessageSquare,
+    hint: "Likely questions & focus",
+  },
+] as const;
 
 function formatDetailValue(value: unknown): string | null {
   if (value === null || value === undefined || value === false) return null;
-  if (typeof value === "string") return value.trim() || null;
+  if (typeof value === "string") return cleanInline(value) || null;
   if (typeof value === "number") return String(value);
   if (typeof value === "boolean") return value ? "Yes" : null;
   if (Array.isArray(value)) {
@@ -98,14 +129,39 @@ function formatDetailValue(value: unknown): string | null {
   return null;
 }
 
-const HIDDEN_DETAIL_KEYS = new Set([
-  "slugSeed",
-  "applicationForm",
-  "publishedByOrganization",
-  "attributionUrl",
-  "sourceLegal",
-  "feedTitle",
-]);
+function MetaTile({
+  icon,
+  label,
+  value,
+  sub,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  sub?: string;
+}) {
+  return (
+    <div className="min-w-0 rounded-[16px] border border-white/8 bg-white/[0.03] p-3 sm:p-3.5">
+      <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-medium tracking-[0.1em] text-white/35 uppercase">
+        {icon}
+        {label}
+      </p>
+      <p className="text-[13px] leading-snug font-medium break-words text-white/85">{value}</p>
+      {sub ? <p className="mt-1 text-[11px] break-words text-white/40">{sub}</p> : null}
+    </div>
+  );
+}
+
+function DetailItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-[14px] border border-white/8 bg-black/25 p-3">
+      <p className="mb-1 text-[10px] font-medium tracking-[0.1em] text-white/35 uppercase">
+        {label}
+      </p>
+      <p className="text-[12.5px] leading-relaxed break-words text-white/80">{value}</p>
+    </div>
+  );
+}
 
 export function OpportunityDetailPage({ id }: { id: string }) {
   const router = useRouter();
@@ -141,7 +197,6 @@ export function OpportunityDetailPage({ id }: { id: string }) {
   const existingApplication = applications.data?.items.find(
     (application) => application.opportunity.id === opportunity?.id
   );
-
   const requirements = useQuery({
     queryKey: ["opportunity", "application-requirements", existingApplication?.id],
     queryFn: () => fetchApplicationRequirements(existingApplication!.id),
@@ -200,45 +255,89 @@ export function OpportunityDetailPage({ id }: { id: string }) {
   });
 
   if (detail.isLoading) {
-    return <AsyncLoading rows={8} label="Loading opportunity" />;
+    return (
+      <div className="flex flex-col gap-5">
+        <div className="h-8 w-28 animate-pulse rounded-full bg-white/6" />
+        <div className="h-[300px] animate-pulse rounded-[28px] border border-white/8 bg-white/[0.025]" />
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex flex-col gap-4">
+            <div className="h-64 animate-pulse rounded-[22px] border border-white/8 bg-white/[0.025]" />
+            <div className="h-48 animate-pulse rounded-[22px] border border-white/8 bg-white/[0.025]" />
+          </div>
+          <div className="h-72 animate-pulse rounded-[22px] border border-white/8 bg-white/[0.025]" />
+        </div>
+      </div>
+    );
   }
   if (detail.isError || !opportunity) {
     return (
       <div>
         <Link
           href="/opportunities/explore"
-          className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-white/55 hover:text-white"
+          prefetch={false}
+          className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[12px] text-white/55 hover:text-white"
         >
-          <ArrowLeft size={14} /> Back to explore
+          <ArrowLeft size={13} /> Back to explore
         </Link>
-        <AsyncError
-          error={detail.error}
-          subject="this opportunity"
-          onRetry={() => void detail.refetch()}
-        />
+        <div className="rounded-[22px] border border-white/8 bg-white/[0.025] p-4">
+          <AsyncError
+            error={detail.error}
+            subject="this opportunity"
+            onRetry={() => void detail.refetch()}
+          />
+        </div>
       </div>
     );
   }
 
+  const title = cleanInline(opportunity.title);
+  const orgName = cleanInline(opportunity.organization.name);
   const isSaved = saved ?? Boolean(opportunity.saved);
   const category = categoryRoute(opportunity.category);
+  const descriptionParagraphs = splitParagraphs(opportunity.description);
+  const summaryText = cleanText(opportunity.summary);
+  const cleanTags = [
+    ...new Set(
+      [...opportunity.tags, ...opportunity.subcategories].map(cleanInline).filter(Boolean)
+    ),
+  ];
   const detailEntries = Object.entries(opportunity.details ?? {})
     .filter(([key]) => !HIDDEN_DETAIL_KEYS.has(key))
     .map(([key, value]) => [key, formatDetailValue(value)] as const)
     .filter(([, value]) => Boolean(value));
-  const compensationDisplay = formatCompensationDisplay({
-    compensation: {
-      display: "Not specified",
-      type: opportunity.compensation.type,
-      minimum: opportunity.compensation.minimum,
-      maximum: opportunity.compensation.maximum,
-      currency: opportunity.compensation.currency,
-      period: opportunity.compensation.period,
-      isPaid: opportunity.compensation.isPaid,
-    },
-    fundingType: opportunity.fundingType,
-  });
+  const compensationDisplay = cleanInline(
+    formatCompensationDisplay({
+      compensation: {
+        display: "Not specified",
+        type: opportunity.compensation.type,
+        minimum: opportunity.compensation.minimum,
+        maximum: opportunity.compensation.maximum,
+        currency: opportunity.compensation.currency,
+        period: opportunity.compensation.period,
+        isPaid: opportunity.compensation.isPaid,
+      },
+      fundingType: opportunity.fundingType,
+    }) || ""
+  );
   const requirementList = opportunity.eligibility;
+  const locationPrimary =
+    cleanInline(
+      [opportunity.location.city, opportunity.location.country].filter(Boolean).join(", ")
+    ) ||
+    MODE_LABELS[opportunity.location.mode] ||
+    "Not specified";
+  const locationSub =
+    [
+      MODE_LABELS[opportunity.location.mode] ?? opportunity.location.mode,
+      opportunity.location.region,
+    ]
+      .map((v) => (v ? cleanInline(v) : ""))
+      .filter(Boolean)
+      .join(" · ") || "Participation mode not specified";
+  const orgWebsiteHost = hostnameFromUrl(opportunity.organization.website);
+  const officialHost = hostnameFromUrl(opportunity.application.officialUrl);
+  const sourceName = cleanInline(opportunity.source.sourceName ?? "Organisation");
+  const isNative = opportunity.application.method === "NATIVE";
   const hasEligibilityRules =
     requirementList.educationLevels.length > 0 ||
     requirementList.minimumExperienceYears !== null ||
@@ -260,7 +359,9 @@ export function OpportunityDetailPage({ id }: { id: string }) {
       requireSignIn();
       return;
     }
-    setAiTool(tool);
+    const sameTool = aiTool === tool;
+    setAiTool(sameTool ? null : tool);
+    if (sameTool) return;
     if (tool === "cv" && !cvMutation.data) cvMutation.mutate();
     if (tool === "letter" && !letterMutation.data) letterMutation.mutate();
     if (tool === "gap" && !gapMutation.data) gapMutation.mutate();
@@ -273,205 +374,297 @@ export function OpportunityDetailPage({ id }: { id: string }) {
     (aiTool === "gap" && gapMutation.isPending) ||
     (aiTool === "interview" && interviewMutation.isPending);
 
+  const applyButtons = (size: "default" | "large" = "default") => (
+    <div className="flex flex-col gap-2">
+      <a
+        href={opportunity.application.officialUrl}
+        target="_blank"
+        rel="noreferrer noopener"
+        className={cn(primaryButtonClass, "w-full", size === "large" && "h-11")}
+      >
+        {isNative ? "Open application" : "Official application"} <ExternalLink size={14} />
+      </a>
+      {existingApplication ? (
+        <Link
+          href={`/opportunities/applications/${existingApplication.id}`}
+          prefetch={false}
+          className={cn(secondaryButtonClass, "w-full", size === "large" && "h-11")}
+        >
+          <FileText size={14} /> View application ·{" "}
+          {STATUS_LABELS[existingApplication.status] ?? existingApplication.status}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          className={cn(secondaryButtonClass, "w-full", size === "large" && "h-11")}
+          disabled={startApplication.isPending}
+          onClick={() => (signedIn ? startApplication.mutate() : requireSignIn())}
+        >
+          <Sparkles size={14} />
+          {startApplication.isPending ? "Preparing…" : "Apply with AI assistance"}
+        </button>
+      )}
+    </div>
+  );
+
+  const matchSummary = (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <EligibilityChip status={opportunity.eligibilityStatus ?? eligibility.data?.status} />
+        {typeof opportunity.matchScore === "number" ? (
+          <span className="font-serif text-[13px] font-bold text-white/75">
+            {Math.round(opportunity.matchScore)}% relevance
+          </span>
+        ) : null}
+      </div>
+      <p className="text-[12px] leading-relaxed text-white/45">
+        {!signedIn
+          ? "Sign in to see your eligibility and relevance score."
+          : opportunity.eligibilityStatus === "INELIGIBLE"
+            ? "One or more mandatory requirements are not met. Review the eligibility section before applying."
+            : "Eligibility is assessed before ranking. Relevance is not a probability of acceptance."}
+      </p>
+    </div>
+  );
+
   return (
     <div>
       <Link
         href={category?.route ?? "/opportunities/explore"}
-        className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-white/55 hover:text-white"
+        prefetch={false}
+        className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[12px] text-white/55 transition-colors hover:border-white/25 hover:text-white"
       >
-        <ArrowLeft size={14} /> Back to {category?.label ?? "explore"}
+        <ArrowLeft size={13} /> Back to {category?.label ?? "explore"}
       </Link>
 
-      <div className="ws-card mb-5 p-5 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex min-w-0 items-start gap-4">
-            <CompanyMark
-              name={opportunity.organization.name}
-              logoUrl={opportunity.organization.logoUrl}
-              size={56}
-            />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                {category ? (
-                  <Link
-                    href={category.route}
-                    className="rounded-full border border-white/12 bg-white/5 px-2.5 py-0.5 text-[11px] text-white/65 hover:border-white/25 hover:text-white"
-                  >
-                    {CATEGORY_LABELS[opportunity.category]}
-                  </Link>
-                ) : null}
-                <VerificationChip status={opportunity.verificationStatus} />
-                <EligibilityChip status={opportunity.eligibilityStatus} />
-              </div>
-              <h1 className="ws-display mt-2 font-serif text-[26px] leading-tight text-white sm:text-[32px]">
-                {opportunity.title}
-              </h1>
-              <p className="mt-2 text-[13.5px] text-white/60">
-                {opportunity.organization.name}
-                {opportunity.organization.verified ? (
-                  <span className="text-up ml-2 inline-flex items-center gap-1 text-[11.5px]">
-                    <CheckCircle2 size={12} /> Verified organisation
-                  </span>
-                ) : null}
-                {opportunity.organization.website ? (
-                  <>
-                    {" · "}
-                    <a
-                      href={opportunity.organization.website}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="underline underline-offset-2 hover:text-white"
+      <section className="relative mb-5 overflow-hidden rounded-[28px] border border-white/10 bg-[#09090b] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:p-7">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-44 -right-20 h-[420px] w-[520px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.12),transparent_68%)] blur-2xl"
+        />
+        <div className="relative">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex min-w-0 items-start gap-4">
+              <CompanyMark name={orgName} logoUrl={opportunity.organization.logoUrl} size={58} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  {category ? (
+                    <Link
+                      href={category.route}
+                      prefetch={false}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[10.5px] font-medium text-white/65 transition-colors hover:border-white/25 hover:text-white"
                     >
-                      Organisation website
-                    </a>
-                  </>
-                ) : null}
-              </p>
+                      <CategoryIcon category={opportunity.category} size={11} />
+                      {CATEGORY_LABELS[opportunity.category]}
+                    </Link>
+                  ) : null}
+                  <VerificationChip status={opportunity.verificationStatus} />
+                  <EligibilityChip status={opportunity.eligibilityStatus} />
+                </div>
+                <h1 className="ws-display mt-3 max-w-3xl font-serif text-[26px] leading-[1.06] tracking-[-0.03em] break-words text-white sm:text-[34px] lg:text-[40px]">
+                  {title}
+                </h1>
+                <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-white/55">
+                  <span className="font-medium text-white/70">{orgName}</span>
+                  {opportunity.organization.verified ? (
+                    <span className="text-up inline-flex items-center gap-1 text-[11px]">
+                      <CheckCircle2 size={12} /> Verified organisation
+                    </span>
+                  ) : null}
+                  {opportunity.organization.website ? (
+                    <>
+                      <span className="text-white/25">·</span>
+                      <a
+                        href={opportunity.organization.website}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="inline-flex items-center gap-1 text-white/50 underline decoration-white/20 underline-offset-2 transition-colors hover:text-white"
+                      >
+                        {orgWebsiteHost ?? "Organisation website"} <ExternalLink size={11} />
+                      </a>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!signedIn) return requireSignIn();
+                  saveMutation.mutate(!isSaved);
+                }}
+                disabled={saveMutation.isPending}
+                className={cn(
+                  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-medium transition-all active:scale-[0.98]",
+                  isSaved
+                    ? "text-ink border-white/25 bg-white"
+                    : "border-white/12 bg-white/[0.04] text-white/70 hover:border-white/25 hover:text-white"
+                )}
+              >
+                {isSaved ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
+                {isSaved ? "Saved" : "Save"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(window.location.href)
+                    .then(() => toast.success("Link copied"))
+                    .catch(() => toast.error("Couldn't copy link"));
+                }}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 text-[12px] font-medium text-white/70 transition-colors hover:border-white/25 hover:text-white"
+              >
+                <Share2 size={14} /> Share
+              </button>
+              <button
+                type="button"
+                onClick={() => (signedIn ? setReportOpen((open) => !open) : requireSignIn())}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 text-[12px] font-medium text-white/70 transition-colors hover:border-white/25 hover:text-white"
+              >
+                <Flag size={14} /> Report
+              </button>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (!signedIn) return requireSignIn();
-                saveMutation.mutate(!isSaved);
-              }}
-              disabled={saveMutation.isPending}
-              className={isSaved ? primaryButtonClass : secondaryButtonClass}
-            >
-              {isSaved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
-              {isSaved ? "Saved" : "Save"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard
-                  ?.writeText(window.location.href)
-                  .then(() => toast.success("Link copied"))
-                  .catch(() => toast.error("Couldn't copy link"));
-              }}
-              className={secondaryButtonClass}
-            >
-              <Share2 size={15} /> Share
-            </button>
-            <button
-              type="button"
-              onClick={() => (signedIn ? setReportOpen((open) => !open) : requireSignIn())}
-              className={secondaryButtonClass}
-            >
-              <Flag size={15} /> Report
-            </button>
-          </div>
-        </div>
 
-        {reportOpen ? (
-          <div className="ws-inset mt-4 flex flex-col gap-3 p-4">
-            <p className="text-[13px] font-medium text-white">Report this opportunity</p>
-            <select
-              value={reportReason}
-              onChange={(event) => setReportReason(event.target.value)}
-              className="h-10 rounded-xl border border-white/10 bg-black/35 px-3 text-[13px] text-white outline-none"
-            >
-              {REPORT_REASONS.map((reason) => (
-                <option key={reason} value={reason}>
-                  {reason}
-                </option>
-              ))}
-            </select>
-            <textarea
-              className={textareaClass}
-              placeholder="Add details (optional)"
-              value={reportDetails}
-              onChange={(event) => setReportDetails(event.target.value)}
+          {reportOpen ? (
+            <div className="relative mt-4 flex flex-col gap-3 rounded-[18px] border border-white/10 bg-black/30 p-4">
+              <p className="text-[13px] font-medium text-white">Report this opportunity</p>
+              <select
+                value={reportReason}
+                onChange={(event) => setReportReason(event.target.value)}
+                className={inputClass}
+              >
+                {REPORT_REASONS.map((reason) => (
+                  <option key={reason} value={reason}>
+                    {reason}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                className={textareaClass}
+                placeholder="Add details (optional)"
+                value={reportDetails}
+                onChange={(event) => setReportDetails(event.target.value)}
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={primaryButtonClass}
+                  disabled={reportMutation.isPending}
+                  onClick={() => reportMutation.mutate()}
+                >
+                  {reportMutation.isPending ? "Submitting…" : "Submit report"}
+                </button>
+                <button
+                  type="button"
+                  className={secondaryButtonClass}
+                  onClick={() => setReportOpen(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="relative mt-5 grid grid-cols-2 gap-2.5 border-t border-white/8 pt-5 sm:gap-3 lg:grid-cols-4">
+            <MetaTile
+              icon={<MapPin size={12} />}
+              label="Location"
+              value={locationPrimary}
+              sub={locationSub}
             />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className={primaryButtonClass}
-                disabled={reportMutation.isPending}
-                onClick={() => reportMutation.mutate()}
-              >
-                {reportMutation.isPending ? "Submitting…" : "Submit report"}
-              </button>
-              <button
-                type="button"
-                className={secondaryButtonClass}
-                onClick={() => setReportOpen(false)}
-              >
-                Cancel
-              </button>
-            </div>
+            <MetaTile
+              icon={<Wallet size={12} />}
+              label="Compensation"
+              value={
+                compensationDisplay && compensationDisplay !== "Not specified"
+                  ? compensationDisplay
+                  : "Not specified"
+              }
+              sub={formatEnum(opportunity.compensation.type)}
+            />
+            <MetaTile
+              icon={<CalendarClock size={12} />}
+              label="Deadline"
+              value={
+                opportunity.application.deadline
+                  ? formatDate(opportunity.application.deadline)
+                  : "No deadline listed"
+              }
+              sub={
+                opportunity.application.deadline
+                  ? relativeDeadline(opportunity.application.deadline)
+                  : "Rolling or unspecified"
+              }
+            />
+            <MetaTile
+              icon={<GraduationCap size={12} />}
+              label="Application"
+              value={isNative ? "Apply on TsionArk" : "Official site"}
+              sub={
+                opportunity.application.applicationFee
+                  ? `Fee ${opportunity.application.feeCurrency ?? ""} ${opportunity.application.applicationFee}`
+                  : "No application fee listed"
+              }
+            />
           </div>
-        ) : null}
 
-        <div className="mt-5 grid gap-3 border-t border-white/8 pt-5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="ws-inset p-3">
-            <p className="mb-1 flex items-center gap-1.5 text-[11px] tracking-wide text-white/40 uppercase">
-              <MapPin size={12} /> Location
-            </p>
-            <p className="text-[13px] font-medium text-white/85">
-              {[opportunity.location.city, opportunity.location.country]
-                .filter(Boolean)
-                .join(", ") ||
-                MODE_LABELS[opportunity.location.mode] ||
-                "Not specified"}
-            </p>
-            <p className="mt-0.5 text-[11.5px] text-white/45">
-              {MODE_LABELS[opportunity.location.mode] ?? opportunity.location.mode}
-            </p>
-          </div>
-          <div className="ws-inset p-3">
-            <p className="mb-1 flex items-center gap-1.5 text-[11px] tracking-wide text-white/40 uppercase">
-              <Wallet size={12} /> Compensation
-            </p>
-            <p className="text-[13px] font-medium text-white/85">{compensationDisplay}</p>
-            <p className="mt-0.5 text-[11.5px] text-white/45">
-              {opportunity.compensation.type
-                ? formatEnum(opportunity.compensation.type)
-                : "Not specified"}
-            </p>
-          </div>
-          <div className="ws-inset p-3">
-            <p className="mb-1 flex items-center gap-1.5 text-[11px] tracking-wide text-white/40 uppercase">
-              <CalendarClock size={12} /> Deadline
-            </p>
-            <p className="text-[13px] font-medium text-white/85">
-              {opportunity.application.deadline
-                ? formatDate(opportunity.application.deadline)
-                : "No deadline"}
-            </p>
-            <p className="mt-0.5 text-[11.5px] text-white/45">
-              {relativeDeadline(opportunity.application.deadline)}
-            </p>
-          </div>
-          <div className="ws-inset p-3">
-            <p className="mb-1 flex items-center gap-1.5 text-[11px] tracking-wide text-white/40 uppercase">
-              <GraduationCap size={12} /> Application
-            </p>
-            <p className="text-[13px] font-medium text-white/85">
-              {opportunity.application.method === "NATIVE" ? "Apply on TsionArk" : "Official site"}
-            </p>
-            <p className="mt-0.5 text-[11.5px] text-white/45">
-              {opportunity.application.applicationFee
-                ? `Fee ${opportunity.application.feeCurrency ?? ""} ${opportunity.application.applicationFee}`
-                : "No application fee listed"}
-            </p>
+          <div className="relative mt-4 flex flex-col gap-2.5 sm:flex-row lg:hidden">
+            <a
+              href={opportunity.application.officialUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className={cn(primaryButtonClass, "h-11 flex-1")}
+            >
+              {isNative ? "Open application" : "Official application"} <ExternalLink size={14} />
+            </a>
+            {existingApplication ? (
+              <Link
+                href={`/opportunities/applications/${existingApplication.id}`}
+                prefetch={false}
+                className={cn(secondaryButtonClass, "h-11 flex-1")}
+              >
+                <FileText size={14} /> View application
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className={cn(secondaryButtonClass, "h-11 flex-1")}
+                disabled={startApplication.isPending}
+                onClick={() => (signedIn ? startApplication.mutate() : requireSignIn())}
+              >
+                <Sparkles size={14} />
+                {startApplication.isPending ? "Preparing…" : "Apply with AI assistance"}
+              </button>
+            )}
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-5">
-          <Panel title="About this opportunity">
-            <p className="text-[13.5px] leading-relaxed whitespace-pre-line text-white/65">
-              {opportunity.description}
-            </p>
-            {opportunity.tags.length > 0 ? (
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {opportunity.tags.map((tag) => (
+          <Panel title="About this opportunity" icon={<FileText size={15} />}>
+            {descriptionParagraphs.length > 0 ? (
+              <div className="flex flex-col gap-3.5 text-[13.5px] leading-7 text-white/65">
+                {descriptionParagraphs.map((paragraph, index) => (
+                  <p key={index} className="break-words whitespace-pre-line">
+                    {paragraph}
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[13.5px] leading-relaxed text-white/50">
+                {summaryText || "No description was provided for this listing."}
+              </p>
+            )}
+            {cleanTags.length > 0 ? (
+              <div className="mt-5 flex flex-wrap gap-1.5 border-t border-white/6 pt-4">
+                {cleanTags.map((tag) => (
                   <span
                     key={tag}
-                    className="rounded-full border border-white/8 bg-white/4 px-2.5 py-1 text-[11.5px] text-white/55"
+                    className="rounded-full border border-white/8 bg-white/[0.03] px-2.5 py-1 text-[11px] text-white/50"
                   >
                     {tag}
                   </span>
@@ -481,69 +674,78 @@ export function OpportunityDetailPage({ id }: { id: string }) {
           </Panel>
 
           {detailEntries.length > 0 ? (
-            <Panel title="Programme details">
-              <div className="grid gap-x-8 sm:grid-cols-2">
+            <Panel title="Programme details" icon={<ClipboardList size={15} />}>
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 {detailEntries.map(([key, value]) => (
-                  <DetailRow key={key} label={formatEnum(key)}>
-                    {value}
-                  </DetailRow>
+                  <DetailItem key={key} label={formatEnum(key)} value={value as string} />
                 ))}
               </div>
             </Panel>
           ) : null}
 
-          <Panel title="Eligibility requirements">
+          <Panel title="Eligibility requirements" icon={<ShieldCheck size={15} />}>
             {hasEligibilityRules ? (
-              <div className="flex flex-col gap-2.5">
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 {requirementList.nationalityRequirements.length > 0 ? (
-                  <DetailRow label="Nationality / region">
-                    {requirementList.nationalityRequirements.join(", ")}
-                  </DetailRow>
+                  <DetailItem
+                    label="Nationality / region"
+                    value={requirementList.nationalityRequirements.map(cleanInline).join(", ")}
+                  />
                 ) : null}
                 {opportunity.location.eligibleCountries.length > 0 ? (
-                  <DetailRow label="Eligible countries">
-                    {opportunity.location.eligibleCountries.join(", ")}
-                  </DetailRow>
+                  <DetailItem
+                    label="Eligible countries"
+                    value={opportunity.location.eligibleCountries.map(cleanInline).join(", ")}
+                  />
                 ) : null}
                 {opportunity.location.excludedCountries.length > 0 ? (
-                  <DetailRow label="Excluded countries">
-                    {opportunity.location.excludedCountries.join(", ")}
-                  </DetailRow>
+                  <DetailItem
+                    label="Excluded countries"
+                    value={opportunity.location.excludedCountries.map(cleanInline).join(", ")}
+                  />
                 ) : null}
                 {requirementList.educationLevels.length > 0 ? (
-                  <DetailRow label="Education">
-                    {requirementList.educationLevels.map(formatEnum).join(", ")}
-                  </DetailRow>
+                  <DetailItem
+                    label="Education"
+                    value={requirementList.educationLevels.map(formatEnum).join(", ")}
+                  />
                 ) : null}
                 {requirementList.minimumExperienceYears !== null ? (
-                  <DetailRow label="Experience">
-                    {requirementList.minimumExperienceYears}+ years
-                  </DetailRow>
+                  <DetailItem
+                    label="Experience"
+                    value={`${requirementList.minimumExperienceYears}+ years`}
+                  />
                 ) : null}
                 {requirementList.minimumAge !== null || requirementList.maximumAge !== null ? (
-                  <DetailRow label="Age">
-                    {requirementList.minimumAge !== null ? `${requirementList.minimumAge}+` : "Any"}
-                    {requirementList.maximumAge !== null ? ` to ${requirementList.maximumAge}` : ""}
-                  </DetailRow>
+                  <DetailItem
+                    label="Age"
+                    value={`${requirementList.minimumAge !== null ? `${requirementList.minimumAge}+` : "Any"}${
+                      requirementList.maximumAge !== null ? ` to ${requirementList.maximumAge}` : ""
+                    }`}
+                  />
                 ) : null}
                 {requirementList.languages.length > 0 ? (
-                  <DetailRow label="Languages">{requirementList.languages.join(", ")}</DetailRow>
+                  <DetailItem
+                    label="Languages"
+                    value={requirementList.languages.map(cleanInline).join(", ")}
+                  />
                 ) : null}
                 {requirementList.visaSponsorship !== null ? (
-                  <DetailRow label="Visa sponsorship">
-                    {requirementList.visaSponsorship ? "Available" : "Not available"}
-                  </DetailRow>
+                  <DetailItem
+                    label="Visa sponsorship"
+                    value={requirementList.visaSponsorship ? "Available" : "Not available"}
+                  />
                 ) : null}
               </div>
             ) : (
-              <p className="text-[13px] text-white/50">
+              <p className="text-[13px] leading-relaxed text-white/50">
                 No mandatory eligibility restrictions are stated. Always confirm requirements on the
                 official source before applying.
               </p>
             )}
 
             {signedIn && eligibility.data ? (
-              <div className="ws-inset mt-4 p-4">
+              <div className="mt-4 rounded-[18px] border border-white/8 bg-black/25 p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[13px] font-medium text-white">Your eligibility assessment</p>
                   <EligibilityChip status={eligibility.data.status} />
@@ -561,37 +763,37 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                       ) : (
                         <HelpCircle size={14} className="mt-0.5 shrink-0 text-white/40" />
                       )}
-                      <span className="text-white/65">{reason.detail}</span>
+                      <span className="break-words text-white/65">{reason.detail}</span>
                     </li>
                   ))}
                 </ul>
                 {typeof eligibility.data.relevanceScore === "number" ? (
-                  <div className="mt-4 border-t border-white/8 pt-3">
-                    <div className="mb-2 flex items-center justify-between text-[12.5px]">
-                      <span className="text-white/50">Relevance score</span>
-                      <span className="font-serif text-[18px] font-bold text-white">
+                  <div className="mt-4 border-t border-white/8 pt-4">
+                    <div className="mb-3 flex items-end justify-between gap-3">
+                      <span className="text-[12px] text-white/45">Relevance score</span>
+                      <span className="font-serif text-[20px] leading-none font-bold text-white">
                         {eligibility.data.relevanceScore}%
                       </span>
                     </div>
-                    <div className="grid gap-1.5">
+                    <div className="grid gap-2">
                       {Object.entries(eligibility.data.breakdown ?? {}).map(([key, value]) => (
-                        <div key={key} className="flex items-center gap-2 text-[11.5px]">
-                          <span className="w-[92px] shrink-0 text-white/45">{formatEnum(key)}</span>
+                        <div key={key} className="flex items-center gap-2.5 text-[11.5px]">
+                          <span className="w-[92px] shrink-0 text-white/40">{formatEnum(key)}</span>
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
                             <div
-                              className="bg-accent h-full rounded-full"
+                              className="h-full rounded-full bg-white/70"
                               style={{
                                 width: `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`,
                               }}
                             />
                           </div>
-                          <span className="w-9 text-right text-white/60">
+                          <span className="w-9 text-right text-white/55">
                             {Math.round(Math.max(0, Math.min(1, value)) * 100)}%
                           </span>
                         </div>
                       ))}
                     </div>
-                    <p className="mt-2 text-[11px] text-white/35">
+                    <p className="mt-3 text-[11px] leading-relaxed text-white/30">
                       Relevance is not a probability of acceptance. Mandatory eligibility is checked
                       separately.
                     </p>
@@ -599,57 +801,89 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                 ) : null}
               </div>
             ) : !signedIn ? (
-              <div className="ws-inset mt-4 flex flex-col gap-2 p-4 text-[12.5px] text-white/55">
+              <div className="mt-4 flex flex-col items-start gap-2.5 rounded-[18px] border border-white/8 bg-black/25 p-4 text-[12.5px] text-white/55">
                 <p>Sign in to see whether your profile meets these requirements.</p>
-                <button
-                  type="button"
-                  onClick={openSignIn}
-                  className={cn(smallButtonClass, "self-start")}
-                >
+                <button type="button" onClick={openSignIn} className={smallButtonClass}>
                   Sign in to check eligibility
                 </button>
               </div>
             ) : null}
           </Panel>
 
-          <Panel title="Application process">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <p className="mb-1.5 text-[11px] tracking-wide text-white/40 uppercase">
-                  Required documents
+          <Panel title="Application process" icon={<FileCheck2 size={15} />}>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="rounded-[16px] border border-white/8 bg-black/25 p-4">
+                <p className="mb-2.5 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.1em] text-white/35 uppercase">
+                  <FileText size={12} /> Required documents
                 </p>
                 {opportunity.application.requiredDocuments.length > 0 ? (
                   <ul className="flex flex-col gap-1.5">
                     {opportunity.application.requiredDocuments.map((doc) => (
                       <li key={doc} className="flex items-center gap-2 text-[13px] text-white/70">
-                        <FileText size={13} className="text-white/40" /> {formatEnum(doc)}
+                        <span className="size-1 shrink-0 rounded-full bg-white/45" />{" "}
+                        {formatEnum(doc)}
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-[13px] text-white/50">No specific documents listed.</p>
+                  <p className="text-[13px] text-white/45">No specific documents listed.</p>
                 )}
               </div>
-              <div>
-                <p className="mb-1.5 text-[11px] tracking-wide text-white/40 uppercase">
-                  How to apply
+              <div className="rounded-[16px] border border-white/8 bg-black/25 p-4">
+                <p className="mb-2.5 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.1em] text-white/35 uppercase">
+                  <Send size={12} /> How to apply
                 </p>
-                <p className="text-[13px] leading-relaxed text-white/65">
-                  {opportunity.application.method === "NATIVE"
+                <p className="text-[12.5px] leading-relaxed text-white/60">
+                  {isNative
                     ? "Submit directly through TsionArk. Prepare your profile, generate documents, approve and submit from your application dashboard."
                     : "Open the official application page to complete your submission. TsionArk can help you prepare your CV, cover letter and answers, then track your progress."}
                 </p>
+                {officialHost ? (
+                  <p className="mt-2.5 text-[11px] text-white/35">
+                    Official destination: <span className="text-white/55">{officialHost}</span>
+                  </p>
+                ) : null}
               </div>
             </div>
-            <div className="mt-4 border-t border-white/8 pt-3 text-[11.5px] leading-relaxed text-white/40">
+
+            {signedIn && requirements.data ? (
+              <div className="mt-4 border-t border-white/6 pt-4">
+                <p className="mb-3 text-[10.5px] font-medium tracking-[0.1em] text-white/35 uppercase">
+                  Your application checklist
+                </p>
+                <ul className="grid gap-2.5 sm:grid-cols-2">
+                  {requirements.data.steps.map((step) => (
+                    <li key={step.id} className="flex items-start gap-2 text-[12.5px]">
+                      {step.done ? (
+                        <CheckCircle2 size={14} className="text-up mt-0.5 shrink-0" />
+                      ) : (
+                        <span className="mt-[3px] size-3 shrink-0 rounded-full border border-white/25" />
+                      )}
+                      <span className={step.done ? "text-white/75" : "text-white/45"}>
+                        {step.label}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {!existingApplication ? (
+                  <p className="mt-3 text-[11.5px] leading-relaxed text-white/35">
+                    Start an application to generate documents, prepare responses and track
+                    progress.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="mt-4 flex flex-col gap-1.5 border-t border-white/6 pt-4 text-[11.5px] leading-relaxed text-white/40">
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>Source: {opportunity.source.sourceName ?? "Organisation"}</span>
+                <ShieldCheck size={13} className="text-white/35" />
+                <span>Source: {sourceName}</span>
                 <span>· Last verified {formatDateTime(opportunity.source.lastVerifiedAt)}</span>
                 {opportunity.source.attributionText ? (
-                  <span>· {opportunity.source.attributionText}</span>
+                  <span>· {cleanInline(opportunity.source.attributionText)}</span>
                 ) : null}
               </p>
-              <p className="mt-1">
+              <p>
                 {VERIFICATION_LABELS[opportunity.verificationStatus] ??
                   opportunity.verificationStatus}
                 . Verification labels reduce risk but do not guarantee an opportunity is risk-free.
@@ -658,54 +892,72 @@ export function OpportunityDetailPage({ id }: { id: string }) {
             </div>
           </Panel>
 
-          <Panel title="AI application assistant">
+          <Panel
+            title="AI application assistant"
+            icon={<Sparkles size={15} />}
+            subtitle="Drafts are built from your universal profile — review everything before submitting."
+          >
             {!signedIn ? (
               <div className="flex flex-col items-start gap-3 text-[13px] text-white/55">
                 <p>
                   Sign in to generate a tailored CV, cover letter, skill-gap analysis and interview
                   preparation from your profile.
                 </p>
-                <button type="button" onClick={openSignIn} className={smallButtonClass}>
+                <button type="button" onClick={openSignIn} className={secondaryButtonClass}>
                   Sign in to use AI tools
                 </button>
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap gap-2">
-                  {(
-                    [
-                      ["cv", "Tailor my CV"],
-                      ["letter", "Cover letter"],
-                      ["gap", "Skill gap analysis"],
-                      ["interview", "Interview preparation"],
-                    ] as const
-                  ).map(([tool, label]) => (
-                    <button
-                      key={tool}
-                      type="button"
-                      onClick={() => runAiTool(tool)}
-                      className={cn(
-                        smallButtonClass,
-                        aiTool === tool && "border-accent/50 bg-accent/15 text-white"
-                      )}
-                    >
-                      <Sparkles size={12} /> {label}
-                    </button>
-                  ))}
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {AI_TOOLS.map((tool) => {
+                    const Icon = tool.icon;
+                    const active = aiTool === tool.id;
+                    return (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => runAiTool(tool.id)}
+                        className={cn(
+                          "flex cursor-pointer flex-col items-start gap-2 rounded-[16px] border p-3 text-left transition-all duration-200 active:scale-[0.99]",
+                          active
+                            ? "border-white/25 bg-white/[0.09]"
+                            : "border-white/8 bg-black/25 hover:border-white/20 hover:bg-white/[0.04]"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "grid size-8 place-items-center rounded-[10px] border",
+                            active
+                              ? "border-white/20 bg-white/10 text-white"
+                              : "border-white/8 bg-white/[0.04] text-white/55"
+                          )}
+                        >
+                          <Icon size={15} />
+                        </span>
+                        <span className="text-[12.5px] font-medium text-white/85">
+                          {tool.label}
+                        </span>
+                        <span className="text-[10.5px] leading-snug text-white/35">
+                          {tool.hint}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
                 {aiTool ? (
-                  <div className="ws-inset mt-4 p-4">
+                  <div className="mt-4 rounded-[18px] border border-white/8 bg-black/25 p-4">
                     {aiLoading ? (
                       <AsyncLoading rows={3} label="Preparing AI assistance" />
                     ) : aiTool === "cv" && cvMutation.data ? (
                       <div className="flex flex-col gap-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-[13px] font-medium text-white">Tailored CV draft</p>
-                          <span className="text-[11px] text-white/40">
+                          <span className="text-[11px] text-white/35">
                             Provider: {cvMutation.data.provider}
                           </span>
                         </div>
-                        <pre className="max-h-[320px] overflow-auto rounded-xl border border-white/8 bg-black/35 p-3 font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-white/70">
+                        <pre className="max-h-[320px] overflow-auto rounded-[14px] border border-white/8 bg-black/35 p-3.5 font-sans text-[12px] leading-relaxed break-words whitespace-pre-wrap text-white/70">
                           {cvMutation.data.cvText}
                         </pre>
                         <div className="flex flex-wrap gap-1.5">
@@ -725,40 +977,40 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                         ) : null}
                         <button
                           type="button"
-                          className={smallButtonClass}
+                          className={cn(smallButtonClass, "self-start")}
                           onClick={() => {
                             void navigator.clipboard?.writeText(cvMutation.data.cvText);
                             toast.success("CV draft copied");
                           }}
                         >
-                          Copy CV text
+                          <Copy size={12} /> Copy CV text
                         </button>
                       </div>
                     ) : aiTool === "letter" && letterMutation.data ? (
                       <div className="flex flex-col gap-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-[13px] font-medium text-white">Cover letter draft</p>
-                          <span className="text-[11px] text-white/40">
+                          <span className="text-[11px] text-white/35">
                             Provider: {letterMutation.data.provider}
                           </span>
                         </div>
-                        <pre className="max-h-[320px] overflow-auto rounded-xl border border-white/8 bg-black/35 p-3 font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-white/70">
+                        <pre className="max-h-[320px] overflow-auto rounded-[14px] border border-white/8 bg-black/35 p-3.5 font-sans text-[12px] leading-relaxed break-words whitespace-pre-wrap text-white/70">
                           {letterMutation.data.coverLetter}
                         </pre>
                         <button
                           type="button"
-                          className={smallButtonClass}
+                          className={cn(smallButtonClass, "self-start")}
                           onClick={() => {
                             void navigator.clipboard?.writeText(letterMutation.data.coverLetter);
                             toast.success("Cover letter copied");
                           }}
                         >
-                          Copy cover letter
+                          <Copy size={12} /> Copy cover letter
                         </button>
                       </div>
                     ) : aiTool === "gap" && gapMutation.data ? (
                       <div className="flex flex-col gap-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-[13px] font-medium text-white">Skill gap analysis</p>
                           <StatusChip
                             tone="done"
@@ -792,7 +1044,9 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                           {interviewMutation.data.questions.map((item, index) => (
                             <li key={index} className="text-[12.5px]">
                               <p className="font-medium text-white/80">{item.question}</p>
-                              <p className="mt-0.5 text-white/50">{item.guidance}</p>
+                              <p className="mt-0.5 leading-relaxed text-white/45">
+                                {item.guidance}
+                              </p>
                             </li>
                           ))}
                         </ol>
@@ -809,133 +1063,97 @@ export function OpportunityDetailPage({ id }: { id: string }) {
           </Panel>
         </div>
 
-        <aside className="flex flex-col gap-4 lg:sticky lg:top-[96px] lg:self-start">
-          <div className="ws-card p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="text-[12px] tracking-wide text-white/45 uppercase">Your match</p>
+        <aside className="hidden flex-col gap-4 lg:sticky lg:top-[96px] lg:flex lg:self-start">
+          <div className="rounded-[22px] border border-white/10 bg-white/[0.04] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+            <div className="mb-3 flex items-end justify-between gap-3">
+              <p className="text-[10.5px] font-medium tracking-[0.1em] text-white/40 uppercase">
+                Your match
+              </p>
               {typeof opportunity.matchScore === "number" ? (
-                <span className="font-serif text-[24px] font-bold text-white">
+                <span className="font-serif text-[26px] leading-none font-bold text-white">
                   {Math.round(opportunity.matchScore)}%
                 </span>
               ) : null}
             </div>
-            {signedIn ? (
-              <div className="flex flex-col gap-2">
-                <EligibilityChip
-                  status={opportunity.eligibilityStatus ?? eligibility.data?.status}
-                />
-                <p className="text-[12px] leading-relaxed text-white/45">
-                  {opportunity.eligibilityStatus === "INELIGIBLE"
-                    ? "One or more mandatory requirements are not met. Review the eligibility section before applying."
-                    : "Eligibility is assessed before ranking. Complete your profile to improve accuracy."}
-                </p>
-              </div>
-            ) : (
-              <p className="text-[12px] leading-relaxed text-white/45">
-                Sign in to see your eligibility and relevance score.
-              </p>
-            )}
-            <div className="mt-4 flex flex-col gap-2">
-              <a
-                href={opportunity.application.officialUrl}
-                target="_blank"
-                rel="noreferrer noopener"
-                className={primaryButtonClass}
-              >
-                Official application <ExternalLink size={14} />
-              </a>
-              {existingApplication ? (
-                <Link
-                  href={`/opportunities/applications/${existingApplication.id}`}
-                  className={secondaryButtonClass}
-                >
-                  <FileText size={14} /> View application (
-                  {STATUS_LABELS[existingApplication.status] ?? existingApplication.status})
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  className={secondaryButtonClass}
-                  disabled={startApplication.isPending}
-                  onClick={() => (signedIn ? startApplication.mutate() : requireSignIn())}
-                >
-                  <Sparkles size={14} />
-                  {startApplication.isPending ? "Preparing…" : "Apply with AI assistance"}
-                </button>
-              )}
-            </div>
-            {existingApplication ? (
-              <p className="mt-3 text-[11.5px] text-white/40">
-                Status: {STATUS_LABELS[existingApplication.status] ?? existingApplication.status}
-              </p>
-            ) : null}
+            <div className="mb-4">{matchSummary}</div>
+            {applyButtons()}
             {opportunity.application.deadline ? (
-              <div className="mt-4 border-t border-white/8 pt-3 text-[12px] text-white/50">
+              <div className="mt-4 border-t border-white/6 pt-3.5">
                 <StatusChip
                   tone={closingTone(opportunity.application.deadline)}
                   label={relativeDeadline(opportunity.application.deadline)}
                 />
-                <p className="mt-1.5">Deadline {formatDate(opportunity.application.deadline)}</p>
+                <p className="mt-1.5 text-[11.5px] text-white/40">
+                  Deadline {formatDate(opportunity.application.deadline)}
+                </p>
               </div>
             ) : null}
           </div>
 
-          {requirements.data ? (
-            <div className="ws-card p-5">
-              <p className="mb-3 text-[12px] tracking-wide text-white/45 uppercase">
-                Application checklist
-              </p>
-              <ul className="flex flex-col gap-2">
-                {requirements.data.steps.map((step) => (
-                  <li key={step.id} className="flex items-start gap-2 text-[12.5px]">
-                    {step.done ? (
-                      <CheckCircle2 size={14} className="text-up mt-0.5 shrink-0" />
-                    ) : (
-                      <span className="mt-[3px] size-3 shrink-0 rounded-full border border-white/25" />
-                    )}
-                    <span className={step.done ? "text-white/75" : "text-white/45"}>
-                      {step.label}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+          <div className="rounded-[22px] border border-white/8 bg-white/[0.035] p-5 text-[11.5px] leading-relaxed text-white/40">
+            <p className="mb-2 text-[10.5px] font-medium tracking-[0.1em] text-white/40 uppercase">
+              About this listing
+            </p>
+            <div className="flex flex-col gap-1">
+              <p>Published {formatDate(opportunity.publishedAt ?? opportunity.createdAt)}</p>
+              <p>First seen {formatDate(opportunity.source.firstSeenAt)}</p>
+              {opportunity.source.originalUrl ? (
+                <a
+                  href={opportunity.source.originalUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="mt-1 inline-flex items-start gap-1 break-all text-white/55 underline decoration-white/20 underline-offset-2 hover:text-white"
+                >
+                  View original source <ExternalLink size={11} className="mt-0.5 shrink-0" />
+                </a>
+              ) : null}
             </div>
-          ) : null}
-
-          <div className="ws-card p-5 text-[11.5px] leading-relaxed text-white/40">
-            <p className="mb-1 text-[12px] font-medium text-white/55">About this listing</p>
-            <p>Published {formatDate(opportunity.publishedAt ?? opportunity.createdAt)}</p>
-            <p>First seen {formatDate(opportunity.source.firstSeenAt)}</p>
-            {opportunity.source.originalUrl ? (
-              <a
-                href={opportunity.source.originalUrl}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="mt-1 inline-block break-all underline underline-offset-2 hover:text-white/75"
-              >
-                View original source
-              </a>
-            ) : null}
           </div>
         </aside>
       </div>
 
-      <section className="mt-9">
-        <h2 className="mb-3 font-serif text-[20px] font-bold text-white">Similar opportunities</h2>
-        {similar.isLoading ? (
-          <AsyncLoading rows={3} label="Loading similar opportunities" />
-        ) : similar.isError ? (
-          <AsyncError
-            error={similar.error}
-            subject="similar opportunities"
-            onRetry={() => void similar.refetch()}
-          />
-        ) : !similar.data || similar.data.length === 0 ? (
-          <AsyncEmpty>No similar opportunities found yet.</AsyncEmpty>
-        ) : (
+      {similar.isLoading ? (
+        <section className="mt-10">
+          <h2 className="mb-4 font-serif text-[20px] font-bold text-white sm:text-[22px]">
+            Similar opportunities
+          </h2>
+          <OpportunityGridSkeleton count={3} />
+        </section>
+      ) : similar.isError ? (
+        <section className="mt-10">
+          <h2 className="mb-4 font-serif text-[20px] font-bold text-white sm:text-[22px]">
+            Similar opportunities
+          </h2>
+          <div className="rounded-[22px] border border-white/8 bg-white/[0.025] p-4">
+            <AsyncError
+              error={similar.error}
+              subject="similar opportunities"
+              onRetry={() => void similar.refetch()}
+            />
+          </div>
+        </section>
+      ) : similar.data && similar.data.length > 0 ? (
+        <section className="mt-10">
+          <div className="mb-4 flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
+            <div>
+              <h2 className="font-serif text-[20px] leading-tight font-bold tracking-[-0.015em] text-white sm:text-[22px]">
+                Similar opportunities
+              </h2>
+              <p className="mt-1 text-[12.5px] text-white/40">
+                More roles and programmes like this one.
+              </p>
+            </div>
+            <Link
+              href={category?.route ?? "/opportunities/explore"}
+              prefetch={false}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 text-[12px] font-medium text-white/55 transition-colors hover:border-white/25 hover:text-white"
+            >
+              See all
+            </Link>
+          </div>
           <OpportunityCardGrid items={similar.data} />
-        )}
-      </section>
+        </section>
+      ) : null}
     </div>
   );
 }

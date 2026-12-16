@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cleanInline, cleanText, hostnameFromUrl, splitParagraphs } from "./format";
 import {
   CATEGORY_LABELS,
   ELIGIBILITY_LABELS,
@@ -123,5 +124,20 @@ describe("opportunity format helpers", () => {
     ]) {
       expect(STATUS_LABELS[status]).toBeTruthy();
     }
+  });
+
+  it("strips raw and double-encoded HTML from opportunity text", () => {
+    const encoded =
+      '&lt;div class="content-intro"&gt;&lt;p&gt;&lt;strong&gt;We are hiring&lt;/strong&gt; &amp;amp; growing&lt;/p&gt;&lt;/div&gt;';
+    expect(cleanText(encoded)).toBe("We are hiring & growing");
+    expect(cleanText("<p>Hello&nbsp;<b>world</b></p>")).toBe("Hello world");
+    expect(cleanInline("  Senior   Engineer <br/> ")).toBe("Senior Engineer");
+    expect(splitParagraphs("<p>First paragraph.</p><p>Second paragraph.</p>")).toEqual([
+      "First paragraph.",
+      "Second paragraph.",
+    ]);
+    expect(cleanText(null)).toBe("");
+    expect(hostnameFromUrl("https://www.example.com/jobs/1")).toBe("example.com");
+    expect(hostnameFromUrl("not a url")).toBeNull();
   });
 });

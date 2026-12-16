@@ -55,7 +55,7 @@ export function SavedPage() {
         <AsyncEmpty>
           <div className="flex flex-col items-center gap-3">
             <p>No saved opportunities yet.</p>
-            <Link href="/opportunities/explore" className={primaryButtonClass}>
+            <Link prefetch={false} href="/opportunities/explore" className={primaryButtonClass}>
               Explore opportunities
             </Link>
           </div>
@@ -66,7 +66,7 @@ export function SavedPage() {
             <span>
               <strong className="font-semibold text-white">{query.data.total}</strong> saved
             </span>
-            <Link href="/opportunities/calendar" className={smallButtonClass}>
+            <Link prefetch={false} href="/opportunities/calendar" className={smallButtonClass}>
               View deadlines
             </Link>
           </div>

@@ -91,10 +91,10 @@ export function RecommendedPage() {
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <Link href="/opportunities/profile" className={secondaryButtonClass}>
+              <Link prefetch={false} href="/opportunities/profile" className={secondaryButtonClass}>
                 Update profile
               </Link>
-              <Link href="/opportunities/explore" className={secondaryButtonClass}>
+              <Link prefetch={false} href="/opportunities/explore" className={secondaryButtonClass}>
                 Explore all
               </Link>
             </div>
@@ -108,7 +108,11 @@ export function RecommendedPage() {
                   No eligible recommendations in this category yet. Complete your profile or explore
                   all opportunities.
                 </p>
-                <Link href="/opportunities/explore" className={secondaryButtonClass}>
+                <Link
+                  prefetch={false}
+                  href="/opportunities/explore"
+                  className={secondaryButtonClass}
+                >
                   Explore opportunities
                 </Link>
               </div>

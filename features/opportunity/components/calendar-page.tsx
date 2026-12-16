@@ -166,6 +166,7 @@ export function CalendarPage() {
                     <div className="mt-1 flex flex-col gap-1">
                       {dayEvents.slice(0, 2).map((event) => (
                         <Link
+                          prefetch={false}
                           key={event.id}
                           href={event.link}
                           title={event.title}
@@ -195,7 +196,7 @@ export function CalendarPage() {
               <AsyncEmpty>
                 <div className="flex flex-col items-center gap-3">
                   <p>No deadlines this month.</p>
-                  <Link href="/opportunities/explore" className={smallButtonClass}>
+                  <Link prefetch={false} href="/opportunities/explore" className={smallButtonClass}>
                     Find opportunities
                   </Link>
                 </div>
@@ -209,6 +210,7 @@ export function CalendarPage() {
                   >
                     <div className="min-w-0">
                       <Link
+                        prefetch={false}
                         href={event.link}
                         className="text-[12.5px] font-medium text-white/80 hover:text-white"
                       >

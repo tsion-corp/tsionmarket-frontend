@@ -104,6 +104,7 @@ export function ApplicationDetailPage({ id }: { id: string }) {
     return (
       <div>
         <Link
+          prefetch={false}
           href="/opportunities/applications"
           className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-white/55 hover:text-white"
         >
@@ -258,6 +259,7 @@ function ApplicationDetailContent({
   return (
     <div>
       <Link
+        prefetch={false}
         href="/opportunities/applications"
         className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-white/55 hover:text-white"
       >
@@ -279,7 +281,11 @@ function ApplicationDetailContent({
               tone={statusTone(application.status)}
               label={STATUS_LABELS[application.status] ?? application.status}
             />
-            <Link href={`/opportunities/details/${opportunity.id}`} className={smallButtonClass}>
+            <Link
+              prefetch={false}
+              href={`/opportunities/details/${opportunity.id}`}
+              className={smallButtonClass}
+            >
               View listing
             </Link>
           </div>
@@ -490,7 +496,11 @@ function ApplicationDetailContent({
                             Upload this document in the Documents section, then mention its filename
                             here.
                           </span>
-                          <Link href="/opportunities/documents" className={smallButtonClass}>
+                          <Link
+                            prefetch={false}
+                            href="/opportunities/documents"
+                            className={smallButtonClass}
+                          >
                             Documents
                           </Link>
                         </div>

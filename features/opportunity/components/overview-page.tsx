@@ -8,10 +8,11 @@ import {
   CalendarClock,
   CheckCircle2,
   FileText,
+  ShieldCheck,
   Sparkles,
-  TrendingUp,
+  UserRound,
 } from "lucide-react";
-import { AsyncError, AsyncLoading } from "@/components/ui/async-state";
+import { AsyncError } from "@/components/ui/async-state";
 import { StatusChip } from "@/components/ui/status-chip";
 import { useSignedIn } from "@/hooks/use-signed-in";
 import { useDisplayName } from "@/hooks/use-display-name";
@@ -28,11 +29,12 @@ import {
   fetchTrending,
 } from "../lib/api";
 import { CATEGORY_ROUTES, categoryRoute } from "../lib/categories";
-import { STATUS_LABELS, formatDate, formatDateTime } from "../lib/format";
+import { STATUS_LABELS, cleanInline, formatDate } from "../lib/format";
 import type { OpportunityCard as CardType } from "../lib/types";
-import { OpportunityCardGrid } from "./opportunity-card";
+import { CategoryIcon } from "./category-icon";
+import { OpportunityCardGrid, OpportunityGridSkeleton, TrustNote } from "./opportunity-card";
 import { GlobalOpportunitySearch } from "./opportunity-search";
-import { ModulePageHeader, Panel, ProgressBar, secondaryButtonClass } from "./opportunities-shell";
+import { Panel, ProgressBar, secondaryButtonClass } from "./opportunities-shell";
 
 function OpportunitySection({
   title,
@@ -40,6 +42,7 @@ function OpportunitySection({
   href,
   query,
   empty,
+  layout = "grid",
 }: {
   title: string;
   subtitle?: string;
@@ -52,40 +55,66 @@ function OpportunitySection({
     refetch: () => unknown;
   };
   empty: string;
+  layout?: "grid" | "list";
 }) {
   const sectionItems = Array.isArray(query.data) ? query.data : (query.data?.items ?? []);
   return (
-    <section className="mb-8">
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <div>
-          <h2 className="font-serif text-[20px] font-bold text-white">{title}</h2>
-          {subtitle ? <p className="mt-0.5 text-[12.5px] text-white/45">{subtitle}</p> : null}
+    <section className="mb-10">
+      <div className="mb-4 flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
+        <div className="min-w-0">
+          <h2 className="font-serif text-[20px] leading-tight font-bold tracking-[-0.015em] text-white sm:text-[22px]">
+            {title}
+          </h2>
+          {subtitle ? <p className="mt-1 text-[12.5px] text-white/40">{subtitle}</p> : null}
         </div>
         {href ? (
           <Link
             href={href}
-            className="inline-flex shrink-0 items-center gap-1 text-[12.5px] font-medium text-white/55 transition-colors hover:text-white"
+            prefetch={false}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 text-[12px] font-medium text-white/55 transition-colors hover:border-white/25 hover:text-white"
           >
-            See all <ArrowRight size={13} />
+            See all <ArrowRight size={12} />
           </Link>
         ) : null}
       </div>
       {query.isLoading ? (
-        <AsyncLoading rows={3} label={`Loading ${title.toLowerCase()}`} />
+        <OpportunityGridSkeleton count={3} layout={layout} />
       ) : query.isError ? (
-        <AsyncError
-          error={query.error}
-          subject={title.toLowerCase()}
-          onRetry={() => void query.refetch()}
-        />
+        <div className="rounded-[20px] border border-white/8 bg-white/[0.025] p-4">
+          <AsyncError
+            error={query.error}
+            subject={title.toLowerCase()}
+            onRetry={() => void query.refetch()}
+          />
+        </div>
       ) : sectionItems.length === 0 ? (
-        <div className="ws-card px-5 py-8 text-center text-[13px] text-white/45">{empty}</div>
+        <div className="rounded-[20px] border border-dashed border-white/10 bg-white/[0.02] px-5 py-10 text-center text-[13px] text-white/40">
+          {empty}
+        </div>
       ) : (
-        <OpportunityCardGrid items={sectionItems} />
+        <OpportunityCardGrid items={sectionItems} layout={layout} />
       )}
     </section>
   );
 }
+
+const HOW_IT_WORKS = [
+  {
+    icon: UserRound,
+    title: "One universal profile",
+    body: "Add your education, skills, experience, documents and preferences once — reuse them everywhere.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Eligibility-first matching",
+    body: "Mandatory requirements like nationality, degree level or experience are checked before ranking.",
+  },
+  {
+    icon: FileText,
+    title: "Prepare, apply and track",
+    body: "Tailor your CV, draft answers, save opportunities and follow every deadline in one dashboard.",
+  },
+];
 
 export function OpportunitiesOverviewPage() {
   const signedIn = useSignedIn() === "yes";
@@ -135,61 +164,155 @@ export function OpportunitiesOverviewPage() {
 
   const upcoming = (calendar.data?.events ?? []).slice(0, 5);
   const savedItems = saved.data?.items ?? [];
+  const categoryItems = categories.data ?? [];
+  const liveCount = categories.data
+    ? categories.data.reduce((sum, category) => sum + category.count, 0)
+    : null;
+  const populated = categoryItems
+    .filter((category) => category.count > 0)
+    .sort((a, b) => b.count - a.count);
+  const orderedCategories = [
+    ...populated,
+    ...categoryItems.filter((category) => category.count === 0),
+  ];
 
   return (
     <div>
-      <ModulePageHeader
-        eyebrow="TsionArk Opportunities"
-        title={
-          signedIn && displayName ? `Welcome, ${displayName}` : "Discover your next opportunity"
-        }
-        description="One place for jobs, hackathons, scholarships, fellowships, grants, internships, accelerators, competitions, bounties, bootcamps, conferences and freelance work from around the world."
-      />
+      <section className="relative mb-8 overflow-hidden rounded-[28px] border border-white/10 bg-[#09090b] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:p-8 lg:p-10">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-52 -right-24 h-[520px] w-[620px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.14),rgba(255,255,255,0.03)_42%,transparent_70%)] blur-2xl"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -bottom-56 -left-24 h-[420px] w-[520px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06),transparent_68%)] blur-2xl"
+        />
+        <div className="relative">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[10.5px] font-semibold tracking-[0.16em] text-white/55 uppercase">
+              <span className="size-1.5 rounded-full bg-white/70" />
+              TsionArk Opportunities
+            </span>
+            {liveCount !== null ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/8 bg-white/[0.025] px-3 py-1 text-[11px] text-white/45">
+                <Sparkles size={11} /> {liveCount.toLocaleString("en-GB")} live opportunities
+              </span>
+            ) : null}
+          </div>
 
-      <div className="mb-8">
-        <GlobalOpportunitySearch />
-      </div>
+          <h1 className="ws-display max-w-3xl font-serif text-[34px] leading-[1.02] tracking-[-0.035em] text-white sm:text-[46px] lg:text-[56px]">
+            {signedIn && displayName ? (
+              <>
+                Welcome back, <span className="text-white/55">{displayName}</span>
+              </>
+            ) : (
+              "Discover your next opportunity"
+            )}
+          </h1>
+          <p className="mt-4 max-w-2xl text-[13.5px] leading-relaxed text-white/50 sm:text-[14.5px]">
+            Jobs, hackathons, scholarships, fellowships, grants, internships, accelerators,
+            competitions, bounties, bootcamps, conferences and freelance work — gathered from
+            official sources worldwide.
+          </p>
 
-      <section className="mb-9">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-serif text-[20px] font-bold text-white">Browse by category</h2>
+          <div className="mt-6 max-w-4xl">
+            <GlobalOpportunitySearch />
+          </div>
+        </div>
+      </section>
+
+      <section className="mb-10">
+        <div className="mb-4 flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
+          <div>
+            <h2 className="font-serif text-[20px] leading-tight font-bold tracking-[-0.015em] text-white sm:text-[22px]">
+              Browse by category
+            </h2>
+            <p className="mt-1 text-[12.5px] text-white/40">
+              Twelve opportunity types, one searchable index.
+            </p>
+          </div>
           <Link
             href="/opportunities/explore"
-            className="inline-flex items-center gap-1 text-[12.5px] text-white/55 hover:text-white"
+            prefetch={false}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 text-[12px] font-medium text-white/55 transition-colors hover:border-white/25 hover:text-white"
           >
-            Explore all <ArrowRight size={13} />
+            Explore all <ArrowRight size={12} />
           </Link>
         </div>
+
         {categories.isLoading ? (
-          <AsyncLoading rows={2} label="Loading categories" />
+          <div
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4"
+            role="status"
+            aria-label="Loading categories"
+          >
+            {Array.from({ length: 8 }, (_, index) => (
+              <div
+                key={index}
+                className="h-[78px] animate-pulse rounded-[18px] border border-white/8 bg-white/[0.025] sm:h-[96px]"
+              />
+            ))}
+          </div>
         ) : categories.isError ? (
-          <AsyncError
-            error={categories.error}
-            subject="categories"
-            onRetry={() => void categories.refetch()}
-          />
+          <div className="rounded-[20px] border border-white/8 bg-white/[0.025] p-4">
+            <AsyncError
+              error={categories.error}
+              subject="categories"
+              onRetry={() => void categories.refetch()}
+            />
+          </div>
+        ) : categoryItems.length === 0 ? (
+          <div className="rounded-[20px] border border-dashed border-white/10 px-5 py-10 text-center text-[13px] text-white/40">
+            Categories will appear once the opportunity service publishes them.
+          </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {(categories.data ?? []).map((category) => {
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+            {orderedCategories.map((category) => {
               const route = categoryRoute(category.slug);
               const href = route ? route.route : `/opportunities/explore?category=${category.slug}`;
+              const empty = category.count === 0;
               return (
                 <Link
                   key={category.slug}
                   href={href}
-                  className="ws-card group flex items-center justify-between gap-3 p-4 transition-colors hover:border-white/25"
+                  prefetch={false}
+                  className={`group flex min-w-0 items-center gap-3 rounded-[18px] border p-3 transition-all duration-200 sm:p-3.5 ${
+                    empty
+                      ? "border-white/6 bg-white/[0.018] hover:border-white/14 hover:bg-white/[0.035]"
+                      : "border-white/8 bg-white/[0.035] hover:border-white/20 hover:bg-white/[0.06]"
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-serif text-[15px] font-bold text-white">
-                      {route?.label ?? category.name}
-                    </p>
-                    <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-white/45">
-                      {category.description}
-                    </p>
-                  </div>
-                  <span className="grid h-9 min-w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 px-2 text-[12px] font-semibold text-white/75">
-                    {category.count}
+                  <span
+                    className={`grid size-9 shrink-0 place-items-center rounded-[12px] border transition-colors sm:size-10 ${
+                      empty
+                        ? "border-white/6 bg-white/[0.03] text-white/30"
+                        : "border-white/10 bg-white/[0.06] text-white/75 group-hover:bg-white/10 group-hover:text-white"
+                    }`}
+                  >
+                    <CategoryIcon category={category.slug} size={17} />
                   </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block truncate font-serif text-[13.5px] font-bold tracking-[-0.01em] sm:text-[14.5px] ${
+                        empty ? "text-white/45" : "text-white"
+                      }`}
+                    >
+                      {route?.label ?? category.name}
+                    </span>
+                    <span
+                      className={`mt-0.5 block truncate text-[11px] ${
+                        empty ? "text-white/25" : "text-white/40"
+                      }`}
+                    >
+                      {empty
+                        ? "No live listings yet"
+                        : `${category.count.toLocaleString("en-GB")} live`}
+                    </span>
+                  </span>
+                  <ArrowRight
+                    size={14}
+                    className="-mr-1 hidden shrink-0 text-white/25 transition-all group-hover:translate-x-0.5 group-hover:text-white/60 sm:block"
+                  />
                 </Link>
               );
             })}
@@ -198,10 +321,18 @@ export function OpportunitiesOverviewPage() {
       </section>
 
       {signedIn ? (
-        <section className="mb-9 grid gap-4 lg:grid-cols-3">
-          <Panel title="Your profile">
+        <section className="mb-10 grid gap-3.5 lg:grid-cols-3">
+          <Panel title="Your profile" icon={<UserRound size={15} />}>
             {profile.isLoading ? (
-              <AsyncLoading rows={2} label="Loading profile" />
+              <div
+                className="flex animate-pulse flex-col gap-3"
+                role="status"
+                aria-label="Loading profile"
+              >
+                <div className="h-3 w-28 rounded-full bg-white/8" />
+                <div className="h-2 w-full rounded-full bg-white/8" />
+                <div className="h-9 w-full rounded-full bg-white/6" />
+              </div>
             ) : profile.isError ? (
               <AsyncError
                 error={profile.error}
@@ -211,14 +342,14 @@ export function OpportunitiesOverviewPage() {
             ) : profile.data ? (
               <div className="flex flex-col gap-3">
                 <div className="flex items-end justify-between gap-3">
-                  <span className="text-[13px] text-white/60">Profile completion</span>
-                  <span className="font-serif text-[22px] font-bold text-white">
+                  <span className="text-[12.5px] text-white/50">Profile completion</span>
+                  <span className="font-serif text-[26px] leading-none font-bold text-white">
                     {profile.data.completion.percent}%
                   </span>
                 </div>
                 <ProgressBar value={profile.data.completion.percent} />
                 {profile.data.completion.missing.length > 0 ? (
-                  <p className="text-[12px] leading-relaxed text-white/45">
+                  <p className="text-[11.5px] leading-relaxed text-white/40">
                     Missing: {profile.data.completion.missing.slice(0, 4).join(", ")}
                     {profile.data.completion.missing.length > 4 ? "…" : ""}
                   </p>
@@ -227,34 +358,40 @@ export function OpportunitiesOverviewPage() {
                     <CheckCircle2 size={13} /> Your universal profile is complete.
                   </p>
                 )}
-                <Link href="/opportunities/profile" className={secondaryButtonClass}>
+                <Link
+                  href="/opportunities/profile"
+                  prefetch={false}
+                  className={`${secondaryButtonClass} mt-1`}
+                >
                   Complete profile
                 </Link>
               </div>
             ) : null}
           </Panel>
 
-          <Panel title="Saved & applications">
-            <div className="grid grid-cols-2 gap-3">
+          <Panel title="Saved & applications" icon={<Bookmark size={15} />}>
+            <div className="grid grid-cols-2 gap-2.5">
               <Link
                 href="/opportunities/saved"
-                className="ws-inset flex flex-col gap-1 p-3 transition-colors hover:border-white/20"
+                prefetch={false}
+                className="flex flex-col gap-1.5 rounded-[16px] border border-white/8 bg-black/25 p-3.5 transition-colors hover:border-white/20"
               >
-                <Bookmark size={16} className="text-white/45" />
-                <span className="font-serif text-[22px] font-bold text-white">
+                <Bookmark size={15} className="text-white/40" />
+                <span className="font-serif text-[24px] leading-none font-bold text-white">
                   {saved.data?.total ?? 0}
                 </span>
-                <span className="text-[11.5px] text-white/45">Saved opportunities</span>
+                <span className="text-[11px] text-white/40">Saved opportunities</span>
               </Link>
               <Link
                 href="/opportunities/applications"
-                className="ws-inset flex flex-col gap-1 p-3 transition-colors hover:border-white/20"
+                prefetch={false}
+                className="flex flex-col gap-1.5 rounded-[16px] border border-white/8 bg-black/25 p-3.5 transition-colors hover:border-white/20"
               >
-                <FileText size={16} className="text-white/45" />
-                <span className="font-serif text-[22px] font-bold text-white">
+                <FileText size={15} className="text-white/40" />
+                <span className="font-serif text-[24px] leading-none font-bold text-white">
                   {applications.data?.total ?? 0}
                 </span>
-                <span className="text-[11.5px] text-white/45">Applications</span>
+                <span className="text-[11px] text-white/40">Applications</span>
               </Link>
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -270,14 +407,14 @@ export function OpportunitiesOverviewPage() {
                   />
                 ))}
               {Object.keys(applications.data?.statusCounts ?? {}).length === 0 ? (
-                <span className="text-[12px] text-white/40">
+                <span className="text-[12px] text-white/35">
                   No applications yet — open an opportunity to start one.
                 </span>
               ) : null}
             </div>
             {savedItems.length > 0 ? (
-              <div className="mt-4 border-t border-white/8 pt-3">
-                <p className="mb-2 text-[11.5px] tracking-wide text-white/40 uppercase">
+              <div className="mt-3.5 border-t border-white/6 pt-3">
+                <p className="mb-2 text-[10.5px] tracking-[0.1em] text-white/35 uppercase">
                   Recently saved
                 </p>
                 <ul className="flex flex-col gap-1.5">
@@ -285,9 +422,10 @@ export function OpportunitiesOverviewPage() {
                     <li key={item.id}>
                       <Link
                         href={`/opportunities/details/${item.id}`}
-                        className="line-clamp-1 text-[12.5px] text-white/65 hover:text-white"
+                        prefetch={false}
+                        className="line-clamp-1 text-[12.5px] text-white/65 transition-colors hover:text-white"
                       >
-                        {item.title}
+                        {cleanInline(item.title)}
                       </Link>
                     </li>
                   ))}
@@ -298,17 +436,27 @@ export function OpportunitiesOverviewPage() {
 
           <Panel
             title="Upcoming deadlines"
+            icon={<CalendarClock size={15} />}
             action={
               <Link
                 href="/opportunities/calendar"
-                className="text-[12px] text-white/50 hover:text-white"
+                prefetch={false}
+                className="text-[12px] text-white/45 transition-colors hover:text-white"
               >
                 Calendar
               </Link>
             }
           >
             {calendar.isLoading ? (
-              <AsyncLoading rows={2} label="Loading deadlines" />
+              <div
+                className="flex animate-pulse flex-col gap-3"
+                role="status"
+                aria-label="Loading deadlines"
+              >
+                {Array.from({ length: 3 }, (_, index) => (
+                  <div key={index} className="h-9 rounded-xl bg-white/6" />
+                ))}
+              </div>
             ) : calendar.isError ? (
               <AsyncError
                 error={calendar.error}
@@ -318,23 +466,28 @@ export function OpportunitiesOverviewPage() {
             ) : upcoming.length === 0 ? (
               <div className="flex flex-col gap-3 text-[12.5px] text-white/45">
                 <p>No upcoming deadlines from your saved opportunities or applications.</p>
-                <Link href="/opportunities/explore" className={secondaryButtonClass}>
+                <Link
+                  href="/opportunities/explore"
+                  prefetch={false}
+                  className={secondaryButtonClass}
+                >
                   Find opportunities
                 </Link>
               </div>
             ) : (
-              <ul className="flex flex-col gap-2.5">
+              <ul className="flex flex-col gap-3">
                 {upcoming.map((event) => (
                   <li key={event.id} className="flex items-start gap-2.5">
-                    <CalendarClock size={15} className="mt-0.5 shrink-0 text-white/40" />
+                    <span className="mt-1 size-1.5 shrink-0 rounded-full bg-white/50" />
                     <div className="min-w-0">
                       <Link
                         href={event.link}
-                        className="line-clamp-1 text-[12.5px] font-medium text-white/80 hover:text-white"
+                        prefetch={false}
+                        className="line-clamp-1 text-[12.5px] font-medium text-white/80 transition-colors hover:text-white"
                       >
-                        {event.title}
+                        {cleanInline(event.title)}
                       </Link>
-                      <p className="text-[11px] text-white/40">{formatDate(event.date)}</p>
+                      <p className="mt-0.5 text-[11px] text-white/35">{formatDate(event.date)}</p>
                     </div>
                   </li>
                 ))}
@@ -343,19 +496,36 @@ export function OpportunitiesOverviewPage() {
           </Panel>
         </section>
       ) : (
-        <section className="ws-card mb-9 flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="font-serif text-[18px] font-bold text-white">
-              Get matched to opportunities
-            </h2>
-            <p className="mt-1 text-[13px] text-white/50">
-              Sign in with your TsionArk account to build one universal profile, check eligibility,
-              save opportunities and track applications.
-            </p>
+        <section className="relative mb-10 overflow-hidden rounded-[24px] border border-white/8 bg-white/[0.03] p-5 sm:p-6">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl">
+              <p className="text-[10.5px] font-semibold tracking-[0.16em] text-white/35 uppercase">
+                Built for your next move
+              </p>
+              <h2 className="mt-2 font-serif text-[22px] leading-tight font-bold tracking-[-0.02em] text-white sm:text-[26px]">
+                One profile. Every opportunity.
+              </h2>
+              <p className="mt-2 text-[13px] leading-relaxed text-white/45">
+                Sign in with your existing TsionArk account to unlock eligibility checks, matching
+                and application tools.
+              </p>
+            </div>
+            <button type="button" onClick={openSignIn} className={secondaryButtonClass}>
+              Sign in to personalise
+            </button>
           </div>
-          <button type="button" onClick={openSignIn} className={secondaryButtonClass}>
-            Sign in to personalise
-          </button>
+          <div className="mt-5 grid gap-2.5 sm:grid-cols-3">
+            {HOW_IT_WORKS.map((feature) => (
+              <div
+                key={feature.title}
+                className="rounded-[18px] border border-white/8 bg-black/25 p-4"
+              >
+                <feature.icon size={17} className="text-white/60" />
+                <p className="mt-3 text-[13px] font-semibold text-white">{feature.title}</p>
+                <p className="mt-1 text-[12px] leading-relaxed text-white/40">{feature.body}</p>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
@@ -387,34 +557,27 @@ export function OpportunitiesOverviewPage() {
 
       <OpportunitySection
         title="Trending"
-        subtitle="Most saved and viewed opportunities this week."
+        subtitle="Most saved and viewed opportunities right now."
         href="/opportunities/explore?sort=trending"
         query={trending}
         empty="Trending opportunities will appear here as the community saves them."
       />
 
-      <section className="mt-10">
-        <div className="mb-3 flex items-center gap-2">
-          <TrendingUp size={16} className="text-white/45" />
-          <h2 className="font-serif text-[18px] font-bold text-white">Browse all categories</h2>
-        </div>
+      <div className="mt-2 flex flex-col gap-2 border-t border-white/6 pt-6 sm:flex-row sm:items-center sm:justify-between">
+        <TrustNote />
         <div className="flex flex-wrap gap-2">
-          {CATEGORY_ROUTES.map((entry) => (
+          {CATEGORY_ROUTES.slice(0, 6).map((entry) => (
             <Link
               key={entry.category}
               href={entry.route}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/4 px-3 py-1.5 text-[12px] text-white/60 transition-colors hover:border-white/25 hover:text-white"
+              prefetch={false}
+              className="text-[11.5px] text-white/35 transition-colors hover:text-white/75"
             >
               {entry.label}
             </Link>
           ))}
         </div>
-      </section>
-
-      <p className="mt-8 flex items-center gap-1.5 text-[11.5px] text-white/35">
-        <Sparkles size={12} /> Active application counts and recommendations update from your
-        profile and real listing data. Last refreshed {formatDateTime(new Date().toISOString())}.
-      </p>
+      </div>
     </div>
   );
 }

@@ -161,3 +161,92 @@ export function initials(name: string): string {
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
 }
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "–",
+  mdash: "—",
+  rsquo: "’",
+  lsquo: "‘",
+  ldquo: "“",
+  rdquo: "”",
+  hellip: "…",
+  bull: "•",
+  middot: "·",
+};
+
+function decodeEntities(input: string): string {
+  return input.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, entity: string) => {
+    if (entity[0] === "#") {
+      const code =
+        entity[1]?.toLowerCase() === "x"
+          ? Number.parseInt(entity.slice(2), 16)
+          : Number.parseInt(entity.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : match;
+    }
+    return HTML_ENTITIES[entity.toLowerCase()] ?? match;
+  });
+}
+
+function stripTagsOnce(input: string): string {
+  return input
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "• ")
+    .replace(/<[^>]*>/g, " ");
+}
+
+/**
+ * Opportunity feeds occasionally double-encode HTML (entities that decode
+ * into tags). Strip and decode repeatedly so legacy records render as clean
+ * readable text instead of raw markup.
+ */
+export function cleanText(input: string | null | undefined): string {
+  if (input === null || input === undefined) return "";
+  let text = String(input);
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = decodeEntities(stripTagsOnce(text));
+    if (next === text) break;
+    text = next;
+  }
+  text = stripTagsOnce(decodeEntities(text));
+  // Remove generic CSS class remnants that can leak from malformed markup.
+  text = text.replace(/\bclass="[^"]*"/gi, " ");
+  return text
+    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Clean text and collapse it onto one line (titles, org names, chips). */
+export function cleanInline(input: string | null | undefined): string {
+  return cleanText(input).replace(/\s+/g, " ").trim();
+}
+
+/** Clean text and return readable paragraphs for long descriptions. */
+export function splitParagraphs(input: string | null | undefined): string[] {
+  const cleaned = cleanText(input);
+  if (!cleaned) return [];
+  return cleaned
+    .split(/\n+/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+}
+
+export function hostnameFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}

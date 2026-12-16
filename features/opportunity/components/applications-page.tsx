@@ -68,7 +68,7 @@ export function ApplicationsPage() {
         title="My applications"
         description="Track drafts, approvals, submissions, interviews and decisions from one dashboard. External submissions stay unconfirmed until you confirm them or the destination confirms them."
         actions={
-          <Link href="/opportunities/explore" className={secondaryButtonClass}>
+          <Link prefetch={false} href="/opportunities/explore" className={secondaryButtonClass}>
             Find opportunities
           </Link>
         }
@@ -142,7 +142,7 @@ export function ApplicationsPage() {
                     ? `No applications in ${STATUS_LABELS[status] ?? status} status.`
                     : "No applications yet. Open an opportunity to start a draft."}
                 </p>
-                <Link href="/opportunities/explore" className={primaryButtonClass}>
+                <Link prefetch={false} href="/opportunities/explore" className={primaryButtonClass}>
                   Explore opportunities
                 </Link>
               </div>
@@ -174,6 +174,7 @@ export function ApplicationsPage() {
                           ) : null}
                         </div>
                         <Link
+                          prefetch={false}
                           href={`/opportunities/applications/${application.id}`}
                           className="hover:text-accent font-serif text-[17px] font-bold text-white"
                         >
@@ -198,12 +199,14 @@ export function ApplicationsPage() {
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <Link
+                          prefetch={false}
                           href={`/opportunities/details/${opportunity.id}`}
                           className={smallButtonClass}
                         >
                           View opportunity
                         </Link>
                         <Link
+                          prefetch={false}
                           href={`/opportunities/applications/${application.id}`}
                           className={primaryButtonClass}
                         >

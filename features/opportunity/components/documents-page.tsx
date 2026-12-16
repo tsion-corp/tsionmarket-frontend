@@ -131,7 +131,7 @@ export function DocumentsPage() {
         title="CVs and supporting documents"
         description="Upload PDF, DOCX or TXT documents. Files are stored privately, text is extracted for CV parsing, and downloads use short-lived signed links."
         actions={
-          <Link href="/opportunities/profile" className={secondaryButtonClass}>
+          <Link prefetch={false} href="/opportunities/profile" className={secondaryButtonClass}>
             Go to profile
           </Link>
         }
