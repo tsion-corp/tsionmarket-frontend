@@ -1,7 +1,16 @@
 // Spot and perpetuals are separate sections with their own sidebar entries;
 // each carries its own simple/pro interface switch inside.
 export type SectionId =
-  "portfolio" | "spot" | "perps" | "meme" | "rwa" | "prediction" | "earn" | "casino" | "activity";
+  | "portfolio"
+  | "spot"
+  | "perps"
+  | "meme"
+  | "rwa"
+  | "prediction"
+  | "opportunities"
+  | "earn"
+  | "casino"
+  | "activity";
 
 export const SECTION_LABEL: Record<SectionId, string> = {
   portfolio: "Portfolio",
@@ -10,6 +19,7 @@ export const SECTION_LABEL: Record<SectionId, string> = {
   meme: "Memecoins",
   rwa: "Real assets",
   prediction: "Prediction",
+  opportunities: "Opportunities",
   earn: "Earn",
   casino: "Arkade",
   // "Arkivity" is the product name, and it is what `sections.activity` says
@@ -29,6 +39,7 @@ const REORDERABLE: SectionId[] = [
   "meme",
   "rwa",
   "prediction",
+  "opportunities",
   // Earn is hidden from the nav for now.
   // "earn",
   "casino",
@@ -79,6 +90,7 @@ export const SECTION_ROUTES: Partial<Record<SectionId, string>> = {
   casino: "/casino",
   earn: "/earn",
   prediction: "/prediction",
+  opportunities: "/opportunities",
   activity: "/activity",
 };
 

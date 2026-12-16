@@ -66,6 +66,7 @@ export const NAV_TARGETS: readonly SectionId[] = [
   "meme",
   "rwa",
   "prediction",
+  "opportunities",
   "earn",
   "casino",
   "activity",

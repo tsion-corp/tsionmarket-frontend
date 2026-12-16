@@ -1,3 +1,4 @@
+import { BriefcaseBusiness } from "lucide-react";
 import {
   BriefcaseIcon,
   BulbIcon,
@@ -23,6 +24,7 @@ export const SECTION_ICONS: Record<SectionId, (props: { size?: number }) => Reac
   meme: FlameIcon,
   rwa: HouseIcon,
   prediction: BulbIcon,
+  opportunities: (props) => <BriefcaseBusiness size={props.size} strokeWidth={1.8} />,
   earn: BriefcaseIcon,
   casino: DiceIcon,
   activity: ClockIcon,
