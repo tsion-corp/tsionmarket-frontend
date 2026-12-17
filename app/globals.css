@@ -41,6 +41,20 @@
   /* Kash yellow. Rings the round carousel controls on focus and edges the
      Kash card's actions, as the Market design draws them. */
   --color-kash: #ffd62f;
+
+  /* Opportunities module gold palette. 700 is the deep brand gold from the
+     portfolio surfaces; 200/300/400 are the warm honey highlights that pair
+     with it on dark cards and active controls. */
+  --color-gold-950: #241f07;
+  --color-gold-900: #3b320c;
+  --color-gold-800: #493d0f;
+  --color-gold-700: #584b12;
+  --color-gold-600: #7a681b;
+  --color-gold-500: #b89a2c;
+  --color-gold-400: #ffd425;
+  --color-gold-300: #ffe58a;
+  --color-gold-200: #fbeaa7;
+  --color-gold-100: #fff6d1;
   /* The upgrade modal's gold, kept apart from Kash's so neither drifts when the
      other is tuned. `upgrade` fills — the action, the progress, the border
      light. `upgrade-soft` is the paler one, for gold TEXT on the dark sheet and
@@ -1534,4 +1548,39 @@ body:has([data-chess-setup-open]) [data-support-launcher] {
   .ws-portfolio-sky-drift {
     animation: none;
   }
+}
+
+/* Opportunities module gold theming. The shared ws-card / ws-inset primitives
+   stay monochrome for the rest of the app; inside the Opportunities shell they
+   pick up the deep portfolio gold (#584b12) and warm honey highlights so every
+   panel, document row and application card matches the bespoke gold surfaces
+   the module paints inline. */
+.opportunity-gold .ws-card {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0.02) 48%,
+    rgba(88, 75, 18, 0.18)
+  );
+  border-color: rgba(251, 234, 167, 0.16);
+  box-shadow: inset 0 1px 0 rgba(251, 234, 167, 0.1);
+}
+
+.opportunity-gold .ws-card:hover {
+  border-color: rgba(251, 234, 167, 0.38);
+}
+
+.opportunity-gold .ws-inset {
+  background: rgba(20, 17, 4, 0.5);
+  border-color: rgba(251, 234, 167, 0.12);
+}
+
+.opportunity-gold select option {
+  background-color: #171303;
+  color: #fff6d1;
+}
+
+.opportunity-gold input[type="checkbox"],
+.opportunity-gold input[type="radio"] {
+  accent-color: #ffd425;
 }

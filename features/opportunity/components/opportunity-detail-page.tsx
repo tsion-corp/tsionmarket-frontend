@@ -141,21 +141,21 @@ function MetaTile({
   sub?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-[16px] border border-white/8 bg-white/[0.03] p-3 sm:p-3.5">
-      <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-medium tracking-[0.1em] text-white/35 uppercase">
+    <div className="min-w-0 rounded-[16px] border border-gold-200/15 bg-gold-950/45 p-3 shadow-[inset_0_1px_0_rgba(251,234,167,0.06)] sm:p-3.5">
+      <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-medium tracking-[0.1em] text-gold-200/60 uppercase">
         {icon}
         {label}
       </p>
-      <p className="text-[13px] leading-snug font-medium break-words text-white/85">{value}</p>
-      {sub ? <p className="mt-1 text-[11px] break-words text-white/40">{sub}</p> : null}
+      <p className="text-[13px] leading-snug font-medium break-words text-gold-100/90">{value}</p>
+      {sub ? <p className="mt-1 text-[11px] break-words text-white/45">{sub}</p> : null}
     </div>
   );
 }
 
 function DetailItem({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-[14px] border border-white/8 bg-black/25 p-3">
-      <p className="mb-1 text-[10px] font-medium tracking-[0.1em] text-white/35 uppercase">
+    <div className="rounded-[14px] border border-gold-200/12 bg-black/28 p-3">
+      <p className="mb-1 text-[10px] font-medium tracking-[0.1em] text-gold-200/55 uppercase">
         {label}
       </p>
       <p className="text-[12.5px] leading-relaxed break-words text-white/80">{value}</p>
@@ -257,14 +257,14 @@ export function OpportunityDetailPage({ id }: { id: string }) {
   if (detail.isLoading) {
     return (
       <div className="flex flex-col gap-5">
-        <div className="h-8 w-28 animate-pulse rounded-full bg-white/6" />
-        <div className="h-[300px] animate-pulse rounded-[28px] border border-white/8 bg-white/[0.025]" />
+        <div className="h-8 w-28 animate-pulse rounded-full bg-gold-700/25" />
+        <div className="h-[300px] animate-pulse rounded-[28px] border border-gold-200/10 bg-gold-700/[0.08]" />
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex flex-col gap-4">
-            <div className="h-64 animate-pulse rounded-[22px] border border-white/8 bg-white/[0.025]" />
-            <div className="h-48 animate-pulse rounded-[22px] border border-white/8 bg-white/[0.025]" />
+            <div className="h-64 animate-pulse rounded-[22px] border border-gold-200/10 bg-gold-700/[0.08]" />
+            <div className="h-48 animate-pulse rounded-[22px] border border-gold-200/10 bg-gold-700/[0.08]" />
           </div>
-          <div className="h-72 animate-pulse rounded-[22px] border border-white/8 bg-white/[0.025]" />
+          <div className="h-72 animate-pulse rounded-[22px] border border-gold-200/10 bg-gold-700/[0.08]" />
         </div>
       </div>
     );
@@ -275,11 +275,11 @@ export function OpportunityDetailPage({ id }: { id: string }) {
         <Link
           href="/opportunities/explore"
           prefetch={false}
-          className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[12px] text-white/55 hover:text-white"
+          className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-gold-200/18 bg-gold-700/20 px-3 py-1.5 text-[12px] text-gold-100/80 hover:border-gold-200/40 hover:text-gold-100"
         >
           <ArrowLeft size={13} /> Back to explore
         </Link>
-        <div className="rounded-[22px] border border-white/8 bg-white/[0.025] p-4">
+        <div className="rounded-[22px] border border-gold-200/12 bg-gradient-to-b from-white/[0.04] to-gold-700/[0.12] p-4">
           <AsyncError
             error={detail.error}
             subject="this opportunity"
@@ -412,7 +412,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
       <div className="flex items-center gap-2">
         <EligibilityChip status={opportunity.eligibilityStatus ?? eligibility.data?.status} />
         {typeof opportunity.matchScore === "number" ? (
-          <span className="font-serif text-[13px] font-bold text-white/75">
+          <span className="font-serif text-[13px] font-bold text-gold-200">
             {Math.round(opportunity.matchScore)}% relevance
           </span>
         ) : null}
@@ -432,15 +432,15 @@ export function OpportunityDetailPage({ id }: { id: string }) {
       <Link
         href={category?.route ?? "/opportunities/explore"}
         prefetch={false}
-        className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[12px] text-white/55 transition-colors hover:border-white/25 hover:text-white"
+        className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-gold-200/18 bg-gold-700/20 px-3 py-1.5 text-[12px] text-gold-100/80 transition-colors hover:border-gold-200/40 hover:bg-gold-700/35 hover:text-gold-100"
       >
         <ArrowLeft size={13} /> Back to {category?.label ?? "explore"}
       </Link>
 
-      <section className="relative mb-5 overflow-hidden rounded-[28px] border border-white/10 bg-[#09090b] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:p-7">
+      <section className="relative mb-5 overflow-hidden rounded-[28px] border border-gold-200/25 bg-[linear-gradient(135deg,#584b12_0%,#493d0f_28%,#241f07_58%,#0c0a04_100%)] p-5 shadow-[inset_0_1px_0_rgba(251,234,167,0.22),0_28px_80px_-42px_rgba(88,75,18,0.95)] sm:p-7">
         <div
           aria-hidden
-          className="pointer-events-none absolute -top-44 -right-20 h-[420px] w-[520px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.12),transparent_68%)] blur-2xl"
+          className="pointer-events-none absolute -top-44 -right-20 h-[420px] w-[520px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,212,37,0.28),rgba(251,234,167,0.08)_40%,transparent_68%)] blur-2xl"
         />
         <div className="relative">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
@@ -452,7 +452,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                     <Link
                       href={category.route}
                       prefetch={false}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[10.5px] font-medium text-white/65 transition-colors hover:border-white/25 hover:text-white"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-gold-200/25 bg-gold-200/10 px-2.5 py-1 text-[10.5px] font-medium text-gold-200 transition-colors hover:border-gold-200/45 hover:bg-gold-200/15 hover:text-gold-100"
                     >
                       <CategoryIcon category={opportunity.category} size={11} />
                       {CATEGORY_LABELS[opportunity.category]}
@@ -464,8 +464,8 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                 <h1 className="ws-display mt-3 max-w-3xl font-serif text-[26px] leading-[1.06] tracking-[-0.03em] break-words text-white sm:text-[34px] lg:text-[40px]">
                   {title}
                 </h1>
-                <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-white/55">
-                  <span className="font-medium text-white/70">{orgName}</span>
+                <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-gold-100/75">
+                  <span className="font-medium text-gold-100">{orgName}</span>
                   {opportunity.organization.verified ? (
                     <span className="text-up inline-flex items-center gap-1 text-[11px]">
                       <CheckCircle2 size={12} /> Verified organisation
@@ -478,7 +478,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                         href={opportunity.organization.website}
                         target="_blank"
                         rel="noreferrer noopener"
-                        className="inline-flex items-center gap-1 text-white/50 underline decoration-white/20 underline-offset-2 transition-colors hover:text-white"
+                        className="inline-flex items-center gap-1 text-gold-100/70 underline decoration-gold-200/25 underline-offset-2 transition-colors hover:text-gold-200"
                       >
                         {orgWebsiteHost ?? "Organisation website"} <ExternalLink size={11} />
                       </a>
@@ -499,8 +499,8 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                 className={cn(
                   "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-medium transition-all active:scale-[0.98]",
                   isSaved
-                    ? "text-ink border-white/25 bg-white"
-                    : "border-white/12 bg-white/[0.04] text-white/70 hover:border-white/25 hover:text-white"
+                    ? "border-gold-200/45 bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 text-[#211a04] shadow-[0_6px_18px_-8px_rgba(255,212,37,0.6)]"
+                    : "border-gold-200/25 bg-black/20 text-gold-100 hover:border-gold-200/50 hover:bg-gold-700/35 hover:text-gold-100"
                 )}
               >
                 {isSaved ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
@@ -514,14 +514,14 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                     .then(() => toast.success("Link copied"))
                     .catch(() => toast.error("Couldn't copy link"));
                 }}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 text-[12px] font-medium text-white/70 transition-colors hover:border-white/25 hover:text-white"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-gold-200/25 bg-black/20 px-3.5 text-[12px] font-medium text-gold-100 transition-colors hover:border-gold-200/50 hover:bg-gold-700/35 hover:text-gold-100"
               >
                 <Share2 size={14} /> Share
               </button>
               <button
                 type="button"
                 onClick={() => (signedIn ? setReportOpen((open) => !open) : requireSignIn())}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3.5 text-[12px] font-medium text-white/70 transition-colors hover:border-white/25 hover:text-white"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-gold-200/25 bg-black/20 px-3.5 text-[12px] font-medium text-gold-100 transition-colors hover:border-gold-200/50 hover:bg-gold-700/35 hover:text-gold-100"
               >
                 <Flag size={14} /> Report
               </button>
@@ -529,7 +529,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
           </div>
 
           {reportOpen ? (
-            <div className="relative mt-4 flex flex-col gap-3 rounded-[18px] border border-white/10 bg-black/30 p-4">
+            <div className="relative mt-4 flex flex-col gap-3 rounded-[18px] border border-gold-200/20 bg-black/35 p-4">
               <p className="text-[13px] font-medium text-white">Report this opportunity</p>
               <select
                 value={reportReason}
@@ -568,7 +568,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
             </div>
           ) : null}
 
-          <div className="relative mt-5 grid grid-cols-2 gap-2.5 border-t border-white/8 pt-5 sm:gap-3 lg:grid-cols-4">
+          <div className="relative mt-5 grid grid-cols-2 gap-2.5 border-t border-gold-200/18 pt-5 sm:gap-3 lg:grid-cols-4">
             <MetaTile
               icon={<MapPin size={12} />}
               label="Location"
@@ -660,11 +660,11 @@ export function OpportunityDetailPage({ id }: { id: string }) {
               </p>
             )}
             {cleanTags.length > 0 ? (
-              <div className="mt-5 flex flex-wrap gap-1.5 border-t border-white/6 pt-4">
+              <div className="mt-5 flex flex-wrap gap-1.5 border-t border-gold-200/12 pt-4">
                 {cleanTags.map((tag) => (
                   <span
                     key={tag}
-                    className="rounded-full border border-white/8 bg-white/[0.03] px-2.5 py-1 text-[11px] text-white/50"
+                    className="rounded-full border border-gold-200/15 bg-gold-700/20 px-2.5 py-1 text-[11px] text-gold-100/75"
                   >
                     {tag}
                   </span>
@@ -745,7 +745,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
             )}
 
             {signedIn && eligibility.data ? (
-              <div className="mt-4 rounded-[18px] border border-white/8 bg-black/25 p-4">
+              <div className="mt-4 rounded-[18px] border border-gold-200/15 bg-gold-950/40 p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[13px] font-medium text-white">Your eligibility assessment</p>
                   <EligibilityChip status={eligibility.data.status} />
@@ -761,14 +761,14 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                       ) : reason.status === "failed" ? (
                         <XCircle size={14} className="text-down mt-0.5 shrink-0" />
                       ) : (
-                        <HelpCircle size={14} className="mt-0.5 shrink-0 text-white/40" />
+                        <HelpCircle size={14} className="mt-0.5 shrink-0 text-gold-200/60" />
                       )}
                       <span className="break-words text-white/65">{reason.detail}</span>
                     </li>
                   ))}
                 </ul>
                 {typeof eligibility.data.relevanceScore === "number" ? (
-                  <div className="mt-4 border-t border-white/8 pt-4">
+                  <div className="mt-4 border-t border-gold-200/12 pt-4">
                     <div className="mb-3 flex items-end justify-between gap-3">
                       <span className="text-[12px] text-white/45">Relevance score</span>
                       <span className="font-serif text-[20px] leading-none font-bold text-white">
@@ -779,9 +779,9 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                       {Object.entries(eligibility.data.breakdown ?? {}).map(([key, value]) => (
                         <div key={key} className="flex items-center gap-2.5 text-[11.5px]">
                           <span className="w-[92px] shrink-0 text-white/40">{formatEnum(key)}</span>
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gold-900/70">
                             <div
-                              className="h-full rounded-full bg-white/70"
+                              className="h-full rounded-full bg-gradient-to-r from-gold-700 via-gold-400 to-gold-200"
                               style={{
                                 width: `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`,
                               }}
@@ -801,7 +801,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                 ) : null}
               </div>
             ) : !signedIn ? (
-              <div className="mt-4 flex flex-col items-start gap-2.5 rounded-[18px] border border-white/8 bg-black/25 p-4 text-[12.5px] text-white/55">
+              <div className="mt-4 flex flex-col items-start gap-2.5 rounded-[18px] border border-gold-200/15 bg-gold-950/40 p-4 text-[12.5px] text-gold-100/75">
                 <p>Sign in to see whether your profile meets these requirements.</p>
                 <button type="button" onClick={openSignIn} className={smallButtonClass}>
                   Sign in to check eligibility
@@ -812,15 +812,15 @@ export function OpportunityDetailPage({ id }: { id: string }) {
 
           <Panel title="Application process" icon={<FileCheck2 size={15} />}>
             <div className="grid gap-2.5 sm:grid-cols-2">
-              <div className="rounded-[16px] border border-white/8 bg-black/25 p-4">
-                <p className="mb-2.5 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.1em] text-white/35 uppercase">
+              <div className="rounded-[16px] border border-gold-200/12 bg-black/28 p-4">
+                <p className="mb-2.5 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.1em] text-gold-200/55 uppercase">
                   <FileText size={12} /> Required documents
                 </p>
                 {opportunity.application.requiredDocuments.length > 0 ? (
                   <ul className="flex flex-col gap-1.5">
                     {opportunity.application.requiredDocuments.map((doc) => (
                       <li key={doc} className="flex items-center gap-2 text-[13px] text-white/70">
-                        <span className="size-1 shrink-0 rounded-full bg-white/45" />{" "}
+                        <span className="size-1 shrink-0 rounded-full bg-gold-400" />{" "}
                         {formatEnum(doc)}
                       </li>
                     ))}
@@ -829,8 +829,8 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                   <p className="text-[13px] text-white/45">No specific documents listed.</p>
                 )}
               </div>
-              <div className="rounded-[16px] border border-white/8 bg-black/25 p-4">
-                <p className="mb-2.5 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.1em] text-white/35 uppercase">
+              <div className="rounded-[16px] border border-gold-200/12 bg-black/28 p-4">
+                <p className="mb-2.5 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.1em] text-gold-200/55 uppercase">
                   <Send size={12} /> How to apply
                 </p>
                 <p className="text-[12.5px] leading-relaxed text-white/60">
@@ -847,8 +847,8 @@ export function OpportunityDetailPage({ id }: { id: string }) {
             </div>
 
             {signedIn && requirements.data ? (
-              <div className="mt-4 border-t border-white/6 pt-4">
-                <p className="mb-3 text-[10.5px] font-medium tracking-[0.1em] text-white/35 uppercase">
+              <div className="mt-4 border-t border-gold-200/12 pt-4">
+                <p className="mb-3 text-[10.5px] font-medium tracking-[0.1em] text-gold-200/55 uppercase">
                   Your application checklist
                 </p>
                 <ul className="grid gap-2.5 sm:grid-cols-2">
@@ -857,7 +857,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                       {step.done ? (
                         <CheckCircle2 size={14} className="text-up mt-0.5 shrink-0" />
                       ) : (
-                        <span className="mt-[3px] size-3 shrink-0 rounded-full border border-white/25" />
+                        <span className="mt-[3px] size-3 shrink-0 rounded-full border border-gold-200/40" />
                       )}
                       <span className={step.done ? "text-white/75" : "text-white/45"}>
                         {step.label}
@@ -874,9 +874,9 @@ export function OpportunityDetailPage({ id }: { id: string }) {
               </div>
             ) : null}
 
-            <div className="mt-4 flex flex-col gap-1.5 border-t border-white/6 pt-4 text-[11.5px] leading-relaxed text-white/40">
+            <div className="mt-4 flex flex-col gap-1.5 border-t border-gold-200/12 pt-4 text-[11.5px] leading-relaxed text-white/45">
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <ShieldCheck size={13} className="text-white/35" />
+                <ShieldCheck size={13} className="text-gold-300/80" />
                 <span>Source: {sourceName}</span>
                 <span>· Last verified {formatDateTime(opportunity.source.lastVerifiedAt)}</span>
                 {opportunity.source.attributionText ? (
@@ -921,16 +921,16 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                         className={cn(
                           "flex cursor-pointer flex-col items-start gap-2 rounded-[16px] border p-3 text-left transition-all duration-200 active:scale-[0.99]",
                           active
-                            ? "border-white/25 bg-white/[0.09]"
-                            : "border-white/8 bg-black/25 hover:border-white/20 hover:bg-white/[0.04]"
+                            ? "border-gold-200/45 bg-gold-700/45 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]"
+                            : "border-gold-200/12 bg-gold-950/40 hover:border-gold-200/35 hover:bg-gold-700/25"
                         )}
                       >
                         <span
                           className={cn(
                             "grid size-8 place-items-center rounded-[10px] border",
                             active
-                              ? "border-white/20 bg-white/10 text-white"
-                              : "border-white/8 bg-white/[0.04] text-white/55"
+                              ? "border-gold-200/30 bg-gold-700/60 text-gold-200"
+                              : "border-gold-200/12 bg-gold-700/20 text-gold-200/70"
                           )}
                         >
                           <Icon size={15} />
@@ -946,7 +946,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                   })}
                 </div>
                 {aiTool ? (
-                  <div className="mt-4 rounded-[18px] border border-white/8 bg-black/25 p-4">
+                  <div className="mt-4 rounded-[18px] border border-gold-200/15 bg-gold-950/40 p-4">
                     {aiLoading ? (
                       <AsyncLoading rows={3} label="Preparing AI assistance" />
                     ) : aiTool === "cv" && cvMutation.data ? (
@@ -957,7 +957,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                             Provider: {cvMutation.data.provider}
                           </span>
                         </div>
-                        <pre className="max-h-[320px] overflow-auto rounded-[14px] border border-white/8 bg-black/35 p-3.5 font-sans text-[12px] leading-relaxed break-words whitespace-pre-wrap text-white/70">
+                        <pre className="max-h-[320px] overflow-auto rounded-[14px] border border-gold-200/15 bg-black/40 p-3.5 font-sans text-[12px] leading-relaxed break-words whitespace-pre-wrap text-gold-100/80">
                           {cvMutation.data.cvText}
                         </pre>
                         <div className="flex flex-wrap gap-1.5">
@@ -994,7 +994,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                             Provider: {letterMutation.data.provider}
                           </span>
                         </div>
-                        <pre className="max-h-[320px] overflow-auto rounded-[14px] border border-white/8 bg-black/35 p-3.5 font-sans text-[12px] leading-relaxed break-words whitespace-pre-wrap text-white/70">
+                        <pre className="max-h-[320px] overflow-auto rounded-[14px] border border-gold-200/15 bg-black/40 p-3.5 font-sans text-[12px] leading-relaxed break-words whitespace-pre-wrap text-gold-100/80">
                           {letterMutation.data.coverLetter}
                         </pre>
                         <button
@@ -1064,13 +1064,13 @@ export function OpportunityDetailPage({ id }: { id: string }) {
         </div>
 
         <aside className="hidden flex-col gap-4 lg:sticky lg:top-[96px] lg:flex lg:self-start">
-          <div className="rounded-[22px] border border-white/10 bg-white/[0.04] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+          <div className="rounded-[22px] border border-gold-200/25 bg-[linear-gradient(145deg,#584b12_0%,#3b320c_38%,#171304_100%)] p-5 shadow-[inset_0_1px_0_rgba(251,234,167,0.2),0_22px_60px_-34px_rgba(88,75,18,0.9)]">
             <div className="mb-3 flex items-end justify-between gap-3">
-              <p className="text-[10.5px] font-medium tracking-[0.1em] text-white/40 uppercase">
+              <p className="text-[10.5px] font-medium tracking-[0.1em] text-gold-200/70 uppercase">
                 Your match
               </p>
               {typeof opportunity.matchScore === "number" ? (
-                <span className="font-serif text-[26px] leading-none font-bold text-white">
+                <span className="font-serif text-[26px] leading-none font-bold text-gold-200">
                   {Math.round(opportunity.matchScore)}%
                 </span>
               ) : null}
@@ -1078,7 +1078,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
             <div className="mb-4">{matchSummary}</div>
             {applyButtons()}
             {opportunity.application.deadline ? (
-              <div className="mt-4 border-t border-white/6 pt-3.5">
+              <div className="mt-4 border-t border-gold-200/18 pt-3.5">
                 <StatusChip
                   tone={closingTone(opportunity.application.deadline)}
                   label={relativeDeadline(opportunity.application.deadline)}
@@ -1090,8 +1090,8 @@ export function OpportunityDetailPage({ id }: { id: string }) {
             ) : null}
           </div>
 
-          <div className="rounded-[22px] border border-white/8 bg-white/[0.035] p-5 text-[11.5px] leading-relaxed text-white/40">
-            <p className="mb-2 text-[10.5px] font-medium tracking-[0.1em] text-white/40 uppercase">
+          <div className="rounded-[22px] border border-gold-200/14 bg-gradient-to-b from-white/[0.04] to-gold-700/[0.14] p-5 text-[11.5px] leading-relaxed text-white/45">
+            <p className="mb-2 text-[10.5px] font-medium tracking-[0.1em] text-gold-200/70 uppercase">
               About this listing
             </p>
             <div className="flex flex-col gap-1">
@@ -1102,7 +1102,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
                   href={opportunity.source.originalUrl}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="mt-1 inline-flex items-start gap-1 break-all text-white/55 underline decoration-white/20 underline-offset-2 hover:text-white"
+                  className="mt-1 inline-flex items-start gap-1 break-all text-gold-100/75 underline decoration-gold-200/25 underline-offset-2 hover:text-gold-200"
                 >
                   View original source <ExternalLink size={11} className="mt-0.5 shrink-0" />
                 </a>
@@ -1124,7 +1124,7 @@ export function OpportunityDetailPage({ id }: { id: string }) {
           <h2 className="mb-4 font-serif text-[20px] font-bold text-white sm:text-[22px]">
             Similar opportunities
           </h2>
-          <div className="rounded-[22px] border border-white/8 bg-white/[0.025] p-4">
+          <div className="rounded-[22px] border border-gold-200/12 bg-gradient-to-b from-white/[0.04] to-gold-700/[0.12] p-4">
             <AsyncError
               error={similar.error}
               subject="similar opportunities"
@@ -1139,14 +1139,14 @@ export function OpportunityDetailPage({ id }: { id: string }) {
               <h2 className="font-serif text-[20px] leading-tight font-bold tracking-[-0.015em] text-white sm:text-[22px]">
                 Similar opportunities
               </h2>
-              <p className="mt-1 text-[12.5px] text-white/40">
+              <p className="mt-1 text-[12.5px] text-gold-100/50">
                 More roles and programmes like this one.
               </p>
             </div>
             <Link
               href={category?.route ?? "/opportunities/explore"}
               prefetch={false}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 text-[12px] font-medium text-white/55 transition-colors hover:border-white/25 hover:text-white"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-gold-200/18 bg-gold-700/25 px-3 text-[12px] font-medium text-gold-100/85 transition-colors hover:border-gold-200/40 hover:bg-gold-700/45 hover:text-gold-100"
             >
               See all
             </Link>

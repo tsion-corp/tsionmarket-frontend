@@ -106,7 +106,7 @@ export function ApplicationDetailPage({ id }: { id: string }) {
         <Link
           prefetch={false}
           href="/opportunities/applications"
-          className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-white/55 hover:text-white"
+          className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-gold-100/75 transition-colors hover:text-gold-200"
         >
           <ArrowLeft size={14} /> Back to applications
         </Link>
@@ -261,7 +261,7 @@ function ApplicationDetailContent({
       <Link
         prefetch={false}
         href="/opportunities/applications"
-        className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-white/55 hover:text-white"
+        className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-gold-100/75 transition-colors hover:text-gold-200"
       >
         <ArrowLeft size={14} /> Back to applications
       </Link>
@@ -293,7 +293,7 @@ function ApplicationDetailContent({
       />
 
       {isUnconfirmed ? (
-        <div className="ws-card border-accent/25 mb-5 flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="ws-card mb-5 flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-[14px] font-semibold text-white">Finish on the official site</p>
             <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-white/55">
@@ -345,7 +345,7 @@ function ApplicationDetailContent({
                     {step.done ? (
                       <CheckCircle2 size={16} className="text-up shrink-0" />
                     ) : (
-                      <span className="size-[15px] shrink-0 rounded-full border border-white/25" />
+                      <span className="size-[15px] shrink-0 rounded-full border border-gold-200/40" />
                     )}
                     <span className={step.done ? "text-white/80" : "text-white/50"}>
                       {step.label}
@@ -353,7 +353,7 @@ function ApplicationDetailContent({
                   </li>
                 ))}
               </ul>
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/8 pt-4">
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-gold-200/12 pt-4">
                 <span className="text-[12px] text-white/45">Eligibility:</span>
                 <EligibilityChip status={requirements.eligibility.status} />
                 <span className="text-[11.5px] text-white/35">
@@ -398,7 +398,7 @@ function ApplicationDetailContent({
               <label className="inline-flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
-                  className="accent-white"
+                  className="accent-[#ffd425]"
                   checked={genCv}
                   onChange={(event) => setGenCv(event.target.checked)}
                 />
@@ -407,7 +407,7 @@ function ApplicationDetailContent({
               <label className="inline-flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
-                  className="accent-white"
+                  className="accent-[#ffd425]"
                   checked={genLetter}
                   onChange={(event) => setGenLetter(event.target.checked)}
                 />
@@ -482,7 +482,7 @@ function ApplicationDetailContent({
                           <input
                             id={`field-${key}`}
                             type="checkbox"
-                            className="accent-white"
+                            className="accent-[#ffd425]"
                             checked={Boolean(value)}
                             onChange={(event) =>
                               setAnswers((prev) => ({ ...prev, [key]: event.target.checked }))
@@ -585,7 +585,7 @@ function ApplicationDetailContent({
                       ) : null}
                     </div>
                     {document.content ? (
-                      <pre className="max-h-[280px] overflow-auto rounded-xl border border-white/8 bg-black/35 p-3 font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-white/70">
+                      <pre className="max-h-[280px] overflow-auto rounded-xl border border-gold-200/12 bg-black/35 p-3 font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-gold-100/80">
                         {document.content}
                       </pre>
                     ) : null}
@@ -696,7 +696,7 @@ function ApplicationDetailContent({
               href={opportunity.officialUrl}
               target="_blank"
               rel="noreferrer noopener"
-              className="mt-2 inline-flex items-center gap-1 text-white/70 underline underline-offset-2 hover:text-white"
+              className="mt-2 inline-flex items-center gap-1 text-gold-100/80 underline decoration-gold-200/25 underline-offset-2 hover:text-gold-200"
             >
               Official application page <ExternalLink size={12} />
             </a>
@@ -709,8 +709,8 @@ function ApplicationDetailContent({
             ) : (
               <ol className="flex flex-col gap-3">
                 {timeline.map((event) => (
-                  <li key={event.id} className="relative border-l border-white/10 pl-3.5">
-                    <span className="absolute top-1 -left-[3px] size-1.5 rounded-full bg-white/40" />
+                  <li key={event.id} className="relative border-l border-gold-200/15 pl-3.5">
+                    <span className="absolute top-1 -left-[3px] size-1.5 rounded-full bg-gold-400" />
                     <p className="text-[12px] leading-relaxed text-white/70">{event.message}</p>
                     <p className="mt-0.5 text-[10.5px] text-white/35">
                       {formatDateTime(event.createdAt)}

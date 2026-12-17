@@ -161,7 +161,7 @@ export function DocumentsPage() {
                   type="file"
                   accept=".pdf,.docx,.txt,.md,.rtf"
                   onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                  className="file:text-ink block w-full cursor-pointer rounded-xl border border-white/10 bg-black/35 px-3 py-2.5 text-[12.5px] text-white/65 file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-[12px] file:font-semibold"
+                  className="block w-full cursor-pointer rounded-xl border border-gold-200/15 bg-black/35 px-3 py-2.5 text-[12.5px] text-gold-100/75 file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-gold-300 file:px-3 file:py-1.5 file:text-[12px] file:font-semibold file:text-[#211a04]"
                 />
               </div>
               <div>
@@ -201,7 +201,7 @@ export function DocumentsPage() {
 
           {parsed ? (
             <Panel title="Parsed CV preview">
-              <p className="mb-3 text-[11.5px] text-white/40">
+              <p className="mb-3 text-[11.5px] text-gold-100/55">
                 Provider: {parsed.result.provider}. Only extracted facts are shown. Apply to prefill
                 empty profile fields.
               </p>
@@ -214,7 +214,7 @@ export function DocumentsPage() {
                 <ul className="flex flex-col gap-2.5">
                   {parsedEntries.map(([key, value]) => (
                     <li key={key}>
-                      <p className="text-[11px] tracking-wide text-white/40 uppercase">
+                      <p className="text-[11px] tracking-wide text-gold-200/60 uppercase">
                         {formatEnum(key)}
                       </p>
                       <p className="text-[12.5px] break-words text-white/75">
@@ -270,7 +270,7 @@ export function DocumentsPage() {
                       className="ws-inset flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex min-w-0 items-start gap-3">
-                        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/5 text-white/60">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-gold-200/18 bg-gold-700/35 text-gold-200">
                           <FileText size={17} />
                         </span>
                         <div className="min-w-0">

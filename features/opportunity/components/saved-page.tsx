@@ -64,7 +64,7 @@ export function SavedPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-white/50">
             <span>
-              <strong className="font-semibold text-white">{query.data.total}</strong> saved
+              <strong className="font-semibold text-gold-200">{query.data.total}</strong> saved
             </span>
             <Link prefetch={false} href="/opportunities/calendar" className={smallButtonClass}>
               View deadlines

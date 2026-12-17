@@ -303,7 +303,7 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
               <Link
                 href="/opportunities/explore"
                 prefetch={false}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[12px] font-medium text-white/50 transition-colors hover:border-white/25 hover:text-white"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-gold-200/15 bg-gold-700/20 px-3 py-1.5 text-[12px] font-medium text-gold-100/75 transition-colors hover:border-gold-200/40 hover:bg-gold-700/35 hover:text-gold-100"
               >
                 All categories
               </Link>
@@ -317,8 +317,8 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
                     className={cn(
                       "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors",
                       active
-                        ? "text-ink border-white/25 bg-white"
-                        : "border-white/8 bg-white/[0.025] text-white/50 hover:border-white/20 hover:text-white"
+                        ? "border-gold-200/40 bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 text-[#211a04] shadow-[0_6px_18px_-10px_rgba(255,212,37,0.5)]"
+                        : "border-gold-200/15 bg-gold-700/20 text-gold-100/70 hover:border-gold-200/35 hover:bg-gold-700/35 hover:text-gold-100"
                     )}
                   >
                     <CategoryIcon category={entry.category} size={12} />
@@ -335,8 +335,8 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
                 className={cn(
                   "inline-flex shrink-0 cursor-pointer items-center rounded-full border px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors",
                   !category
-                    ? "text-ink border-white/25 bg-white"
-                    : "border-white/8 bg-white/[0.025] text-white/50 hover:border-white/20 hover:text-white"
+                    ? "border-gold-200/40 bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 text-[#211a04] shadow-[0_6px_18px_-10px_rgba(255,212,37,0.5)]"
+                    : "border-gold-200/15 bg-gold-700/20 text-gold-100/70 hover:border-gold-200/35 hover:bg-gold-700/35 hover:text-gold-100"
                 )}
               >
                 All categories
@@ -351,8 +351,8 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
                     className={cn(
                       "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors",
                       active
-                        ? "text-ink border-white/25 bg-white"
-                        : "border-white/8 bg-white/[0.025] text-white/50 hover:border-white/20 hover:text-white"
+                        ? "border-gold-200/40 bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 text-[#211a04] shadow-[0_6px_18px_-10px_rgba(255,212,37,0.5)]"
+                        : "border-gold-200/15 bg-gold-700/20 text-gold-100/70 hover:border-gold-200/35 hover:bg-gold-700/35 hover:text-gold-100"
                     )}
                   >
                     <CategoryIcon category={entry.category} size={12} />
@@ -369,16 +369,16 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-white/50">
             <span>
-              <strong className="font-semibold text-white">{total.toLocaleString("en-GB")}</strong>{" "}
+              <strong className="font-semibold text-gold-200">{total.toLocaleString("en-GB")}</strong>{" "}
               {total === 1 ? "opportunity" : "opportunities"}
             </span>
             {isSemantic ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-white/55">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-200/18 bg-gold-700/30 px-2.5 py-1 text-[11px] text-gold-100">
                 <Sparkles size={11} /> Semantic ranking
               </span>
             ) : null}
             {fetching && !loading ? (
-              <span className="text-[11px] text-white/30">Updating…</span>
+              <span className="text-[11px] text-gold-200/50">Updating…</span>
             ) : null}
           </div>
 
@@ -389,15 +389,15 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
               className={cn(
                 "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-medium transition-colors",
                 filtersOpen || activeFilterCount > 0
-                  ? "border-white/25 bg-white/[0.09] text-white"
-                  : "border-white/12 bg-white/[0.04] text-white/70 hover:border-white/25 hover:text-white"
+                  ? "border-gold-200/45 bg-gold-700 text-gold-100 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]"
+                  : "border-gold-200/18 bg-gold-700/20 text-gold-100/80 hover:border-gold-200/40 hover:bg-gold-700/35 hover:text-gold-100"
               )}
               aria-expanded={filtersOpen}
             >
               <SlidersHorizontal size={13} />
               Filters
               {activeFilterCount > 0 ? (
-                <span className="text-ink grid size-[18px] place-items-center rounded-full bg-white text-[10.5px] font-semibold">
+                <span className="grid size-[18px] place-items-center rounded-full bg-gold-200 text-[10.5px] font-semibold text-[#211a04]">
                   {activeFilterCount}
                 </span>
               ) : null}
@@ -411,23 +411,23 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
               aria-label="Sort opportunities"
               value={raw.sort ?? ""}
               onChange={(event) => updateParams({ sort: event.target.value || undefined })}
-              className="h-9 rounded-full border border-white/12 bg-white/[0.04] px-3 text-[12px] font-medium text-white/70 transition-colors outline-none hover:border-white/25 focus:border-white/30"
+              className="h-9 rounded-full border border-gold-200/18 bg-gold-700/20 px-3 text-[12px] font-medium text-gold-100/85 transition-colors outline-none hover:border-gold-200/40 focus:border-gold-200/55"
             >
-              <option value="" className="bg-[#0b0b0d]">
+              <option value="" className="bg-[#141103]">
                 Newest
               </option>
-              <option value="deadline" className="bg-[#0b0b0d]">
+              <option value="deadline" className="bg-[#141103]">
                 Closing soonest
               </option>
-              <option value="compensation" className="bg-[#0b0b0d]">
+              <option value="compensation" className="bg-[#141103]">
                 Highest compensation
               </option>
-              <option value="trending" className="bg-[#0b0b0d]">
+              <option value="trending" className="bg-[#141103]">
                 Trending
               </option>
             </select>
 
-            <div className="flex rounded-full border border-white/12 bg-white/[0.04] p-1">
+            <div className="flex rounded-full border border-gold-200/18 bg-gold-700/20 p-1">
               <button
                 type="button"
                 onClick={() => setLayout("grid")}
@@ -435,7 +435,7 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
                 aria-pressed={layout === "grid"}
                 className={cn(
                   "grid size-7 cursor-pointer place-items-center rounded-full transition-colors",
-                  layout === "grid" ? "bg-white/14 text-white" : "text-white/40 hover:text-white"
+                  layout === "grid" ? "bg-gold-700 text-gold-100 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]" : "text-white/45 hover:text-gold-200"
                 )}
               >
                 <LayoutGrid size={13} />
@@ -447,7 +447,7 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
                 aria-pressed={layout === "list"}
                 className={cn(
                   "grid size-7 cursor-pointer place-items-center rounded-full transition-colors",
-                  layout === "list" ? "bg-white/14 text-white" : "text-white/40 hover:text-white"
+                  layout === "list" ? "bg-gold-700 text-gold-100 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]" : "text-white/45 hover:text-gold-200"
                 )}
               >
                 <List size={14} />
@@ -483,8 +483,8 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
                 className={cn(
                   "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium whitespace-nowrap transition-colors",
                   active
-                    ? "text-ink border-white/30 bg-white"
-                    : "border-white/8 bg-white/[0.025] text-white/45 hover:border-white/20 hover:text-white"
+                    ? "border-gold-200/40 bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 text-[#211a04] shadow-[0_6px_18px_-10px_rgba(255,212,37,0.5)]"
+                    : "border-gold-200/15 bg-gold-700/20 text-gold-100/70 hover:border-gold-200/35 hover:bg-gold-700/35 hover:text-gold-100"
                 )}
               >
                 {active ? <Check size={11} /> : null}
@@ -501,16 +501,16 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
                 key={chip.key}
                 type="button"
                 onClick={() => updateParams({ [chip.key]: undefined })}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[11.5px] text-white/65 transition-colors hover:border-white/25 hover:text-white"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-gold-200/22 bg-gold-700/30 px-2.5 py-1 text-[11.5px] text-gold-100 transition-colors hover:border-gold-200/45 hover:bg-gold-700/45"
               >
                 {cleanInline(chip.label)}
-                <X size={11} className="text-white/40" />
+                <X size={11} className="text-gold-200/60" />
               </button>
             ))}
             <button
               type="button"
               onClick={clearFilters}
-              className="cursor-pointer px-1 text-[11.5px] text-white/40 underline underline-offset-2 transition-colors hover:text-white"
+              className="cursor-pointer px-1 text-[11.5px] text-gold-200/60 underline underline-offset-2 transition-colors hover:text-gold-200"
             >
               Clear all
             </button>
@@ -518,15 +518,15 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
         ) : null}
 
         {isSemantic ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-white/8 bg-white/[0.025] px-3.5 py-2.5 text-[12px] text-white/50">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-gold-200/18 bg-gold-700/20 px-3.5 py-2.5 text-[12px] text-gold-100/80">
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              <Sparkles size={13} className="shrink-0 text-white/45" />
+              <Sparkles size={13} className="shrink-0 text-gold-300" />
               <span className="truncate">Ranked by meaning for “{cleanInline(q)}”</span>
             </span>
             <button
               type="button"
               onClick={() => updateParams({ semantic: undefined })}
-              className="shrink-0 cursor-pointer text-[11.5px] font-medium text-white/70 underline underline-offset-2 hover:text-white"
+              className="shrink-0 cursor-pointer text-[11.5px] font-medium text-gold-200 underline underline-offset-2 hover:text-gold-100"
             >
               Switch to keyword
             </button>
@@ -601,7 +601,7 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
       {loading ? (
         <OpportunityGridSkeleton count={6} layout={layout} />
       ) : activeQuery.isError ? (
-        <div className="rounded-[22px] border border-white/8 bg-white/[0.025] p-4">
+        <div className="rounded-[22px] border border-gold-200/12 bg-gradient-to-b from-white/[0.04] to-gold-700/[0.12] p-4">
           <AsyncError
             error={activeQuery.error}
             subject="opportunities"
@@ -609,8 +609,8 @@ export function ExplorePage({ fixedCategory }: { fixedCategory?: OpportunityCate
           />
         </div>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-white/12 bg-white/[0.02] px-5 py-16 text-center">
-          <span className="grid size-12 place-items-center rounded-2xl border border-white/8 bg-white/[0.04] text-white/45">
+        <div className="flex flex-col items-center justify-center rounded-[24px] border border-dashed border-gold-200/22 bg-gold-950/30 px-5 py-16 text-center">
+          <span className="grid size-12 place-items-center rounded-2xl border border-gold-200/18 bg-gold-700/35 text-gold-300">
             <SearchX size={22} />
           </span>
           <h2 className="mt-4 font-serif text-[18px] font-bold text-white">
@@ -698,10 +698,10 @@ function ExploreSearchBar({
         event.preventDefault();
         onSubmit(query.trim(), semantic);
       }}
-      className="rounded-[20px] border border-white/10 bg-white/[0.035] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] sm:p-3"
+      className="rounded-[20px] border border-gold-200/22 bg-[linear-gradient(180deg,rgba(88,75,18,0.22),rgba(20,17,3,0.55))] p-2.5 shadow-[inset_0_1px_0_rgba(251,234,167,0.12)] sm:p-3"
     >
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
-        <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-[14px] border border-white/8 bg-black/35 px-3.5 transition-colors focus-within:border-white/25">
+        <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-[14px] border border-gold-200/18 bg-black/40 px-3.5 transition-colors focus-within:border-gold-200/55">
           <Search size={16} className="shrink-0 text-white/35" />
           <label htmlFor="opportunity-explore-search" className="sr-only">
             Search opportunities
@@ -713,27 +713,27 @@ function ExploreSearchBar({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search roles, organisations, skills…"
             autoComplete="off"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/30 [&::-webkit-search-cancel-button]:appearance-none"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-gold-100/35 [&::-webkit-search-cancel-button]:appearance-none"
           />
           {query ? (
             <button
               type="button"
               aria-label="Clear search"
               onClick={() => setQuery("")}
-              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-white/35 transition-colors hover:bg-white/8 hover:text-white"
+              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-gold-200/55 transition-colors hover:bg-gold-700/40 hover:text-gold-100"
             >
               <X size={12} />
             </button>
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex h-11 shrink-0 items-center rounded-full border border-white/8 bg-black/35 p-1">
+          <div className="flex h-11 shrink-0 items-center rounded-full border border-gold-200/14 bg-black/35 p-1">
             <button
               type="button"
               onClick={() => setSemantic(false)}
               className={cn(
                 "h-9 cursor-pointer rounded-full px-3 text-[12px] font-medium transition-colors",
-                !semantic ? "bg-white/12 text-white" : "text-white/45 hover:text-white"
+                !semantic ? "bg-gold-700 text-gold-100 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]" : "text-white/50 hover:text-gold-200"
               )}
             >
               Keyword
@@ -743,7 +743,7 @@ function ExploreSearchBar({
               onClick={() => setSemantic(true)}
               className={cn(
                 "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors",
-                semantic ? "bg-white/12 text-white" : "text-white/45 hover:text-white"
+                semantic ? "bg-gold-700 text-gold-100 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]" : "text-white/50 hover:text-gold-200"
               )}
             >
               <Sparkles size={12} /> Smart
@@ -751,7 +751,7 @@ function ExploreSearchBar({
           </div>
           <button
             type="submit"
-            className="text-ink inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-5 text-[13px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] transition-all hover:bg-white/90 active:scale-[0.98] sm:flex-none"
+            className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 px-5 text-[13px] font-semibold text-[#211a04] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_10px_28px_-12px_rgba(255,212,37,0.55)] transition-all hover:brightness-105 active:scale-[0.98] sm:flex-none"
           >
             Search
           </button>
@@ -775,10 +775,10 @@ function ExploreFiltersPanel({
   const [draft, setDraft] = useState<FilterDraft>(initial);
 
   return (
-    <section className="mb-5 rounded-[22px] border border-white/10 bg-white/[0.035] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] sm:p-5">
+    <section className="mb-5 rounded-[22px] border border-gold-200/16 bg-[linear-gradient(180deg,rgba(88,75,18,0.2),rgba(255,255,255,0.02)_55%,rgba(20,17,3,0.35))] p-4 shadow-[inset_0_1px_0_rgba(251,234,167,0.1)] sm:p-5">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-[11px] border border-white/8 bg-white/5 text-white/65">
+          <span className="grid size-8 place-items-center rounded-[11px] border border-gold-200/18 bg-gold-700/40 text-gold-200">
             <Filter size={14} />
           </span>
           <div>
@@ -792,7 +792,7 @@ function ExploreFiltersPanel({
           type="button"
           onClick={onClose}
           aria-label="Close filters"
-          className="grid size-8 cursor-pointer place-items-center rounded-full border border-white/10 text-white/50 transition-colors hover:border-white/25 hover:text-white"
+          className="grid size-8 cursor-pointer place-items-center rounded-full border border-gold-200/15 text-gold-100/60 transition-colors hover:border-gold-200/40 hover:bg-gold-700/30 hover:text-gold-100"
         >
           <X size={13} />
         </button>
@@ -922,7 +922,7 @@ function ExploreFiltersPanel({
           <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-white/65">
             <input
               type="checkbox"
-              className="size-4 accent-white"
+              className="size-4 accent-[#ffd425]"
               checked={draft.freeApplication}
               onChange={(event) => setDraft({ ...draft, freeApplication: event.target.checked })}
             />
@@ -931,7 +931,7 @@ function ExploreFiltersPanel({
           <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-white/65">
             <input
               type="checkbox"
-              className="size-4 accent-white"
+              className="size-4 accent-[#ffd425]"
               checked={draft.visaSponsorship}
               onChange={(event) => setDraft({ ...draft, visaSponsorship: event.target.checked })}
             />
@@ -940,7 +940,7 @@ function ExploreFiltersPanel({
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-white/6 pt-4">
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-gold-200/10 pt-4">
         <button type="button" onClick={onClear} className={secondaryButtonClass}>
           Clear all
         </button>
@@ -969,9 +969,9 @@ function SaveSearchButton({
         <Bookmark size={12} /> Save search
       </button>
       {open ? (
-        <div className="absolute right-0 z-30 mt-2 flex w-[260px] flex-col gap-2.5 rounded-[18px] border border-white/12 bg-[#0c0c0e] p-3.5 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.95)]">
+        <div className="absolute right-0 z-30 mt-2 flex w-[260px] flex-col gap-2.5 rounded-[18px] border border-gold-200/25 bg-[#141103] p-3.5 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(251,234,167,0.12)]">
           <label
-            className="text-[11px] tracking-wide text-white/45 uppercase"
+            className="text-[11px] tracking-wide text-gold-200/65 uppercase"
             htmlFor="save-search-name"
           >
             Search name
@@ -1030,18 +1030,18 @@ function SavedSearchesRow({
 }) {
   return (
     <div className="mb-4 flex [scrollbar-width:none] items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden">
-      <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-white/30">
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-gold-200/55">
         <Bookmark size={12} /> Saved searches
       </span>
       {searches.map((search) => (
         <span
           key={search.id}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/8 bg-white/[0.03] py-1 pr-1 pl-3 text-[11.5px] text-white/60"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gold-200/15 bg-gold-700/20 py-1 pr-1 pl-3 text-[11.5px] text-gold-100/80"
         >
           <button
             type="button"
             onClick={() => onApply(search)}
-            className="max-w-[180px] cursor-pointer truncate transition-colors hover:text-white"
+            className="max-w-[180px] cursor-pointer truncate transition-colors hover:text-gold-200"
           >
             {search.name}
           </button>
@@ -1049,7 +1049,7 @@ function SavedSearchesRow({
             type="button"
             aria-label={`Delete ${search.name}`}
             onClick={() => void onDelete(search.id)}
-            className="grid size-5 cursor-pointer place-items-center rounded-full text-white/30 transition-colors hover:bg-white/10 hover:text-white"
+            className="grid size-5 cursor-pointer place-items-center rounded-full text-gold-200/50 transition-colors hover:bg-gold-700/40 hover:text-gold-100"
           >
             <X size={10} />
           </button>

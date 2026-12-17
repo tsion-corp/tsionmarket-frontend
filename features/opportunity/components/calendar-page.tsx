@@ -95,7 +95,7 @@ export function CalendarPage() {
             >
               <ChevronLeft size={14} />
             </button>
-            <span className="min-w-[140px] text-center text-[13px] font-medium text-white">
+            <span className="min-w-[140px] text-center text-[13px] font-medium text-gold-200">
               {monthLabel}
             </span>
             <button
@@ -132,7 +132,7 @@ export function CalendarPage() {
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <Panel>
-            <div className="grid grid-cols-7 gap-1 text-center text-[10.5px] font-medium tracking-wide text-white/35 uppercase">
+            <div className="grid grid-cols-7 gap-1 text-center text-[10.5px] font-medium tracking-wide text-gold-200/60 uppercase">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
                 <span key={day} className="py-1.5">
                   {day}
@@ -145,7 +145,7 @@ export function CalendarPage() {
                   return (
                     <div
                       key={`empty-${index}`}
-                      className="min-h-[76px] rounded-xl bg-white/[0.015]"
+                      className="min-h-[76px] rounded-xl bg-gold-950/25"
                     />
                   );
                 const key = dateKey(day);
@@ -155,11 +155,11 @@ export function CalendarPage() {
                   <div
                     key={key}
                     className={`min-h-[76px] rounded-xl border p-1.5 ${
-                      isToday ? "border-accent/40 bg-accent/8" : "border-white/6 bg-white/[0.02]"
+                      isToday ? "border-gold-200/50 bg-gold-700/35" : "border-gold-200/10 bg-gold-950/25"
                     }`}
                   >
                     <span
-                      className={`text-[11px] ${isToday ? "font-semibold text-white" : "text-white/45"}`}
+                      className={`text-[11px] ${isToday ? "font-semibold text-gold-100" : "text-white/45"}`}
                     >
                       {day.getUTCDate()}
                     </span>
@@ -172,15 +172,15 @@ export function CalendarPage() {
                           title={event.title}
                           className={`block truncate rounded px-1 py-0.5 text-[10px] ${
                             event.type === "APPLICATION_DEADLINE"
-                              ? "bg-accent/15 text-accent"
-                              : "bg-white/8 text-white/70"
+                              ? "bg-gold-700/60 text-gold-100"
+                              : "bg-gold-700/25 text-gold-100/80"
                           }`}
                         >
                           {event.title}
                         </Link>
                       ))}
                       {dayEvents.length > 2 ? (
-                        <span className="px-1 text-[9.5px] text-white/35">
+                        <span className="px-1 text-[9.5px] text-gold-200/55">
                           +{dayEvents.length - 2} more
                         </span>
                       ) : null}
@@ -206,17 +206,17 @@ export function CalendarPage() {
                 {query.data.events.map((event) => (
                   <li
                     key={event.id}
-                    className="flex items-start justify-between gap-3 border-b border-white/6 pb-3 last:border-b-0 last:pb-0"
+                    className="flex items-start justify-between gap-3 border-b border-gold-200/10 pb-3 last:border-b-0 last:pb-0"
                   >
                     <div className="min-w-0">
                       <Link
                         prefetch={false}
                         href={event.link}
-                        className="text-[12.5px] font-medium text-white/80 hover:text-white"
+                        className="text-[12.5px] font-medium text-white/85 transition-colors hover:text-gold-200"
                       >
                         {event.title}
                       </Link>
-                      <p className="mt-0.5 text-[11px] text-white/40">{formatDate(event.date)}</p>
+                      <p className="mt-0.5 text-[11px] text-gold-100/50">{formatDate(event.date)}</p>
                     </div>
                     <StatusChip
                       tone={event.type === "APPLICATION_DEADLINE" ? "pending" : "neutral"}

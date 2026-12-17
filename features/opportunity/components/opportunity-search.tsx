@@ -32,7 +32,7 @@ export function GlobalOpportunitySearch({
   };
 
   return (
-    <div className="rounded-[22px] border border-white/10 bg-black/35 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_20px_60px_-30px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:p-3">
+    <div className="rounded-[22px] border border-gold-200/25 bg-black/40 p-2.5 shadow-[inset_0_1px_0_rgba(251,234,167,0.14),0_20px_60px_-30px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:p-3">
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -40,8 +40,8 @@ export function GlobalOpportunitySearch({
         }}
         className="flex flex-col gap-2.5 lg:flex-row lg:items-center"
       >
-        <div className="flex h-[50px] min-w-0 flex-1 items-center gap-3 rounded-[16px] border border-white/8 bg-white/[0.045] px-4 transition-colors focus-within:border-white/25">
-          <Search size={18} className="shrink-0 text-white/35" />
+        <div className="flex h-[50px] min-w-0 flex-1 items-center gap-3 rounded-[16px] border border-gold-200/18 bg-gold-950/45 px-4 transition-colors focus-within:border-gold-200/55 focus-within:bg-black/45">
+          <Search size={18} className="shrink-0 text-gold-200/65" />
           <label htmlFor="opportunity-global-search" className="sr-only">
             Search opportunities
           </label>
@@ -52,15 +52,15 @@ export function GlobalOpportunitySearch({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search jobs, scholarships, grants…"
             autoComplete="off"
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-white outline-none placeholder:text-white/30 [&::-webkit-search-cancel-button]:appearance-none"
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-white outline-none placeholder:text-gold-100/35 [&::-webkit-search-cancel-button]:appearance-none"
           />
-          <div className="hidden shrink-0 items-center rounded-full border border-white/8 bg-black/35 p-0.5 sm:flex">
+          <div className="hidden shrink-0 items-center rounded-full border border-gold-200/12 bg-black/35 p-0.5 sm:flex">
             <button
               type="button"
               onClick={() => setSemantic(false)}
               className={cn(
                 "cursor-pointer rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors",
-                !semantic ? "bg-white/12 text-white" : "text-white/45 hover:text-white"
+                !semantic ? "bg-gold-700 text-gold-100 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]" : "text-white/50 hover:text-gold-200"
               )}
             >
               Keyword
@@ -70,7 +70,7 @@ export function GlobalOpportunitySearch({
               onClick={() => setSemantic(true)}
               className={cn(
                 "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors",
-                semantic ? "bg-white/12 text-white" : "text-white/45 hover:text-white"
+                semantic ? "bg-gold-700 text-gold-100 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]" : "text-white/50 hover:text-gold-200"
               )}
             >
               <Sparkles size={11} /> Smart
@@ -79,13 +79,13 @@ export function GlobalOpportunitySearch({
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex shrink-0 items-center rounded-full border border-white/8 bg-black/35 p-0.5 sm:hidden">
+          <div className="flex shrink-0 items-center rounded-full border border-gold-200/12 bg-black/35 p-0.5 sm:hidden">
             <button
               type="button"
               onClick={() => setSemantic(false)}
               className={cn(
                 "cursor-pointer rounded-full px-2.5 py-2 text-[11.5px] font-medium transition-colors",
-                !semantic ? "bg-white/12 text-white" : "text-white/45"
+                !semantic ? "bg-gold-700 text-gold-100" : "text-white/50"
               )}
             >
               Keyword
@@ -95,7 +95,7 @@ export function GlobalOpportunitySearch({
               onClick={() => setSemantic(true)}
               className={cn(
                 "inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-2 text-[11.5px] font-medium transition-colors",
-                semantic ? "bg-white/12 text-white" : "text-white/45"
+                semantic ? "bg-gold-700 text-gold-100" : "text-white/50"
               )}
             >
               <Sparkles size={11} /> Smart
@@ -103,7 +103,7 @@ export function GlobalOpportunitySearch({
           </div>
           <button
             type="submit"
-            className="text-ink inline-flex h-[50px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-[16px] bg-white px-5 text-[13px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] transition-all duration-200 hover:bg-white/90 active:scale-[0.99] sm:flex-none"
+            className="inline-flex h-[50px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-[16px] bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 px-5 text-[13px] font-semibold text-[#211a04] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_10px_28px_-12px_rgba(255,212,37,0.55)] transition-all duration-200 hover:brightness-105 active:scale-[0.99] sm:flex-none"
           >
             Search <ArrowRight size={15} />
           </button>
@@ -111,7 +111,7 @@ export function GlobalOpportunitySearch({
       </form>
 
       <div className="mt-2.5 flex [scrollbar-width:none] items-center gap-2 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden">
-        <span className="shrink-0 text-[11px] text-white/30">Try</span>
+        <span className="shrink-0 text-[11px] text-gold-200/50">Try</span>
         {SAMPLES.map((sample) => (
           <button
             key={sample}
@@ -120,7 +120,7 @@ export function GlobalOpportunitySearch({
               setQuery(sample);
               submit(sample, true);
             }}
-            className="shrink-0 cursor-pointer rounded-full border border-white/8 bg-white/[0.03] px-3 py-1.5 text-[11px] whitespace-nowrap text-white/45 transition-colors hover:border-white/20 hover:bg-white/[0.06] hover:text-white/80"
+            className="shrink-0 cursor-pointer rounded-full border border-gold-200/12 bg-gold-950/35 px-3 py-1.5 text-[11px] whitespace-nowrap text-gold-100/65 transition-colors hover:border-gold-200/35 hover:bg-gold-700/30 hover:text-gold-100"
           >
             {sample}
           </button>

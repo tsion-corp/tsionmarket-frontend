@@ -71,7 +71,7 @@ function OpportunitySection({
           <Link
             href={href}
             prefetch={false}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 text-[12px] font-medium text-white/55 transition-colors hover:border-white/25 hover:text-white"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-gold-200/18 bg-gold-700/25 px-3 text-[12px] font-medium text-gold-100/85 transition-colors hover:border-gold-200/40 hover:bg-gold-700/45 hover:text-gold-100"
           >
             See all <ArrowRight size={12} />
           </Link>
@@ -80,7 +80,7 @@ function OpportunitySection({
       {query.isLoading ? (
         <OpportunityGridSkeleton count={3} layout={layout} />
       ) : query.isError ? (
-        <div className="rounded-[20px] border border-white/8 bg-white/[0.025] p-4">
+        <div className="rounded-[20px] border border-gold-200/12 bg-gradient-to-b from-white/[0.04] to-gold-700/[0.12] p-4">
           <AsyncError
             error={query.error}
             subject={title.toLowerCase()}
@@ -88,7 +88,7 @@ function OpportunitySection({
           />
         </div>
       ) : sectionItems.length === 0 ? (
-        <div className="rounded-[20px] border border-dashed border-white/10 bg-white/[0.02] px-5 py-10 text-center text-[13px] text-white/40">
+        <div className="rounded-[20px] border border-dashed border-gold-200/18 bg-gold-950/30 px-5 py-10 text-center text-[13px] text-gold-100/55">
           {empty}
         </div>
       ) : (
@@ -178,38 +178,38 @@ export function OpportunitiesOverviewPage() {
 
   return (
     <div>
-      <section className="relative mb-8 overflow-hidden rounded-[28px] border border-white/10 bg-[#09090b] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:p-8 lg:p-10">
+      <section className="relative mb-8 overflow-hidden rounded-[28px] border border-gold-200/25 bg-[linear-gradient(135deg,#584b12_0%,#493d0f_30%,#241f07_58%,#0c0a04_100%)] p-5 shadow-[inset_0_1px_0_rgba(251,234,167,0.22),0_28px_80px_-42px_rgba(88,75,18,0.95)] sm:p-8 lg:p-10">
         <div
           aria-hidden
-          className="pointer-events-none absolute -top-52 -right-24 h-[520px] w-[620px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.14),rgba(255,255,255,0.03)_42%,transparent_70%)] blur-2xl"
+          className="pointer-events-none absolute -top-52 -right-24 h-[520px] w-[620px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,212,37,0.28),rgba(251,234,167,0.08)_42%,transparent_70%)] blur-2xl"
         />
         <div
           aria-hidden
-          className="pointer-events-none absolute -bottom-56 -left-24 h-[420px] w-[520px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06),transparent_68%)] blur-2xl"
+          className="pointer-events-none absolute -bottom-56 -left-24 h-[420px] w-[520px] rounded-full bg-[radial-gradient(circle_at_center,rgba(255,212,37,0.14),transparent_68%)] blur-2xl"
         />
         <div className="relative">
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[10.5px] font-semibold tracking-[0.16em] text-white/55 uppercase">
-              <span className="size-1.5 rounded-full bg-white/70" />
+            <span className="inline-flex items-center gap-2 rounded-full border border-gold-200/25 bg-gold-200/10 px-3 py-1 text-[10.5px] font-semibold tracking-[0.16em] text-gold-200 uppercase">
+              <span className="size-1.5 rounded-full bg-gold-400 shadow-[0_0_10px_rgba(255,212,37,0.8)]" />
               TsionArk Opportunities
             </span>
             {liveCount !== null ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/8 bg-white/[0.025] px-3 py-1 text-[11px] text-white/45">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-200/15 bg-black/20 px-3 py-1 text-[11px] text-gold-100/70">
                 <Sparkles size={11} /> {liveCount.toLocaleString("en-GB")} live opportunities
               </span>
             ) : null}
           </div>
 
-          <h1 className="ws-display max-w-3xl font-serif text-[34px] leading-[1.02] tracking-[-0.035em] text-white sm:text-[46px] lg:text-[56px]">
+          <h1 className="ws-display max-w-3xl font-serif text-[34px] leading-[1.02] tracking-[-0.035em] text-white drop-shadow-[0_2px_18px_rgba(0,0,0,0.35)] sm:text-[46px] lg:text-[56px]">
             {signedIn && displayName ? (
               <>
-                Welcome back, <span className="text-white/55">{displayName}</span>
+                Welcome back, <span className="bg-gradient-to-r from-gold-200 via-gold-300 to-gold-400 bg-clip-text text-transparent">{displayName}</span>
               </>
             ) : (
               "Discover your next opportunity"
             )}
           </h1>
-          <p className="mt-4 max-w-2xl text-[13.5px] leading-relaxed text-white/50 sm:text-[14.5px]">
+          <p className="mt-4 max-w-2xl text-[13.5px] leading-relaxed text-gold-100/75 sm:text-[14.5px]">
             Jobs, hackathons, scholarships, fellowships, grants, internships, accelerators,
             competitions, bounties, bootcamps, conferences and freelance work — gathered from
             official sources worldwide.
@@ -234,7 +234,7 @@ export function OpportunitiesOverviewPage() {
           <Link
             href="/opportunities/explore"
             prefetch={false}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 text-[12px] font-medium text-white/55 transition-colors hover:border-white/25 hover:text-white"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-gold-200/18 bg-gold-700/25 px-3 text-[12px] font-medium text-gold-100/85 transition-colors hover:border-gold-200/40 hover:bg-gold-700/45 hover:text-gold-100"
           >
             Explore all <ArrowRight size={12} />
           </Link>
@@ -249,12 +249,12 @@ export function OpportunitiesOverviewPage() {
             {Array.from({ length: 8 }, (_, index) => (
               <div
                 key={index}
-                className="h-[78px] animate-pulse rounded-[18px] border border-white/8 bg-white/[0.025] sm:h-[96px]"
+                className="h-[78px] animate-pulse rounded-[18px] border border-gold-200/10 bg-gold-700/15 sm:h-[96px]"
               />
             ))}
           </div>
         ) : categories.isError ? (
-          <div className="rounded-[20px] border border-white/8 bg-white/[0.025] p-4">
+          <div className="rounded-[20px] border border-gold-200/12 bg-gradient-to-b from-white/[0.04] to-gold-700/[0.12] p-4">
             <AsyncError
               error={categories.error}
               subject="categories"
@@ -262,7 +262,7 @@ export function OpportunitiesOverviewPage() {
             />
           </div>
         ) : categoryItems.length === 0 ? (
-          <div className="rounded-[20px] border border-dashed border-white/10 px-5 py-10 text-center text-[13px] text-white/40">
+          <div className="rounded-[20px] border border-dashed border-gold-200/18 bg-gold-950/25 px-5 py-10 text-center text-[13px] text-gold-100/50">
             Categories will appear once the opportunity service publishes them.
           </div>
         ) : (
@@ -278,15 +278,15 @@ export function OpportunitiesOverviewPage() {
                   prefetch={false}
                   className={`group flex min-w-0 items-center gap-3 rounded-[18px] border p-3 transition-all duration-200 sm:p-3.5 ${
                     empty
-                      ? "border-white/6 bg-white/[0.018] hover:border-white/14 hover:bg-white/[0.035]"
-                      : "border-white/8 bg-white/[0.035] hover:border-white/20 hover:bg-white/[0.06]"
+                      ? "border-gold-200/8 bg-gold-950/30 hover:border-gold-200/20 hover:bg-gold-700/15"
+                      : "border-gold-200/15 bg-gradient-to-br from-gold-700/30 via-white/[0.03] to-transparent hover:border-gold-200/40 hover:from-gold-700/50 hover:to-gold-700/10"
                   }`}
                 >
                   <span
                     className={`grid size-9 shrink-0 place-items-center rounded-[12px] border transition-colors sm:size-10 ${
                       empty
-                        ? "border-white/6 bg-white/[0.03] text-white/30"
-                        : "border-white/10 bg-white/[0.06] text-white/75 group-hover:bg-white/10 group-hover:text-white"
+                        ? "border-gold-200/8 bg-gold-950/40 text-white/30"
+                        : "border-gold-200/20 bg-gold-700/45 text-gold-300 group-hover:bg-gold-700/70 group-hover:text-gold-200"
                     }`}
                   >
                     <CategoryIcon category={category.slug} size={17} />
@@ -311,7 +311,7 @@ export function OpportunitiesOverviewPage() {
                   </span>
                   <ArrowRight
                     size={14}
-                    className="-mr-1 hidden shrink-0 text-white/25 transition-all group-hover:translate-x-0.5 group-hover:text-white/60 sm:block"
+                    className="-mr-1 hidden shrink-0 text-gold-200/35 transition-all group-hover:translate-x-0.5 group-hover:text-gold-200 sm:block"
                   />
                 </Link>
               );
@@ -329,9 +329,9 @@ export function OpportunitiesOverviewPage() {
                 role="status"
                 aria-label="Loading profile"
               >
-                <div className="h-3 w-28 rounded-full bg-white/8" />
-                <div className="h-2 w-full rounded-full bg-white/8" />
-                <div className="h-9 w-full rounded-full bg-white/6" />
+                <div className="h-3 w-28 rounded-full bg-gold-700/30" />
+                <div className="h-2 w-full rounded-full bg-gold-700/30" />
+                <div className="h-9 w-full rounded-full bg-gold-700/20" />
               </div>
             ) : profile.isError ? (
               <AsyncError
@@ -374,9 +374,9 @@ export function OpportunitiesOverviewPage() {
               <Link
                 href="/opportunities/saved"
                 prefetch={false}
-                className="flex flex-col gap-1.5 rounded-[16px] border border-white/8 bg-black/25 p-3.5 transition-colors hover:border-white/20"
+                className="flex flex-col gap-1.5 rounded-[16px] border border-gold-200/12 bg-gold-950/40 p-3.5 transition-colors hover:border-gold-200/35 hover:bg-gold-700/20"
               >
-                <Bookmark size={15} className="text-white/40" />
+                <Bookmark size={15} className="text-gold-300/80" />
                 <span className="font-serif text-[24px] leading-none font-bold text-white">
                   {saved.data?.total ?? 0}
                 </span>
@@ -385,9 +385,9 @@ export function OpportunitiesOverviewPage() {
               <Link
                 href="/opportunities/applications"
                 prefetch={false}
-                className="flex flex-col gap-1.5 rounded-[16px] border border-white/8 bg-black/25 p-3.5 transition-colors hover:border-white/20"
+                className="flex flex-col gap-1.5 rounded-[16px] border border-gold-200/12 bg-gold-950/40 p-3.5 transition-colors hover:border-gold-200/35 hover:bg-gold-700/20"
               >
-                <FileText size={15} className="text-white/40" />
+                <FileText size={15} className="text-gold-300/80" />
                 <span className="font-serif text-[24px] leading-none font-bold text-white">
                   {applications.data?.total ?? 0}
                 </span>
@@ -413,8 +413,8 @@ export function OpportunitiesOverviewPage() {
               ) : null}
             </div>
             {savedItems.length > 0 ? (
-              <div className="mt-3.5 border-t border-white/6 pt-3">
-                <p className="mb-2 text-[10.5px] tracking-[0.1em] text-white/35 uppercase">
+              <div className="mt-3.5 border-t border-gold-200/10 pt-3">
+                <p className="mb-2 text-[10.5px] tracking-[0.1em] text-gold-200/50 uppercase">
                   Recently saved
                 </p>
                 <ul className="flex flex-col gap-1.5">
@@ -423,7 +423,7 @@ export function OpportunitiesOverviewPage() {
                       <Link
                         href={`/opportunities/details/${item.id}`}
                         prefetch={false}
-                        className="line-clamp-1 text-[12.5px] text-white/65 transition-colors hover:text-white"
+                        className="line-clamp-1 text-[12.5px] text-white/70 transition-colors hover:text-gold-200"
                       >
                         {cleanInline(item.title)}
                       </Link>
@@ -441,7 +441,7 @@ export function OpportunitiesOverviewPage() {
               <Link
                 href="/opportunities/calendar"
                 prefetch={false}
-                className="text-[12px] text-white/45 transition-colors hover:text-white"
+                className="text-[12px] text-gold-200/60 transition-colors hover:text-gold-200"
               >
                 Calendar
               </Link>
@@ -454,7 +454,7 @@ export function OpportunitiesOverviewPage() {
                 aria-label="Loading deadlines"
               >
                 {Array.from({ length: 3 }, (_, index) => (
-                  <div key={index} className="h-9 rounded-xl bg-white/6" />
+                  <div key={index} className="h-9 rounded-xl bg-gold-700/20" />
                 ))}
               </div>
             ) : calendar.isError ? (
@@ -478,12 +478,12 @@ export function OpportunitiesOverviewPage() {
               <ul className="flex flex-col gap-3">
                 {upcoming.map((event) => (
                   <li key={event.id} className="flex items-start gap-2.5">
-                    <span className="mt-1 size-1.5 shrink-0 rounded-full bg-white/50" />
+                    <span className="mt-1 size-1.5 shrink-0 rounded-full bg-gold-400" />
                     <div className="min-w-0">
                       <Link
                         href={event.link}
                         prefetch={false}
-                        className="line-clamp-1 text-[12.5px] font-medium text-white/80 transition-colors hover:text-white"
+                        className="line-clamp-1 text-[12.5px] font-medium text-white/85 transition-colors hover:text-gold-200"
                       >
                         {cleanInline(event.title)}
                       </Link>
@@ -496,10 +496,10 @@ export function OpportunitiesOverviewPage() {
           </Panel>
         </section>
       ) : (
-        <section className="relative mb-10 overflow-hidden rounded-[24px] border border-white/8 bg-white/[0.03] p-5 sm:p-6">
+        <section className="relative mb-10 overflow-hidden rounded-[24px] border border-gold-200/18 bg-[linear-gradient(135deg,rgba(88,75,18,0.55),rgba(36,31,7,0.65)_55%,rgba(12,10,4,0.9))] p-5 shadow-[inset_0_1px_0_rgba(251,234,167,0.14)] sm:p-6">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
-              <p className="text-[10.5px] font-semibold tracking-[0.16em] text-white/35 uppercase">
+              <p className="text-[10.5px] font-semibold tracking-[0.16em] text-gold-200/70 uppercase">
                 Built for your next move
               </p>
               <h2 className="mt-2 font-serif text-[22px] leading-tight font-bold tracking-[-0.02em] text-white sm:text-[26px]">
@@ -518,9 +518,9 @@ export function OpportunitiesOverviewPage() {
             {HOW_IT_WORKS.map((feature) => (
               <div
                 key={feature.title}
-                className="rounded-[18px] border border-white/8 bg-black/25 p-4"
+                className="rounded-[18px] border border-gold-200/12 bg-gold-950/35 p-4"
               >
-                <feature.icon size={17} className="text-white/60" />
+                <feature.icon size={17} className="text-gold-300" />
                 <p className="mt-3 text-[13px] font-semibold text-white">{feature.title}</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-white/40">{feature.body}</p>
               </div>
@@ -563,7 +563,7 @@ export function OpportunitiesOverviewPage() {
         empty="Trending opportunities will appear here as the community saves them."
       />
 
-      <div className="mt-2 flex flex-col gap-2 border-t border-white/6 pt-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-2 flex flex-col gap-2 border-t border-gold-200/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
         <TrustNote />
         <div className="flex flex-wrap gap-2">
           {CATEGORY_ROUTES.slice(0, 6).map((entry) => (
@@ -571,7 +571,7 @@ export function OpportunitiesOverviewPage() {
               key={entry.category}
               href={entry.route}
               prefetch={false}
-              className="text-[11.5px] text-white/35 transition-colors hover:text-white/75"
+              className="text-[11.5px] text-gold-200/50 transition-colors hover:text-gold-200"
             >
               {entry.label}
             </Link>

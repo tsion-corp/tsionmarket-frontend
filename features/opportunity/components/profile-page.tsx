@@ -358,7 +358,7 @@ function ProfileEditor({ initial }: { initial: ProfileResponse }) {
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex items-center justify-between gap-3">
             <p className="text-[13px] font-medium text-white">Profile completion</p>
-            <span className="font-serif text-[20px] font-bold text-white">
+            <span className="font-serif text-[20px] font-bold text-gold-200">
               {data.completion.percent}%
             </span>
           </div>
@@ -504,8 +504,8 @@ function ProfileEditor({ initial }: { initial: ProfileResponse }) {
                       }
                       className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11.5px] transition-colors ${
                         selected
-                          ? "border-accent/45 bg-accent/15 text-white"
-                          : "border-white/10 bg-white/4 text-white/50 hover:text-white"
+                          ? "border-gold-200/40 bg-gold-700 text-gold-100 shadow-[inset_0_1px_0_rgba(251,234,167,0.18)]"
+                          : "border-gold-200/15 bg-gold-700/20 text-gold-100/70 hover:border-gold-200/35 hover:bg-gold-700/35 hover:text-gold-100"
                       }`}
                     >
                       {CATEGORY_PLURAL[entry.category]}
@@ -532,7 +532,7 @@ function ProfileEditor({ initial }: { initial: ProfileResponse }) {
                     <label key={mode} className="inline-flex cursor-pointer items-center gap-1.5">
                       <input
                         type="checkbox"
-                        className="accent-white"
+                        className="accent-[#ffd425]"
                         checked={form.preferredModes.includes(mode)}
                         onChange={(event) =>
                           setForm({
@@ -656,7 +656,7 @@ function ProfileEditor({ initial }: { initial: ProfileResponse }) {
               <label className="mt-6 inline-flex cursor-pointer items-center gap-2 text-[13px] text-white/60">
                 <input
                   type="checkbox"
-                  className="accent-white"
+                  className="accent-[#ffd425]"
                   checked={form.willingToRelocate}
                   onChange={(event) =>
                     setForm({ ...form, willingToRelocate: event.target.checked })
@@ -676,14 +676,14 @@ function ProfileEditor({ initial }: { initial: ProfileResponse }) {
               profile.skills.map((skill) => (
                 <span
                   key={skill}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 py-1 pr-1.5 pl-2.5 text-[12px] text-white/75"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-gold-200/18 bg-gold-700/30 py-1 pr-1.5 pl-2.5 text-[12px] text-gold-100/85"
                 >
                   {skill}
                   <button
                     type="button"
                     aria-label={`Remove ${skill}`}
                     onClick={() => removeSkillMutation.mutate(skill)}
-                    className="grid size-4 cursor-pointer place-items-center rounded-full text-white/40 hover:bg-white/10 hover:text-white"
+                    className="grid size-4 cursor-pointer place-items-center rounded-full text-gold-200/55 hover:bg-gold-700/45 hover:text-gold-100"
                   >
                     <X size={10} />
                   </button>
@@ -719,7 +719,7 @@ function ProfileEditor({ initial }: { initial: ProfileResponse }) {
               languages.map((language, index) => (
                 <div
                   key={`${language.name}-${index}`}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-gold-200/12 bg-gold-950/35 px-3 py-2"
                 >
                   <span className="text-[12.5px] text-white/75">
                     {language.name} <span className="text-white/40">· {language.proficiency}</span>
@@ -973,7 +973,7 @@ function ProfileEditor({ initial }: { initial: ProfileResponse }) {
               <label className="mb-2 inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-white/60">
                 <input
                   type="checkbox"
-                  className="accent-white"
+                  className="accent-[#ffd425]"
                   checked={exp.current}
                   onChange={(event) => setExp({ ...exp, current: event.target.checked })}
                 />

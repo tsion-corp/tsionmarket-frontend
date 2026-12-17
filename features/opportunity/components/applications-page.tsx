@@ -95,12 +95,12 @@ export function ApplicationsPage() {
               }}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors ${
                 status === ""
-                  ? "border-accent/45 bg-accent/15 text-white"
-                  : "border-white/10 bg-white/4 text-white/55 hover:text-white"
+                  ? "border-gold-200/40 bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 text-[#211a04] shadow-[0_6px_18px_-10px_rgba(255,212,37,0.5)]"
+                  : "border-gold-200/15 bg-gold-700/20 text-gold-100/70 hover:border-gold-200/35 hover:bg-gold-700/35 hover:text-gold-100"
               }`}
             >
               All
-              <span className="text-white/40">{query.data?.total ?? ""}</span>
+              <span className="text-gold-200/60">{query.data?.total ?? ""}</span>
             </button>
             {STATUS_ORDER.map((item) => {
               const count = query.data?.statusCounts[item] ?? 0;
@@ -115,12 +115,12 @@ export function ApplicationsPage() {
                   }}
                   className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors ${
                     status === item
-                      ? "border-accent/45 bg-accent/15 text-white"
-                      : "border-white/10 bg-white/4 text-white/55 hover:text-white"
+                      ? "border-gold-200/40 bg-gradient-to-b from-gold-200 via-gold-300 to-gold-400 text-[#211a04] shadow-[0_6px_18px_-10px_rgba(255,212,37,0.5)]"
+                      : "border-gold-200/15 bg-gold-700/20 text-gold-100/70 hover:border-gold-200/35 hover:bg-gold-700/35 hover:text-gold-100"
                   }`}
                 >
                   {STATUS_LABELS[item] ?? item}
-                  <span className="text-white/40">{count}</span>
+                  <span className="text-gold-200/60">{count}</span>
                 </button>
               );
             })}
@@ -156,7 +156,7 @@ export function ApplicationsPage() {
                   return (
                     <article
                       key={application.id}
-                      className="ws-card flex flex-col gap-4 p-5 transition-colors hover:border-white/20 sm:flex-row sm:items-center sm:justify-between"
+                      className="ws-card flex flex-col gap-4 p-5 transition-colors hover:border-gold-200/35 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="mb-1.5 flex flex-wrap items-center gap-2">
@@ -168,7 +168,7 @@ export function ApplicationsPage() {
                             <StatusChip tone="done" label="Approved by you" />
                           ) : null}
                           {application.confirmationId ? (
-                            <span className="text-[11px] text-white/40">
+                            <span className="text-[11px] text-gold-100/50">
                               Conf {application.confirmationId}
                             </span>
                           ) : null}
@@ -176,11 +176,11 @@ export function ApplicationsPage() {
                         <Link
                           prefetch={false}
                           href={`/opportunities/applications/${application.id}`}
-                          className="hover:text-accent font-serif text-[17px] font-bold text-white"
+                          className="font-serif text-[17px] font-bold text-white transition-colors hover:text-gold-200"
                         >
                           {opportunity.title}
                         </Link>
-                        <p className="mt-0.5 text-[12.5px] text-white/45">
+                        <p className="mt-0.5 text-[12.5px] text-gold-100/55">
                           {opportunity.organizationName}
                         </p>
                         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-white/40">

@@ -77,7 +77,7 @@ export function RecommendedPage() {
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <p className="text-[13px] font-medium text-white">Profile completion</p>
-                <span className="font-serif text-[20px] font-bold text-white">
+                <span className="font-serif text-[20px] font-bold text-gold-200">
                   {query.data.profileCompletion.percent}%
                 </span>
               </div>
@@ -103,7 +103,7 @@ export function RecommendedPage() {
           {query.data.items.length === 0 ? (
             <AsyncEmpty>
               <div className="flex flex-col items-center gap-3">
-                <Sparkles size={20} className="text-white/35" />
+                <Sparkles size={20} className="text-gold-300/70" />
                 <p>
                   No eligible recommendations in this category yet. Complete your profile or explore
                   all opportunities.
