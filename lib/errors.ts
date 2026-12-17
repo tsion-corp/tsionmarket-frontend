@@ -217,6 +217,12 @@ export function friendlyError(
   if (/access token comes from a provider this service does not accept/.test(m)) {
     return "Your session needs to be refreshed. Sign in again and retry.";
   }
+  // Wallet/API session expiry. Must come before the generic "expired" rule
+  // (meant for quotes and signatures), which otherwise tells the player to
+  // try again with a different amount or asset.
+  if (/your session (?:expired|ended)|session (?:has )?expired/.test(m)) {
+    return "Your session expired. Sign in again.";
+  }
 
   // The Solana sell executor already replaced the stale amount with confirmed
   // chain state. Tell the user why another confirmation is required instead

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { useSocialWallet } from "decane-connect-kit";
+import { resolveAuthTokens } from "@/lib/auth-token";
 import { useWalletSigner } from "@/hooks/use-wallet-signer";
 import type { WalletSigner } from "@/lib/signer/types";
 import type { EIP1193Provider, SignedAuthorization } from "viem";
@@ -98,8 +98,6 @@ export function useEvmSend(options?: SendOptions) {
 export function useEvmSendWithReceipt(options?: SendOptions) {
   const active = useWalletSigner();
   const wallet = options?.wallet ?? active;
-  // The session token that authenticates the user to our own APIs is always Decane's.
-  const decane = useSocialWallet();
 
   return useCallback(
     async ({
@@ -117,7 +115,10 @@ export function useEvmSendWithReceipt(options?: SendOptions) {
       // user-paid path instead of failing.
       const sponsored = hasGasPolicyForChainId(chainId) ? getSponsoredEvmChainById(chainId) : null;
       if (sponsored) {
-        const accessToken = decane.getAccessToken();
+        // The bundler proxy authenticates the caller to our own API. Reading
+        // the current identity (Clerk first, then Decane) is what makes this
+        // work for a Clerk session: Decane has no token for that user.
+        const { accessToken } = await resolveAuthTokens();
         if (!accessToken) throw new Error("Your session expired. Sign in again.");
         const provider = wallet.getEthereumProvider({ chainId }) as unknown as EIP1193Provider;
         try {
@@ -156,7 +157,7 @@ export function useEvmSendWithReceipt(options?: SendOptions) {
       recordSelfInitiated([hash]);
       return { hash: hash as `0x${string}`, logs: null };
     },
-    [wallet, decane]
+    [wallet]
   );
 }
 
@@ -171,7 +172,6 @@ export type { EvmBatchCall } from "@/lib/migration/types";
 export function useEvmSendBatch(options?: SendOptions) {
   const active = useWalletSigner();
   const wallet = options?.wallet ?? active;
-  const decane = useSocialWallet();
 
   return useCallback(
     async (
@@ -188,7 +188,7 @@ export function useEvmSendBatch(options?: SendOptions) {
       if (calls.length === 0) throw new Error("Nothing to send.");
       const from = connectedEvmAddress(wallet, expectedAddress);
       await ensureUnlocked(wallet);
-      const accessToken = decane.getAccessToken();
+      const { accessToken } = await resolveAuthTokens();
       if (!accessToken) throw new Error("Your session expired. Sign in again.");
       const provider = wallet.getEthereumProvider({ chainId }) as unknown as EIP1193Provider;
       const { transactionHash: hash } = await sendSponsoredEvmCallsWithReceipt({
@@ -206,6 +206,6 @@ export function useEvmSendBatch(options?: SendOptions) {
       recordSelfInitiated([hash]);
       return hash;
     },
-    [wallet, decane]
+    [wallet]
   );
 }

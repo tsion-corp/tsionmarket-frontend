@@ -89,6 +89,15 @@ describe("friendlyError", () => {
     expect(friendlyError("The operation timed out")).toMatch(/connection/i);
   });
 
+  it("maps an expired wallet or API session to sign-in, not a quote error", () => {
+    expect(friendlyError(new Error("Your session expired. Sign in again."))).toBe(
+      "Your session expired. Sign in again."
+    );
+    expect(
+      friendlyError(new Error("Your session ended — sign in again to unlock this wallet"))
+    ).toBe("Your session expired. Sign in again.");
+  });
+
   it("maps unsupported / no-route / quote errors", () => {
     expect(friendlyError("Origin asset 0x0000 is not supported on chain 137")).toMatch(
       /couldn't complete this/i
