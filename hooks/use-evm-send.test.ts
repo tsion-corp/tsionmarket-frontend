@@ -3,25 +3,29 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 
 // Hoisted so the vi.mock factories (which run before top-level consts) can see them.
-const { sendSponsoredEvmCallsWithReceipt, sendTransaction, signAuthorization, resolveAuthTokens } =
-  vi.hoisted(() => ({
-    sendSponsoredEvmCallsWithReceipt: vi.fn(async () => ({
-      transactionHash: "0xsponsoredhash",
-      logs: [],
-    })),
-    // The kit's sendTransaction resolves the hash itself (Privy's used to wrap
-    // it in `{ hash }`).
-    sendTransaction: vi.fn(async () => "0xnormalhash"),
-    signAuthorization: vi.fn(),
-    resolveAuthTokens: vi.fn(
-      async (): Promise<{ accessToken: string | null; idToken: string | null }> => ({
-        accessToken: "clerk-token",
-        idToken: null,
-      })
-    ),
-  }));
+const {
+  sendSponsoredEvmCallsWithReceipt,
+  sendTransaction,
+  signAuthorization,
+  resolveFreshAuthTokens,
+} = vi.hoisted(() => ({
+  sendSponsoredEvmCallsWithReceipt: vi.fn(async () => ({
+    transactionHash: "0xsponsoredhash",
+    logs: [],
+  })),
+  // The kit's sendTransaction resolves the hash itself (Privy's used to wrap
+  // it in `{ hash }`).
+  sendTransaction: vi.fn(async () => "0xnormalhash"),
+  signAuthorization: vi.fn(),
+  resolveFreshAuthTokens: vi.fn(
+    async (): Promise<{ accessToken: string | null; idToken: string | null }> => ({
+      accessToken: "clerk-token",
+      idToken: null,
+    })
+  ),
+}));
 
-vi.mock("@/lib/auth-token", () => ({ resolveAuthTokens }));
+vi.mock("@/lib/auth-token", () => ({ resolveFreshAuthTokens }));
 vi.mock("@/lib/trade/sponsor", () => ({ sendSponsoredEvmCallsWithReceipt }));
 // The hook sends through the kit's embedded wallet (replacing Privy's
 // useWallets / useSendTransaction / useSign7702Authorization).
@@ -51,8 +55,8 @@ describe("useEvmSend routing", () => {
   beforeEach(() => {
     sendSponsoredEvmCallsWithReceipt.mockClear();
     sendTransaction.mockClear();
-    resolveAuthTokens.mockClear();
-    resolveAuthTokens.mockResolvedValue({ accessToken: "clerk-token", idToken: null });
+    resolveFreshAuthTokens.mockClear();
+    resolveFreshAuthTokens.mockResolvedValue({ accessToken: "clerk-token", idToken: null });
   });
 
   it("routes Base transactions through the gasless sponsored path", async () => {
@@ -163,7 +167,7 @@ describe("useEvmSend routing", () => {
   it("authenticates sponsored sends with the Clerk/current identity token", async () => {
     const { result } = renderHook(() => useEvmSend());
     await result.current({ to: "0xrouter", data: "0x1234", chainId: BASE });
-    expect(resolveAuthTokens).toHaveBeenCalled();
+    expect(resolveFreshAuthTokens).toHaveBeenCalled();
     expect(sendSponsoredEvmCallsWithReceipt).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: "clerk-token" })
     );
@@ -173,7 +177,7 @@ describe("useEvmSend routing", () => {
     const { result } = renderHook(() => useEvmSendBatch());
     const hash = await result.current([{ to: "0xvault", data: "0xstart" }], BASE);
     expect(hash).toBe("0xsponsoredhash");
-    expect(resolveAuthTokens).toHaveBeenCalled();
+    expect(resolveFreshAuthTokens).toHaveBeenCalled();
     expect(sendSponsoredEvmCallsWithReceipt).toHaveBeenCalledWith(
       expect.objectContaining({
         accessToken: "clerk-token",
@@ -183,7 +187,7 @@ describe("useEvmSend routing", () => {
   });
 
   it("reports an expired session when the identity token is unavailable", async () => {
-    resolveAuthTokens.mockResolvedValueOnce({ accessToken: null, idToken: null });
+    resolveFreshAuthTokens.mockResolvedValueOnce({ accessToken: null, idToken: null });
     const { result } = renderHook(() => useEvmSendBatch());
     await expect(result.current([{ to: "0xvault", data: "0xstart" }], BASE)).rejects.toThrow(
       /session expired/i

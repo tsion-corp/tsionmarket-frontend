@@ -98,6 +98,15 @@ describe("friendlyError", () => {
     ).toBe("Your session expired. Sign in again.");
   });
 
+  it("explains a locked or not-yet-loaded self-custody wallet", () => {
+    expect(friendlyError(new Error("Your new wallet is locked. Unlock it to continue."))).toBe(
+      "Your new wallet is locked. Unlock it to continue."
+    );
+    expect(
+      friendlyError(new Error("Your new wallet isn't ready yet. Try again in a moment."))
+    ).toBe("Your new wallet isn't ready yet. Try again in a moment.");
+  });
+
   it("maps unsupported / no-route / quote errors", () => {
     expect(friendlyError("Origin asset 0x0000 is not supported on chain 137")).toMatch(
       /couldn't complete this/i

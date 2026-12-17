@@ -223,6 +223,12 @@ export function friendlyError(
   if (/your session (?:expired|ended)|session (?:has )?expired/.test(m)) {
     return "Your session expired. Sign in again.";
   }
+  if (/new wallet is locked|wallet is locked/.test(m)) {
+    return "Your new wallet is locked. Unlock it to continue.";
+  }
+  if (/new wallet isn't ready|wallet isn't ready/.test(m)) {
+    return "Your new wallet isn't ready yet. Try again in a moment.";
+  }
 
   // The Solana sell executor already replaced the stale amount with confirmed
   // chain state. Tell the user why another confirmation is required instead

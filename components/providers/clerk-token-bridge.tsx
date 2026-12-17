@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useAuth, useClerk, useUser } from "@clerk/nextjs";
-import { registerClerkTokenSource } from "@/lib/auth-token";
+import { registerClerkTokenRefresher, registerClerkTokenSource } from "@/lib/auth-token";
 import { getPlatformToken } from "@/lib/clerk-template";
 import { decodeClerkExpiry, decodeClerkUserId } from "@/lib/clerk-user-id";
 import { setClerkSession } from "@/lib/clerk-session";
@@ -38,10 +38,18 @@ export function ClerkTokenBridge() {
     if (!isLoaded || !isSignedIn) {
       tokenRef.current = null;
       registerClerkTokenSource(null);
+      registerClerkTokenRefresher(null);
       setClerkSession({ loaded: isLoaded, uid: null, signOut: null });
       return;
     }
     let cancelled = false;
+    const usable = (token: string | null) => {
+      if (!token) return null;
+      const uid = decodeClerkUserId(token);
+      const expiresAt = decodeClerkExpiry(token);
+      if (!uid || (expiresAt !== null && expiresAt <= Date.now() + 10_000)) return null;
+      return { token, uid };
+    };
     const refresh = async () => {
       try {
         // Template first: the SDK serves a cached copy while it is fresh,
@@ -51,13 +59,6 @@ export function ClerkTokenBridge() {
         // production polling sent the same dead token for minutes. Forcing
         // skipCache on every call is avoided: template mints are network
         // requests and rate-limited.
-        const usable = (token: string | null) => {
-          if (!token) return null;
-          const uid = decodeClerkUserId(token);
-          const expiresAt = decodeClerkExpiry(token);
-          if (!uid || (expiresAt !== null && expiresAt <= Date.now() + 10_000)) return null;
-          return { token, uid };
-        };
         const minted =
           usable(await getPlatformToken(getToken)) ??
           usable(await getPlatformToken(getToken, { skipCache: true }));
@@ -93,6 +94,25 @@ export function ClerkTokenBridge() {
       }
     };
     registerClerkTokenSource(() => tokenRef.current);
+    registerClerkTokenRefresher(async () => {
+      const fresh = usable(await getPlatformToken(getToken, { skipCache: true }));
+      if (fresh) {
+        tokenRef.current = fresh.token;
+        return fresh.token;
+      }
+      try {
+        const plain = await getToken({ skipCache: true });
+        const expiry = plain ? decodeClerkExpiry(plain) : null;
+        if (plain && (expiry === null || expiry > Date.now() + 10_000)) {
+          tokenRef.current = plain;
+          return plain;
+        }
+      } catch {
+        // Fall through with no fresh token.
+      }
+      tokenRef.current = null;
+      return null;
+    });
     void refresh();
     // Clerk session tokens are short-lived (~60s); getToken() serves a cached
     // one until it is due, then refreshes. Poll comfortably inside that.
@@ -102,6 +122,7 @@ export function ClerkTokenBridge() {
       clearInterval(timer);
       tokenRef.current = null;
       registerClerkTokenSource(null);
+      registerClerkTokenRefresher(null);
       // Deliberately no session-store clear here: this effect re-runs on
       // getToken identity changes, and wiping the store on every re-run
       // flickered the whole app signed-out for a tick. A settled sign-out is

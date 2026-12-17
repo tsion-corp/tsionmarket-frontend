@@ -1,6 +1,7 @@
 "use client";
 
 import { resolveAuthTokens as resolvePrivyAuthTokens, type AuthTokens } from "@/lib/privy-token";
+import { decodeClerkExpiry } from "@/lib/clerk-user-id";
 
 // The one place the transport gets its bearer token. Three identities exist
 // during the migration windows and the caller names which one it wants:
@@ -39,11 +40,17 @@ export function registerDecaneTokenSource(source: DecaneTokenSource | null): voi
 }
 
 type ClerkTokenSource = () => string | null;
+type ClerkTokenRefresher = () => Promise<string | null>;
 
 let clerkTokenSource: ClerkTokenSource | null = null;
+let clerkTokenRefresher: ClerkTokenRefresher | null = null;
 
 export function registerClerkTokenSource(source: ClerkTokenSource | null): void {
   clerkTokenSource = source;
+}
+
+export function registerClerkTokenRefresher(refresher: ClerkTokenRefresher | null): void {
+  clerkTokenRefresher = refresher;
 }
 
 /**
@@ -106,3 +113,32 @@ export const resolveAuthTokens = createAuthTokenResolver({
   hasDecaneSource: () => decaneTokenSource !== null,
   getClerkToken: () => (clerkTokenSource ? clerkTokenSource() : null),
 });
+
+/**
+ * The current identity token, forcing Clerk to mint a fresh one when the cached
+ * copy is expired or about to expire. A backgrounded tab throttles the bridge's
+ * refresh timer, so the cached token can be dead by the time the user comes
+ * back and clicks a money action. Decane refreshes itself synchronously and is
+ * resolved the ordinary way.
+ */
+export async function resolveFreshAuthTokens(
+  identity: AuthIdentity = "current"
+): Promise<AuthTokens> {
+  if (identity === "legacy") return resolveAuthTokens(identity);
+  const cached = clerkTokenSource ? clerkTokenSource() : null;
+  if (cached) {
+    const exp = decodeClerkExpiry(cached);
+    if (exp === null || exp > Date.now() + 5_000) {
+      return { accessToken: cached, idToken: null };
+    }
+  }
+  if (clerkTokenRefresher) {
+    try {
+      const fresh = await clerkTokenRefresher();
+      if (fresh) return { accessToken: fresh, idToken: null };
+    } catch {
+      // Fall through to whatever the ordinary resolver has.
+    }
+  }
+  return resolveAuthTokens(identity);
+}

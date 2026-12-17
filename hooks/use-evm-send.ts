@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback } from "react";
-import { resolveAuthTokens } from "@/lib/auth-token";
+import { resolveFreshAuthTokens } from "@/lib/auth-token";
 import { useWalletSigner } from "@/hooks/use-wallet-signer";
-import type { WalletSigner } from "@/lib/signer/types";
+import { WalletLockedError, type WalletSigner } from "@/lib/signer/types";
+import { requestWalletUnlock } from "@/lib/signer/unlock-request";
 import type { EIP1193Provider, SignedAuthorization } from "viem";
 import { recordSelfInitiated } from "@/lib/analytics/self-initiated";
 import { ensureUnlocked } from "@/lib/decane";
@@ -61,6 +62,16 @@ function connectedEvmAddress(wallet: SocialWallet, expected?: string): `0x${stri
   return address as `0x${string}`;
 }
 
+async function ensureSignerUnlocked(wallet: SocialWallet): Promise<void> {
+  if (wallet.kind === "custom" && wallet.isConnected && !wallet.isUnlocked) {
+    // The self-custody wallet cannot unlock itself; open the app's unlock
+    // sheet and tell the caller why the send stopped.
+    requestWalletUnlock();
+    throw new WalletLockedError();
+  }
+  await ensureUnlocked(wallet);
+}
+
 // The single EVM send path for the app. Supported sponsored chains route
 // through the 7702 + bundler flow; unsupported chains keep the normal EOA send
 // path via Decane. The sponsored path already waits for the userOp receipt, so
@@ -109,7 +120,7 @@ export function useEvmSendWithReceipt(options?: SendOptions) {
       gasLimit,
     }: EvmSendInput): Promise<EvmSendResult> => {
       const from = connectedEvmAddress(wallet, address);
-      await ensureUnlocked(wallet);
+      await ensureSignerUnlocked(wallet);
       // Registry membership alone is not enough: a chain with no Gas Manager
       // policy has its userOp rejected by the bundler, so it takes the ordinary
       // user-paid path instead of failing.
@@ -117,8 +128,9 @@ export function useEvmSendWithReceipt(options?: SendOptions) {
       if (sponsored) {
         // The bundler proxy authenticates the caller to our own API. Reading
         // the current identity (Clerk first, then Decane) is what makes this
-        // work for a Clerk session: Decane has no token for that user.
-        const { accessToken } = await resolveAuthTokens();
+        // work for a Clerk session: Decane has no token for that user. Force
+        // Clerk to refresh a cached token that expired while the tab slept.
+        const { accessToken } = await resolveFreshAuthTokens();
         if (!accessToken) throw new Error("Your session expired. Sign in again.");
         const provider = wallet.getEthereumProvider({ chainId }) as unknown as EIP1193Provider;
         try {
@@ -187,8 +199,8 @@ export function useEvmSendBatch(options?: SendOptions) {
       }
       if (calls.length === 0) throw new Error("Nothing to send.");
       const from = connectedEvmAddress(wallet, expectedAddress);
-      await ensureUnlocked(wallet);
-      const { accessToken } = await resolveAuthTokens();
+      await ensureSignerUnlocked(wallet);
+      const { accessToken } = await resolveFreshAuthTokens();
       if (!accessToken) throw new Error("Your session expired. Sign in again.");
       const provider = wallet.getEthereumProvider({ chainId }) as unknown as EIP1193Provider;
       const { transactionHash: hash } = await sendSponsoredEvmCallsWithReceipt({

@@ -6,6 +6,7 @@ import { ClerkTokenBridge } from "./clerk-token-bridge";
 const state = vi.hoisted(() => ({
   getToken: vi.fn(),
   registerClerkTokenSource: vi.fn(),
+  registerClerkTokenRefresher: vi.fn(),
   setClerkSession: vi.fn(),
   signOut: vi.fn(),
 }));
@@ -17,6 +18,7 @@ vi.mock("@clerk/nextjs", () => ({
 }));
 vi.mock("@/lib/auth-token", () => ({
   registerClerkTokenSource: state.registerClerkTokenSource,
+  registerClerkTokenRefresher: state.registerClerkTokenRefresher,
 }));
 vi.mock("@/lib/clerk-session", () => ({ setClerkSession: state.setClerkSession }));
 vi.mock("@/lib/display-profile", () => ({ rememberDisplayProfile: vi.fn() }));
@@ -27,6 +29,7 @@ const TOKEN = `h.${btoa(JSON.stringify({ uid: UID }))}.s`;
 beforeEach(() => {
   state.getToken.mockReset().mockResolvedValue(TOKEN);
   state.registerClerkTokenSource.mockReset();
+  state.registerClerkTokenRefresher.mockReset();
   state.setClerkSession.mockReset();
   state.signOut.mockReset();
 });
