@@ -6,6 +6,7 @@ import { registerClerkTokenRefresher, registerClerkTokenSource } from "@/lib/aut
 import { getPlatformToken } from "@/lib/clerk-template";
 import { decodeClerkExpiry, decodeClerkUserId } from "@/lib/clerk-user-id";
 import { setClerkSession } from "@/lib/clerk-session";
+import { clearClerkSessionCookie, syncClerkSessionCookie } from "@/lib/decane-session-cookie";
 import { rememberDisplayProfile } from "@/lib/display-profile";
 
 // Hands the Clerk session's token to the transport layer, so apiFetch (a plain
@@ -15,9 +16,10 @@ import { rememberDisplayProfile } from "@/lib/display-profile";
 //
 // Clerk's getToken() is async while the transport's contract is synchronous,
 // so this bridge caches the token and registers a reader of the cache, the
-// same shape as the Decane bridge. Clerk sets its own __session cookie
-// (Path=/), so navigations — the chess iframe included — need no cookie sync
-// here.
+// same shape as the Decane bridge. A browser navigation such as the chess
+// iframe cannot attach an Authorization header, and Clerk's own short-lived
+// session cookie can lag behind the refreshed token, so mirror the fresh token
+// into our narrow /api cookie too (same shape as DecaneTokenBridge).
 //
 // Only a MAPPED session is published: a Clerk account still mid-upgrade has
 // no uid claim yet, and letting its token win would retarget every ordinary
@@ -39,6 +41,7 @@ export function ClerkTokenBridge() {
       tokenRef.current = null;
       registerClerkTokenSource(null);
       registerClerkTokenRefresher(null);
+      clearClerkSessionCookie();
       setClerkSession({ loaded: isLoaded, uid: null, signOut: null });
       return;
     }
@@ -65,6 +68,7 @@ export function ClerkTokenBridge() {
         if (cancelled) return;
         if (minted) {
           tokenRef.current = minted.token;
+          syncClerkSessionCookie(minted.token);
           setClerkSession({
             loaded: true,
             uid: minted.uid,
@@ -86,8 +90,10 @@ export function ClerkTokenBridge() {
         }
         if (cancelled) return;
         const plainExpiry = plain ? decodeClerkExpiry(plain) : null;
-        tokenRef.current =
+        const usablePlain =
           plain && (plainExpiry === null || plainExpiry > Date.now() + 10_000) ? plain : null;
+        tokenRef.current = usablePlain;
+        if (usablePlain) syncClerkSessionCookie(usablePlain);
         setClerkSession({ loaded: true, uid: null, signOut: null });
       } catch {
         // Keep the last good token; Clerk refreshes it on the next tick.
@@ -98,6 +104,7 @@ export function ClerkTokenBridge() {
       const fresh = usable(await getPlatformToken(getToken, { skipCache: true }));
       if (fresh) {
         tokenRef.current = fresh.token;
+        syncClerkSessionCookie(fresh.token);
         return fresh.token;
       }
       try {
@@ -105,6 +112,7 @@ export function ClerkTokenBridge() {
         const expiry = plain ? decodeClerkExpiry(plain) : null;
         if (plain && (expiry === null || expiry > Date.now() + 10_000)) {
           tokenRef.current = plain;
+          syncClerkSessionCookie(plain);
           return plain;
         }
       } catch {

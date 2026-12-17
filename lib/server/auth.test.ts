@@ -21,7 +21,7 @@ vi.mock("@/lib/server/privy", () => ({
   }),
 }));
 
-import { getRequestUser, verifyRequest } from "@/lib/server/auth";
+import { accessTokenFromCookie, getRequestUser, verifyRequest } from "@/lib/server/auth";
 
 function makeReq(
   headers?: Record<string, string>,
@@ -62,6 +62,18 @@ describe("server auth helpers", () => {
       issuedAt: 10,
       expiration: 20,
     });
+  });
+
+  it("prefers the fresh Clerk iframe cookie over legacy cookies", () => {
+    const jar: Record<string, string> = {
+      "privy-token": "stale-privy",
+      "decane-token": "decane",
+      "clerk-token": "fresh-clerk",
+      __session: "clerk-cookie",
+    };
+    expect(accessTokenFromCookie((name) => jar[name])).toBe("fresh-clerk");
+    jar["clerk-token"] = "";
+    expect(accessTokenFromCookie((name) => jar[name])).toBe("decane");
   });
 
   it("prefers the identity token when it names the verified user", async () => {

@@ -17,6 +17,7 @@
 // It is not HttpOnly, and cannot be: the value only exists in the browser.
 
 const COOKIE = "decane-token";
+const CLERK_COOKIE = "clerk-token";
 const FALLBACK_MAX_AGE_S = 3600;
 
 // The `exp` claim, or null if the token is not readable as a JWT. Parsing is
@@ -35,16 +36,15 @@ function expiresAt(token: string): number | null {
   }
 }
 
-function write(value: string, maxAgeSeconds: number): void {
+function writeCookie(name: string, value: string, maxAgeSeconds: number): void {
   const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${COOKIE}=${value}; Path=/api; Max-Age=${maxAgeSeconds}; SameSite=Lax${secure}`;
+  document.cookie = `${name}=${value}; Path=/api; Max-Age=${maxAgeSeconds}; SameSite=Lax${secure}`;
 }
 
-/** Writes the token, or clears the cookie when there is no session. */
-export function syncDecaneSessionCookie(token: string | null): void {
+function syncSessionCookie(name: string, token: string | null): void {
   if (typeof document === "undefined") return;
   if (!token) {
-    write("", 0);
+    writeCookie(name, "", 0);
     return;
   }
   const exp = expiresAt(token);
@@ -52,12 +52,26 @@ export function syncDecaneSessionCookie(token: string | null): void {
   // An already-expired token is worth nothing to the proxy and should not sit
   // in the jar pretending otherwise.
   if (remaining <= 0) {
-    write("", 0);
+    writeCookie(name, "", 0);
     return;
   }
-  write(token, remaining);
+  writeCookie(name, token, remaining);
+}
+
+/** Writes the Decane token, or clears the cookie when there is no session. */
+export function syncDecaneSessionCookie(token: string | null): void {
+  syncSessionCookie(COOKIE, token);
 }
 
 export function clearDecaneSessionCookie(): void {
   syncDecaneSessionCookie(null);
+}
+
+/** Writes a fresh Clerk session token for document navigations (chess iframe). */
+export function syncClerkSessionCookie(token: string | null): void {
+  syncSessionCookie(CLERK_COOKIE, token);
+}
+
+export function clearClerkSessionCookie(): void {
+  syncClerkSessionCookie(null);
 }

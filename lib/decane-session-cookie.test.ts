@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearDecaneSessionCookie, syncDecaneSessionCookie } from "@/lib/decane-session-cookie";
+import {
+  clearDecaneSessionCookie,
+  syncClerkSessionCookie,
+  syncDecaneSessionCookie,
+} from "@/lib/decane-session-cookie";
 
 // The cookie is scoped to Path=/api, so a document sitting at "/" cannot read
 // it back — which is the point of the scoping. Assert on what is written
@@ -56,6 +60,20 @@ describe("the Decane session cookie", () => {
     syncDecaneSessionCookie("opaque-token");
     expect(last()).toContain("decane-token=opaque-token");
     expect(last()).toContain("Max-Age=3600");
+  });
+
+  it("mirrors a fresh Clerk token into the narrow iframe cookie", () => {
+    const token = jwt(Math.floor(Date.now() / 1000) + 600);
+    syncClerkSessionCookie(token);
+    expect(last()).toContain(`clerk-token=${token}`);
+    expect(last()).toContain("Path=/api");
+    expect(last()).toContain("SameSite=Lax");
+  });
+
+  it("refuses an expired Clerk token in the iframe cookie", () => {
+    syncClerkSessionCookie(jwt(Math.floor(Date.now() / 1000) - 1));
+    expect(last()).toContain("clerk-token=;");
+    expect(last()).toContain("Max-Age=0");
   });
 });
 

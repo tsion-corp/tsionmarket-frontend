@@ -41,20 +41,29 @@ export const ACCESS_TOKEN_COOKIE = "privy-token";
 // client-side by DecaneTokenBridge.
 export const DECANE_ACCESS_TOKEN_COOKIE = "decane-token";
 
-// Clerk sets its session cookie itself (Path=/), so document navigations —
-// the chess iframe included — carry a Clerk session with no bridge to write.
+// Clerk's token mirrored by ClerkTokenBridge for document navigations. Clerk's
+// own `__session` cookie is short-lived and can lag behind the refreshed token,
+// so the chess iframe reads this fresh copy first.
+export const CLERK_ACCESS_TOKEN_COOKIE = "clerk-token";
+
+// Clerk's own session cookie (also accepted as a fallback).
 export const CLERK_SESSION_COOKIE = "__session";
 
 // The session token a cookie jar carries, whichever provider wrote it. One
 // helper so the three readers (this module, lib/server/session, the chess
-// proxy's forwardAuthHeaders) cannot drift apart.
+// proxy's forwardAuthHeaders) cannot drift apart. Current-session cookies come
+// before the legacy Privy cookie so an old cookie cannot mask a live session.
 export function accessTokenFromCookie(read: (name: string) => string | undefined): string | null {
-  return (
-    read(ACCESS_TOKEN_COOKIE) ??
-    read(DECANE_ACCESS_TOKEN_COOKIE) ??
-    read(CLERK_SESSION_COOKIE) ??
-    null
-  );
+  for (const name of [
+    CLERK_ACCESS_TOKEN_COOKIE,
+    DECANE_ACCESS_TOKEN_COOKIE,
+    ACCESS_TOKEN_COOKIE,
+    CLERK_SESSION_COOKIE,
+  ]) {
+    const value = read(name);
+    if (value) return value;
+  }
+  return null;
 }
 const IDENTITY_TOKEN_COOKIE = "privy-id-token";
 
