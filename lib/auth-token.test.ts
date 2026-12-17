@@ -29,6 +29,38 @@ describe("createAuthTokenResolver", () => {
     await expect(resolve()).resolves.toEqual({ accessToken: "clerk-access", idToken: null });
   });
 
+  it("refreshes an expired cached Clerk token instead of sending it", async () => {
+    const expired = `h.${btoa(
+      JSON.stringify({ uid: "u1", exp: Math.floor(Date.now() / 1000) - 30 })
+    )}.s`;
+    const refreshClerkToken = vi.fn(async () => "fresh-clerk-access");
+    const resolve = createAuthTokenResolver({
+      resolvePrivyTokens: async () => PRIVY,
+      getDecaneToken: () => null,
+      hasDecaneSource: () => true,
+      getClerkToken: () => expired,
+      refreshClerkToken,
+    });
+
+    await expect(resolve()).resolves.toEqual({ accessToken: "fresh-clerk-access", idToken: null });
+    expect(refreshClerkToken).toHaveBeenCalledOnce();
+  });
+
+  it("yields no token when an expired Clerk token cannot be refreshed", async () => {
+    const expired = `h.${btoa(
+      JSON.stringify({ uid: "u1", exp: Math.floor(Date.now() / 1000) - 30 })
+    )}.s`;
+    const resolve = createAuthTokenResolver({
+      resolvePrivyTokens: async () => PRIVY,
+      getDecaneToken: () => null,
+      hasDecaneSource: () => true,
+      getClerkToken: () => expired,
+      refreshClerkToken: async () => null,
+    });
+
+    await expect(resolve()).resolves.toEqual(NONE);
+  });
+
   it("falls through to Decane while the Clerk bridge has no mapped token yet", async () => {
     const resolve = createAuthTokenResolver({
       resolvePrivyTokens: async () => PRIVY,

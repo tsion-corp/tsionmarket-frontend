@@ -72,6 +72,9 @@ interface AuthTokenResolverDeps {
   // The cached Clerk session token, or null when there is no live Clerk
   // session (including while the bridge is still fetching its first token).
   getClerkToken: () => string | null;
+  // Optional force-refresh for a cached Clerk token whose `exp` has passed
+  // (backgrounded tabs throttle the bridge's refresh timer).
+  refreshClerkToken?: () => Promise<string | null>;
 }
 
 const NO_TOKENS: AuthTokens = { accessToken: null, idToken: null };
@@ -83,6 +86,7 @@ export function createAuthTokenResolver({
   getDecaneToken,
   hasDecaneSource,
   getClerkToken,
+  refreshClerkToken,
 }: AuthTokenResolverDeps): (identity?: AuthIdentity) => Promise<AuthTokens> {
   const privy = async (): Promise<AuthTokens> => {
     try {
@@ -97,7 +101,21 @@ export function createAuthTokenResolver({
   return async function resolveTokens(identity: AuthIdentity = "current"): Promise<AuthTokens> {
     if (identity === "legacy") return privy();
     const clerkToken = getClerkToken();
-    if (clerkToken) return { accessToken: clerkToken, idToken: null };
+    if (clerkToken) {
+      const exp = decodeClerkExpiry(clerkToken);
+      if (exp === null || exp > Date.now() + 5_000) {
+        return { accessToken: clerkToken, idToken: null };
+      }
+      if (refreshClerkToken) {
+        try {
+          const fresh = await refreshClerkToken();
+          if (fresh) return { accessToken: fresh, idToken: null };
+        } catch {
+          // Fall through to no token rather than sending a known-dead one.
+        }
+      }
+      return NO_TOKENS;
+    }
     if (hasDecaneSource()) {
       const decaneToken = getDecaneToken();
       return decaneToken ? { accessToken: decaneToken, idToken: null } : NO_TOKENS;
@@ -112,33 +130,18 @@ export const resolveAuthTokens = createAuthTokenResolver({
   getDecaneToken: () => (decaneTokenSource ? decaneTokenSource() : null),
   hasDecaneSource: () => decaneTokenSource !== null,
   getClerkToken: () => (clerkTokenSource ? clerkTokenSource() : null),
+  refreshClerkToken: () => (clerkTokenRefresher ? clerkTokenRefresher() : Promise.resolve(null)),
 });
 
 /**
- * The current identity token, forcing Clerk to mint a fresh one when the cached
- * copy is expired or about to expire. A backgrounded tab throttles the bridge's
- * refresh timer, so the cached token can be dead by the time the user comes
- * back and clicks a money action. Decane refreshes itself synchronously and is
- * resolved the ordinary way.
+ * The current identity token, refreshing a cached Clerk token whose `exp` has
+ * passed. A backgrounded tab throttles the bridge's refresh timer, so the
+ * cached token can be dead by the time the user comes back and clicks or loads
+ * data. This is the resolver every send and read uses; the alias stays for
+ * callers that name the intent explicitly.
  */
 export async function resolveFreshAuthTokens(
   identity: AuthIdentity = "current"
 ): Promise<AuthTokens> {
-  if (identity === "legacy") return resolveAuthTokens(identity);
-  const cached = clerkTokenSource ? clerkTokenSource() : null;
-  if (cached) {
-    const exp = decodeClerkExpiry(cached);
-    if (exp === null || exp > Date.now() + 5_000) {
-      return { accessToken: cached, idToken: null };
-    }
-  }
-  if (clerkTokenRefresher) {
-    try {
-      const fresh = await clerkTokenRefresher();
-      if (fresh) return { accessToken: fresh, idToken: null };
-    } catch {
-      // Fall through to whatever the ordinary resolver has.
-    }
-  }
   return resolveAuthTokens(identity);
 }
