@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { useModalScreen } from "@/components/ui/modal-shell";
@@ -12,6 +12,7 @@ import { useSendToken } from "@/hooks/use-withdraw";
 import {
   paycrestReference,
   useCreatePaycrestOfframp,
+  usePaycrestOfframpFees,
   usePaycrestOrder,
   usePaycrestQuote,
 } from "@/hooks/use-paycrest";
@@ -31,6 +32,20 @@ const AMOUNT_INPUT = /^\d*\.?\d{0,6}$/;
 
 function naira(units: bigint): string {
   return `₦${groupDecimal(formatUnits(units, FIAT_DECIMALS))}`;
+}
+
+function openOrderForRetry(order: PaycrestOrder | null): PaycrestOrder | null {
+  if (
+    order?.deposit?.kind !== "crypto" ||
+    order.deposit.network !== "base" ||
+    order.deposit.currency.toUpperCase() !== "USDC" ||
+    order.deposit.memo ||
+    order.status === "expired" ||
+    new Date(order.deposit.validUntil).getTime() <= Date.now()
+  ) {
+    return null;
+  }
+  return order;
 }
 
 // Withdraw USDC on Base to a Nigerian bank over Paycrest. The user picks and
@@ -65,32 +80,70 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   const sell = quote.data?.sell ?? null;
   const estimate = sell ? fiatForToken(amountUnits, BASE.decimals, sell.rate, FIAT_DECIMALS) : null;
 
+  const balanceText = balanceUnits > 0n ? formatUnits(balanceUnits, BASE.decimals) : null;
+  const fees = usePaycrestOfframpFees(
+    "USDC",
+    validAmount ? formatUnits(amountUnits, BASE.decimals) : null
+  );
+  const balanceFees = usePaycrestOfframpFees("USDC", balanceText);
+  const feeTotal = (data: typeof fees.data) =>
+    data ? parseUnits(data.amountToTransfer, BASE.decimals) : null;
+  const amountToSend = feeTotal(fees.data);
+  const feesOverBalance = amountToSend !== null && amountToSend > balanceUnits;
+  const maxSendable = (() => {
+    const totalAtBalance = feeTotal(balanceFees.data);
+    if (totalAtBalance === null || balanceUnits <= 0n) return null;
+    const excess = totalAtBalance - balanceUnits;
+    return balanceUnits > excess ? balanceUnits - excess : 0n;
+  })();
+
+  const handleAccountChange = useCallback((next: ResolvedAccount | null) => {
+    setAccount(next);
+    setOrder(null);
+    setTxHash(null);
+    setFeedback(null);
+  }, []);
+
   const status = usePaycrestOrder(txHash ? (order?.id ?? null) : null, "offramp");
   const live = status.data ?? order;
 
   const submit = async () => {
-    if (!account || !validAmount || !evmAddress || !sell) return;
+    if (
+      !account ||
+      !validAmount ||
+      feesOverBalance ||
+      !evmAddress ||
+      !sell ||
+      amountToSend === null
+    ) {
+      return;
+    }
     setFeedback(null);
     setSubmitting(true);
     let broadcasting = false;
     try {
-      const created = await create.mutateAsync({
-        amount: formatUnits(amountUnits, BASE.decimals),
-        token: "USDC",
-        currency: FIAT,
-        rate: sell.rate,
-        providerIds: sell.providerIds,
-        recipient: {
-          institution: account.institution,
-          accountIdentifier: account.accountIdentifier,
-          accountName: account.accountName,
-          // Shown on the bank statement; one fixed label in every locale.
-          memo: "Ark withdrawal",
-        },
-        reference: paycrestReference("offramp"),
-      });
-      setOrder(created);
-      const deposit = created.deposit;
+      // Reuse an order created by a failed attempt while its window is still
+      // open: creating another leaves the first one to expire unpaid.
+      let activeOrder = openOrderForRetry(order);
+      if (!activeOrder) {
+        activeOrder = await create.mutateAsync({
+          amount: formatUnits(amountUnits, BASE.decimals),
+          token: "USDC",
+          currency: FIAT,
+          rate: sell.rate,
+          providerIds: sell.providerIds,
+          recipient: {
+            institution: account.institution,
+            accountIdentifier: account.accountIdentifier,
+            accountName: account.accountName,
+            // Shown on the bank statement; one fixed label in every locale.
+            memo: "Ark withdrawal",
+          },
+          reference: paycrestReference("offramp"),
+        });
+        setOrder(activeOrder);
+      }
+      const deposit = activeOrder.deposit;
       // The proxy guarantees a crypto deposit; these guard what we then send.
       if (
         deposit?.kind !== "crypto" ||
@@ -194,13 +247,23 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
   }
 
   const ready =
-    Boolean(account) && validAmount && Boolean(sell) && Boolean(evmAddress) && !submitting;
+    Boolean(account) &&
+    validAmount &&
+    !feesOverBalance &&
+    amountToSend !== null &&
+    Boolean(sell) &&
+    Boolean(evmAddress) &&
+    !submitting;
 
   return (
     <div>
       <SheetNav title={t("withdrawTitle")} subtitle={t("withdrawSubtitle")} />
       <div className="mt-6">
-        <PaycrestAccountField currency={FIAT} onChange={setAccount} disabled={submitting} />
+        <PaycrestAccountField
+          currency={FIAT}
+          onChange={handleAccountChange}
+          disabled={submitting}
+        />
       </div>
 
       <div className="mt-5 rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 pt-4 pb-5">
@@ -208,8 +271,15 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
           <span>{t("amountUsdc")}</span>
           <button
             type="button"
-            onClick={() => setAmountInput(formatUnits(balanceUnits, BASE.decimals))}
-            className="tnum cursor-pointer text-white/55 hover:text-white"
+            disabled={maxSendable === null}
+            onClick={() => {
+              if (maxSendable === null) return;
+              setOrder(null);
+              setTxHash(null);
+              setFeedback(null);
+              setAmountInput(formatUnits(maxSendable, BASE.decimals));
+            }}
+            className="tnum cursor-pointer text-white/55 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t("balance", { amount: groupDecimal(formatUnits(balanceUnits, BASE.decimals)) })}
           </button>
@@ -223,6 +293,8 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
             const raw = e.target.value.replace(/,/g, "");
             if (AMOUNT_INPUT.test(raw)) {
               setFeedback(null);
+              setOrder(null);
+              setTxHash(null);
               setAmountInput(raw);
             }
           }}
@@ -234,10 +306,16 @@ export function PaycrestWithdrawScreen({ onBack }: { onBack: () => void }) {
             t("overBalance")
           ) : !validAmount ? (
             t("enterAmount")
-          ) : quote.isPending ? (
+          ) : quote.isPending || fees.isPending ? (
             <span className="inline-block h-4 w-40 animate-pulse rounded bg-white/8" />
-          ) : quote.isError || !sell ? (
+          ) : quote.isError || !sell || fees.isError || amountToSend === null ? (
             <span className="text-down">{t("quoteFailed")}</span>
+          ) : feesOverBalance ? (
+            <span className="text-down">
+              {t("feesOverBalance", {
+                amount: groupDecimal(formatUnits(amountToSend, BASE.decimals)),
+              })}
+            </span>
           ) : (
             <span className="flex justify-between gap-3">
               <span>{t("youReceive", { amount: estimate !== null ? naira(estimate) : "" })}</span>

@@ -130,8 +130,8 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
     Boolean(evmAddress) &&
     !create.isPending;
 
-  const submit = async () => {
-    if (!ready || !draft.account) {
+  const createOrder = async () => {
+    if (!draft.account || amountUnits <= 0n) {
       setFeedback(asError(t("createFailed")));
       return;
     }
@@ -164,6 +164,14 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const submit = async () => {
+    if (!ready) {
+      setFeedback(asError(t("createFailed")));
+      return;
+    }
+    await createOrder();
+  };
+
   // The deposit instructions stay on screen for the life of the order. The
   // first response carries them; later polls may not, so keep the first.
   const deposit = draft.order?.deposit?.kind === "fiat" ? draft.order.deposit : null;
@@ -175,6 +183,10 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
         progress={progress}
         statusError={status.isError}
         usdc={live.amount}
+        feedback={feedback}
+        retrying={create.isPending}
+        onRetry={createOrder}
+        onDismiss={onBack}
         onFinish={() => {
           refetchPortfolio();
           update({ order: null, step: 1 });
@@ -381,12 +393,20 @@ function DepositInstructions({
   progress,
   statusError,
   usdc,
+  feedback,
+  retrying,
+  onRetry,
+  onDismiss,
   onFinish,
 }: {
   deposit: PaycrestFiatDeposit;
   progress: ReturnType<typeof paycrestProgress>;
   statusError: boolean;
   usdc: string;
+  feedback: Feedback | null;
+  retrying: boolean;
+  onRetry: () => void;
+  onDismiss: () => void;
   onFinish: () => void;
 }) {
   const t = useTranslations("paycrest");
@@ -413,6 +433,7 @@ function DepositInstructions({
         : progress === "refunded"
           ? t("depositRefundedBody")
           : t("depositExpiredBody");
+    const canRetry = progress === "expired" || progress === "failed";
     return (
       <div className="px-1 py-2 text-center">
         <span className="bg-accent/14 text-accent inline-grid h-[56px] w-[56px] place-items-center rounded-full">
@@ -422,12 +443,38 @@ function DepositInstructions({
         <p className="mx-auto mt-2 max-w-[34ch] text-[13.5px] leading-[1.55] text-white/60">
           {body}
         </p>
-        <button
-          onClick={onFinish}
-          className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90"
-        >
-          {t("finish")}
-        </button>
+        {canRetry ? (
+          <>
+            <FormFeedback feedback={feedback} />
+            <button
+              onClick={onRetry}
+              disabled={retrying}
+              className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {retrying ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-black/20 border-t-black" />
+                  {t("newDetailsPending")}
+                </>
+              ) : (
+                t("newDetails")
+              )}
+            </button>
+            <button
+              onClick={onFinish}
+              className="mt-3 flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/5 font-sans text-[15px] font-semibold text-white hover:bg-white/10"
+            >
+              {t("finish")}
+            </button>
+          </>
+        ) : (
+          <button
+            onClick={onFinish}
+            className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-white font-sans text-[15px] font-semibold text-[#181818] hover:opacity-90"
+          >
+            {t("finish")}
+          </button>
+        )}
       </div>
     );
   }
@@ -461,7 +508,7 @@ function DepositInstructions({
         <p className="mt-2 text-center text-[12.5px] text-white/45">{t("statusUnavailable")}</p>
       ) : null}
       <button
-        onClick={onFinish}
+        onClick={onDismiss}
         className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/5 font-sans text-[15px] font-semibold text-white hover:bg-white/10"
       >
         {t("done")}

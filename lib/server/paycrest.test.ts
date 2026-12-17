@@ -8,6 +8,7 @@ import {
   getPaycrestOrder,
   getPaycrestQuote,
   PaycrestError,
+  quotePaycrestOfframpFees,
   verifyPaycrestAccount,
 } from "./paycrest";
 
@@ -96,6 +97,37 @@ describe("public reads", () => {
   });
 });
 
+describe("offramp fee quote", () => {
+  it("matches Paycrest's amountToTransfer before an order is created", async () => {
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/settings/ramp-fees")) {
+        return respond({ success: true, data: { paycrestSenderFeePercent: "2" } });
+      }
+      if (url === "https://api.paycrest.io/v2/tokens") {
+        return respond({
+          status: "success",
+          data: [{ symbol: "USDC", network: "base", decimals: 6, networkFee: "0.02" }],
+        });
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    await expect(quotePaycrestOfframpFees("USDC", "11.846213")).resolves.toEqual({
+      senderFeePercent: "2",
+      senderFee: "0.2369",
+      transactionFee: "0.02",
+      amountToTransfer: "12.103113",
+    });
+    await expect(quotePaycrestOfframpFees("USDC", "489.620712")).resolves.toEqual({
+      senderFeePercent: "2",
+      senderFee: "9.7924",
+      transactionFee: "0.02",
+      amountToTransfer: "499.433112",
+    });
+  });
+});
+
 describe("verify-account", () => {
   it("returns the resolved name, and null when Paycrest only says OK", async () => {
     vi.mocked(fetch).mockReturnValueOnce(respond({ status: "success", data: "ADA OBI" }));
@@ -137,7 +169,9 @@ describe("offramp orders", () => {
   };
 
   it("posts the v2 offramp shape with the server's refund address", async () => {
-    vi.mocked(fetch).mockReturnValue(respond({ status: "success", data: offrampOrder }, 201));
+    vi.mocked(fetch).mockImplementation(() =>
+      respond({ status: "success", data: offrampOrder }, 201)
+    );
     const order = await createPaycrestOfframpOrder(request, WALLET);
     const { url, body, init } = lastCall();
     expect(url).toBe("https://api.paycrest.io/v2/sender/orders");
@@ -145,6 +179,8 @@ describe("offramp orders", () => {
     expect(body).toEqual({
       amount: "100",
       rate: "1441.2",
+      senderFeePercent: "2",
+      transactionFeePayer: "customer",
       reference: "offramp-abc12345",
       source: { type: "crypto", currency: "USDC", network: "base", refundAddress: WALLET },
       destination: {
@@ -166,14 +202,14 @@ describe("offramp orders", () => {
   });
 
   it("fails loudly when the order comes back without a receive address", async () => {
-    vi.mocked(fetch).mockReturnValue(
+    vi.mocked(fetch).mockImplementation(() =>
       respond({ status: "success", data: { ...offrampOrder, providerAccount: undefined } }, 201)
     );
     await expect(createPaycrestOfframpOrder(request, WALLET)).rejects.toBeInstanceOf(PaycrestError);
   });
 
   it("passes Paycrest's own validation message through with its status", async () => {
-    vi.mocked(fetch).mockReturnValue(
+    vi.mocked(fetch).mockImplementation(() =>
       respond(
         {
           status: "error",
@@ -190,7 +226,7 @@ describe("offramp orders", () => {
   });
 
   it("reports Paycrest's own outage as a 502", async () => {
-    vi.mocked(fetch).mockReturnValue(respond({ status: "error", message: "boom" }, 500));
+    vi.mocked(fetch).mockImplementation(() => respond({ status: "error", message: "boom" }, 500));
     await expect(createPaycrestOfframpOrder(request, WALLET)).rejects.toMatchObject({
       status: 502,
     });
@@ -217,11 +253,15 @@ describe("onramp orders", () => {
   };
 
   it("posts fiat-denominated v2 onramp with person KYC and the server's wallet", async () => {
-    vi.mocked(fetch).mockReturnValue(respond({ status: "success", data: onrampOrder }, 201));
+    vi.mocked(fetch).mockImplementation(() =>
+      respond({ status: "success", data: onrampOrder }, 201)
+    );
     const order = await createPaycrestOnrampOrder(request, WALLET);
     expect(lastCall().body).toEqual({
       amount: "50000",
       amountIn: "fiat",
+      senderFeePercent: "2",
+      transactionFeePayer: "customer",
       reference: "onramp-abc12345",
       source: {
         type: "fiat",

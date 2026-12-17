@@ -60,6 +60,30 @@ export function usePaycrestQuote(token: PaycrestToken, amount: string | null, fi
   });
 }
 
+/** Exact Paycrest off-ramp fees for an amount, checked before creating an order. */
+export interface PaycrestOfframpFees {
+  senderFeePercent: string;
+  senderFee: string;
+  transactionFee: string;
+  amountToTransfer: string;
+}
+
+export function usePaycrestOfframpFees(token: PaycrestToken, amount: string | null) {
+  const trimmed = (amount ?? "").trim();
+  const usable = isDecimalString(trimmed) && /[1-9]/.test(trimmed);
+  return useQuery<PaycrestOfframpFees>({
+    queryKey: ["paycrest-offramp-fees", token, trimmed],
+    enabled: usable,
+    staleTime: 30 * 1000,
+    retry: 1,
+    queryFn: async () =>
+      unwrap<PaycrestOfframpFees>(
+        await apiFetch(`/api/paycrest/fees/${token}/${encodeURIComponent(trimmed)}`),
+        "Could not load the fee"
+      ),
+  });
+}
+
 /** Resolve the holder's name for an account; null when the corridor gives none. */
 export function useVerifyPaycrestAccount() {
   return useMutation<

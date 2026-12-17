@@ -10,6 +10,8 @@ import {
   type PaycrestOrder,
   type PaycrestQuote,
 } from "@/lib/paycrest/types";
+import { formatUnits, parseUnits } from "@/lib/paycrest/amounts";
+import { wsapiService } from "@/lib/wsapi-base";
 
 // Server-only client for Paycrest's v2 Sender API, the bank rail for both
 // directions (see docs/adr/ADR-2026-11-24-paycrest-ramping.md). Paycrest is a
@@ -19,6 +21,44 @@ import {
 // field we act on going missing fails loudly here instead of reaching a screen.
 export const PAYCREST_BASE_URL = "https://api.paycrest.io/v2";
 const TIMEOUT_MS = 20_000;
+
+// The sender fee the admin console configures in user-management. The same
+// value is sent on every order and used by the preflight fee quote, so the
+// withdrawal screen can check amount + fees against the balance before it
+// creates a Paycrest order (creating one and then failing the balance check
+// leaves an unpaid order that later expires).
+export const PAYCREST_SENDER_FEE_PERCENT = "2";
+const PAYCREST_TRANSACTION_FEE_PAYER = "customer";
+const PAYCREST_FEE_SETTING_TIMEOUT_MS = 2_500;
+
+export async function getPaycrestSenderFeePercent(): Promise<string> {
+  try {
+    const res = await fetch(`${wsapiService("user-management")}/settings/ramp-fees`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(PAYCREST_FEE_SETTING_TIMEOUT_MS),
+      cache: "no-store",
+    });
+    if (!res.ok) return PAYCREST_SENDER_FEE_PERCENT;
+    const json = (await res.json().catch(() => null)) as unknown;
+    const data = json && typeof json === "object" ? (json as Record<string, unknown>).data : null;
+    const raw =
+      data && typeof data === "object"
+        ? (data as Record<string, unknown>).paycrestSenderFeePercent
+        : null;
+    const text =
+      typeof raw === "number" && Number.isFinite(raw)
+        ? String(raw)
+        : typeof raw === "string"
+          ? raw.trim()
+          : "";
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return PAYCREST_SENDER_FEE_PERCENT;
+    const value = Number(text);
+    return value >= 0 && value <= 100 ? text : PAYCREST_SENDER_FEE_PERCENT;
+  } catch {
+    return PAYCREST_SENDER_FEE_PERCENT;
+  }
+}
 
 /** An error Paycrest itself returned, or a response we could not parse. */
 export class PaycrestError extends Error {
@@ -158,6 +198,70 @@ export async function getPaycrestQuote(
   return { buy: quote.buy ?? null, sell: quote.sell ?? null };
 }
 
+const tokenSchema = z.object({
+  symbol: z.string(),
+  network: z.string(),
+  decimals: z.number().int().nonnegative(),
+  networkFee: decimal,
+});
+
+const tokensSchema = z.array(tokenSchema);
+
+async function getPaycrestToken(token: string): Promise<z.infer<typeof tokenSchema>> {
+  const data = await call("tokens", { revalidate: 600 });
+  const tokens = parse(tokensSchema, data, "tokens");
+  const found = tokens.find((t) => t.symbol === token && t.network === PAYCREST_NETWORK);
+  if (!found) {
+    throw new PaycrestError(
+      `Paycrest does not list ${token} on ${PAYCREST_NETWORK}`,
+      502,
+      "BAD_RESPONSE"
+    );
+  }
+  return found;
+}
+
+export interface PaycrestOfframpFees {
+  senderFeePercent: string;
+  senderFee: string;
+  transactionFee: string;
+  amountToTransfer: string;
+}
+
+// The exact amountToTransfer the order will return: amount + sender fee +
+// network fee, with the sender fee rounded to four decimal places the same
+// way Paycrest rounds it. Kept in bigint base units so the balance check in
+// the withdraw screen is exact and can run before an order exists.
+export async function quotePaycrestOfframpFees(
+  token: string,
+  amount: string
+): Promise<PaycrestOfframpFees> {
+  const [senderFeePercent, tokenInfo] = await Promise.all([
+    getPaycrestSenderFeePercent(),
+    getPaycrestToken(token),
+  ]);
+  const decimals = tokenInfo.decimals;
+  const units = parseUnits(amount, decimals);
+  if (units === null || units <= 0n) {
+    throw new PaycrestError("Invalid amount", 400, "UPSTREAM");
+  }
+  const percentUnits = parseUnits(senderFeePercent, 2);
+  const transactionFeeUnits = parseUnits(tokenInfo.networkFee, decimals);
+  if (percentUnits === null || transactionFeeUnits === null) {
+    throw new PaycrestError("Unexpected Paycrest fee response", 502, "BAD_RESPONSE");
+  }
+  const rawFee = (units * percentUnits) / 10000n;
+  const quantum = decimals >= 4 ? 10n ** BigInt(decimals - 4) : 1n;
+  const senderFeeUnits = ((rawFee + quantum / 2n) / quantum) * quantum;
+  const totalUnits = units + senderFeeUnits + transactionFeeUnits;
+  return {
+    senderFeePercent,
+    senderFee: formatUnits(senderFeeUnits, decimals),
+    transactionFee: formatUnits(transactionFeeUnits, decimals),
+    amountToTransfer: formatUnits(totalUnits, decimals),
+  };
+}
+
 // --- Authenticated ---------------------------------------------------------
 
 /**
@@ -281,9 +385,12 @@ export async function createPaycrestOfframpOrder(
   input: OfframpOrderRequest,
   refundAddress: string
 ): Promise<PaycrestOrder> {
+  const senderFeePercent = await getPaycrestSenderFeePercent();
   const body = {
     amount: input.amount,
     ...(input.rate ? { rate: input.rate } : {}),
+    senderFeePercent,
+    transactionFeePayer: PAYCREST_TRANSACTION_FEE_PAYER,
     reference: input.reference,
     source: {
       type: "crypto",
@@ -317,9 +424,12 @@ export async function createPaycrestOnrampOrder(
   if (!issuerCountry) {
     throw new PaycrestError(`Deposits in ${input.currency} are not supported`, 400, "UPSTREAM");
   }
+  const senderFeePercent = await getPaycrestSenderFeePercent();
   const body = {
     amount: input.amount,
     amountIn: "fiat",
+    senderFeePercent,
+    transactionFeePayer: PAYCREST_TRANSACTION_FEE_PAYER,
     reference: input.reference,
     source: {
       type: "fiat",

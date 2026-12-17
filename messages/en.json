@@ -2975,7 +2975,7 @@
     "verifying": "Verifying…",
     "copy": "Copy",
     "createFailed": "We couldn't create this payment.",
-    "depositExpiredBody": "This deposit window expired. Start again to get new payment details.",
+    "depositExpiredBody": "This deposit window expired before we received a payment. Get new payment details to try again.",
     "depositPaidBody": "{amount} USDC is now in your wallet.",
     "depositPaidTitle": "USDC added",
     "depositRefundedBody": "The payment was refunded. Your funds are safe.",
@@ -2987,9 +2987,9 @@
     "payAccountNumber": "Account number",
     "payAmount": "Amount",
     "payBank": "Bank",
-    "payExactNote": "Send the exact amount shown.",
+    "payExactNote": "Send exactly the amount shown from your own account to receive {usdc} USDC.",
     "payOwnAccountNote": "Pay from this account. It must be in your own name, and refunds come back here.",
-    "paySubtitle": "Send a bank payment and your balance will update after confirmation.",
+    "paySubtitle": "Send the bank payment before {time}. Your balance updates automatically after confirmation.",
     "payTitle": "Pay from your bank",
     "paymentReceived": "USDC added",
     "refundedTitle": "Payment refunded",
@@ -3016,7 +3016,9 @@
     "withdrawSentTitle": "Withdrawal sent",
     "withdrawSubtitle": "Send USD to your bank account.",
     "withdrawTitle": "Withdraw to bank",
-    "youReceive": "You receive about {amount}"
+    "youReceive": "You receive about {amount}",
+    "newDetails": "Get new payment details",
+    "newDetailsPending": "Getting new payment details…"
   },
   "kash": {
     "bannerTitle": "Get Kash+ and start earning extra cash with what you do!",

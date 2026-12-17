@@ -10,6 +10,7 @@ import {
   getPaycrestQuote,
   ONRAMP_CURRENCIES,
   PaycrestError,
+  quotePaycrestOfframpFees,
   verifyPaycrestAccount,
 } from "@/lib/server/paycrest";
 import { parseUnits } from "@/lib/paycrest/amounts";
@@ -145,6 +146,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
         currencyCode.safeParse(fiat).success;
       if (!valid) return fail(400, "INVALID_REQUEST", "Bad rate request");
       return ok(await getPaycrestQuote(token, amount, fiat));
+    }
+    if (path.length === 3 && path[0] === "fees") {
+      const [, token, amount] = path;
+      const valid =
+        z.enum(PAYCREST_TOKENS).safeParse(token).success &&
+        amountIn(TOKEN_DECIMALS).safeParse(amount).success;
+      if (!valid) return fail(400, "INVALID_REQUEST", "Bad fee request");
+      return ok(await quotePaycrestOfframpFees(token, amount));
     }
     if (path.length === 2 && path[0] === "orders") {
       if (!/^[A-Za-z0-9-]{1,64}$/.test(path[1])) return fail(404, "NOT_FOUND", "Not found");

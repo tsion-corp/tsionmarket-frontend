@@ -116,6 +116,16 @@ function routes(path: string, init?: RequestInit) {
   if (path.startsWith("/api/paycrest/rates/USDC/")) {
     return ok({ buy: null, sell: { rate: "1441.2", providerIds: ["YyPrHKaI"] } });
   }
+  if (path.startsWith("/api/paycrest/fees/USDC/")) {
+    const amount = Number(path.split("/").at(-1));
+    const total = Math.ceil(amount * 100) / 100 + Math.round(amount * 2) / 100 + 0.02;
+    return ok({
+      senderFeePercent: "2",
+      senderFee: (Math.round(amount * 2) / 100).toFixed(2),
+      transactionFee: "0.02",
+      amountToTransfer: total.toFixed(2),
+    });
+  }
   if (path === "/api/paycrest/orders/offramp") return ok(offrampOrder);
   if (path === "/api/paycrest/orders/onramp") return ok(onrampOrder);
   if (path === "/api/paycrest/orders/off-1") return ok({ ...offrampOrder, status: orderStatus });
@@ -130,7 +140,7 @@ function bodyOf(path: string) {
 
 function renderWith(ui: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="en" messages={messages}>
         {ui}
@@ -200,11 +210,55 @@ describe("PaycrestWithdrawScreen", () => {
     renderWith(<PaycrestWithdrawScreen onBack={vi.fn()} />);
     await pickVerifiedAccount();
     fireEvent.change(screen.getByLabelText("Amount (USDC)"), { target: { value: "25" } });
+
+    await screen.findByText(/needs 25.52 USDC/);
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeDisabled();
+    expect(sendToken).not.toHaveBeenCalled();
+    expect(apiFetch.mock.calls.some(([path]) => path === "/api/paycrest/orders/offramp")).toBe(
+      false
+    );
+  });
+
+  it("sets the balance shortcut to an amount that covers the fees", async () => {
+    portfolio.rawBalance = "25000000"; // 25 USDC
+    renderWith(<PaycrestWithdrawScreen onBack={vi.fn()} />);
+    await pickVerifiedAccount();
+    const balance = await screen.findByRole("button", { name: /Balance 25$/ });
+    await waitFor(() => expect(balance).toBeEnabled());
+    fireEvent.click(balance);
+    const input = screen.getByLabelText("Amount (USDC)") as HTMLInputElement;
+    expect(input.value).toBe("24.48");
+    await screen.findByText("You receive about ₦35,280.57");
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeEnabled();
+  });
+
+  it("reuses the open order when a failed send is retried", async () => {
+    const openOrder = {
+      ...offrampOrder,
+      deposit: { ...offrampOrder.deposit, validUntil: "2099-01-01T00:00:00Z" },
+    };
+    apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/paycrest/orders/offramp") return ok(openOrder);
+      if (path === "/api/paycrest/orders/off-1") return ok(openOrder);
+      return routes(path, init);
+    });
+    sendToken
+      .mockRejectedValueOnce(new Error("Your session expired. Sign in again."))
+      .mockResolvedValueOnce("0xhash");
+
+    renderWith(<PaycrestWithdrawScreen onBack={vi.fn()} />);
+    await pickVerifiedAccount();
+    fireEvent.change(screen.getByLabelText("Amount (USDC)"), { target: { value: "25" } });
     await screen.findByText("You receive about ₦36,030");
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await waitFor(() => expect(sendToken).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Withdraw" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await waitFor(() => expect(sendToken).toHaveBeenCalledTimes(2));
 
-    await screen.findByText(/needs 25.62 USDC/);
-    expect(sendToken).not.toHaveBeenCalled();
+    expect(
+      apiFetch.mock.calls.filter(([path]) => path === "/api/paycrest/orders/offramp")
+    ).toHaveLength(1);
   });
 
   it("shows the rail's error and sends nothing when the order cannot be created", async () => {
@@ -296,6 +350,49 @@ describe("PaycrestDepositScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
     expect(await screen.findByText("USDC added")).toBeInTheDocument();
     expect(screen.getByText("34.2 USDC is now in your wallet.")).toBeInTheDocument();
+  });
+
+  it("keeps the active order when the instructions are dismissed", async () => {
+    orderStatus = "pending";
+    await fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
+    expect(await screen.findByText("9988776655")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for your transfer")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const draft = JSON.parse(window.sessionStorage.getItem("wsws.paycrest.deposit.v1") ?? "{}") as {
+      order?: { id?: string };
+    };
+    expect(draft.order?.id).toBe("on-1");
+  });
+
+  it("replaces an expired order with fresh payment details in one tap", async () => {
+    orderStatus = "expired";
+    await fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
+    expect(await screen.findByText("Payment expired")).toBeInTheDocument();
+
+    const freshOrder = {
+      ...onrampOrder,
+      id: "on-2",
+      status: "initiated",
+      deposit: {
+        ...onrampOrder.deposit,
+        accountIdentifier: "1122334455",
+        amountToTransfer: "50000",
+      },
+    };
+    apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/paycrest/orders/onramp") return ok(freshOrder);
+      if (path === "/api/paycrest/orders/on-2") return ok(freshOrder);
+      return routes(path, init);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Get new payment details" }));
+    expect(await screen.findByText("1122334455")).toBeInTheDocument();
+    expect(
+      apiFetch.mock.calls.filter(([path]) => path === "/api/paycrest/orders/onramp")
+    ).toHaveLength(2);
   });
 
   it("keeps the button off for anyone under 18", async () => {

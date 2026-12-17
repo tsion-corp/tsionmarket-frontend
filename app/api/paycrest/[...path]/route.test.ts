@@ -109,6 +109,27 @@ describe("public reads", () => {
     });
   });
 
+  it("serves an offramp fee quote without a session", async () => {
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/settings/ramp-fees")) {
+        return upstream({ success: true, data: { paycrestSenderFeePercent: "2" } });
+      }
+      return upstream({
+        status: "success",
+        data: [{ symbol: "USDC", network: "base", decimals: 6, networkFee: "0.02" }],
+      });
+    });
+    const res = await GET(get("fees/USDC/25"), ctx("fees/USDC/25"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({
+      senderFeePercent: "2",
+      senderFee: "0.5",
+      transactionFee: "0.02",
+      amountToTransfer: "25.52",
+    });
+  });
+
   it("serves the bank list for a currency without a session, cached", async () => {
     vi.mocked(fetch).mockReturnValue(
       upstream({ status: "success", data: [{ name: "GTBank", code: "GTBINGLA", type: "bank" }] })
@@ -154,7 +175,9 @@ describe("orders and account checks", () => {
 
   it("stamps the session wallet as the offramp's refund address", async () => {
     signedIn();
-    vi.mocked(fetch).mockReturnValue(upstream({ status: "success", data: createdOfframp }, 201));
+    vi.mocked(fetch).mockImplementation(() =>
+      upstream({ status: "success", data: createdOfframp }, 201)
+    );
     const res = await POST(post("orders/offramp", offramp), ctx("orders/offramp"));
     expect(res.status).toBe(200);
     expect(sentBody().source.refundAddress).toBe(WALLET);
@@ -183,7 +206,7 @@ describe("orders and account checks", () => {
 
   it("sends the onramp's tokens to the session wallet only", async () => {
     signedIn();
-    vi.mocked(fetch).mockReturnValue(
+    vi.mocked(fetch).mockImplementation(() =>
       upstream(
         {
           status: "success",
