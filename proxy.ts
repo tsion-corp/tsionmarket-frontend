@@ -130,8 +130,61 @@ const clerkEnabled = Boolean(
 );
 const withClerk = clerkEnabled ? clerkMiddleware((_auth, request) => gate(request)) : null;
 
-export function proxy(request: NextRequest, event: NextFetchEvent) {
-  return withClerk ? withClerk(request, event) : gate(request);
+// Clerk's `clerkMiddleware` turns our NextResponse.next() into a same-URL
+// rewrite and encodes request headers through Next's `x-middleware-override-*`
+// protocol. That protocol deletes every request header absent from the
+// override list — and Next strips the RSC flight headers (`rsc`,
+// `next-router-state-tree`, …) before middleware runs, so they vanish before
+// the app renderer and RSC navigations fail with
+// `Expected RSC response, got text/html`. Instead, pass Clerk's auth headers
+// through as ordinary response headers (which Next copies onto the request)
+// and let Next continue the request with its original headers intact.
+export function preserveClerkAuthHeaders(response: Response, request: NextRequest): Response {
+  const override = response.headers.get("x-middleware-override-headers");
+  if (override === null) return response;
+  if (response.status !== 200 || response.headers.has("location")) return response;
+
+  // Only unwrap Clerk's same-URL next() rewrite. A real rewrite (for example
+  // the maintenance gate's rewrite to "/") must keep its destination.
+  const rewrite = response.headers.get("x-middleware-rewrite");
+  if (rewrite) {
+    try {
+      const target = new URL(rewrite, request.url);
+      if (
+        target.pathname !== request.nextUrl.pathname ||
+        target.search !== request.nextUrl.search
+      ) {
+        return response;
+      }
+    } catch {
+      return response;
+    }
+  }
+
+  const forwarded: Array<[string, string]> = [];
+  const remove: string[] = [];
+  for (const [name, value] of response.headers) {
+    if (name === "x-middleware-override-headers" || name === "x-middleware-rewrite") {
+      remove.push(name);
+      continue;
+    }
+    if (name.startsWith("x-middleware-request-")) {
+      const original = name.slice("x-middleware-request-".length);
+      if (original.toLowerCase().startsWith("x-clerk-")) forwarded.push([original, value]);
+      remove.push(name);
+    }
+  }
+  for (const name of remove) response.headers.delete(name);
+  for (const [name, value] of forwarded) response.headers.set(name, value);
+  response.headers.set("x-middleware-next", "1");
+  return response;
+}
+
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
+  if (!withClerk) return gate(request);
+  const response = await withClerk(request, event);
+  if (!response) return gate(request);
+  return preserveClerkAuthHeaders(response, request);
 }
 
 export const config = {
