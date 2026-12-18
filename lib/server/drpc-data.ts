@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cached } from "@/lib/server/response-cache";
+import { solanaRpcUpstreams } from "@/lib/server/solana-rpc-upstreams";
 
 // dRPC's Data ("lambda") API is the indexed portfolio read: it returns every
 // token a wallet holds on a chain, with decimals, a USD price and an icon, in
@@ -276,19 +277,135 @@ async function nativeBalances(
   return answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
 }
 
+const SOLANA_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const SOLANA_TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+
+interface SolanaTokenAccounts {
+  value?: {
+    account?: {
+      data?: {
+        parsed?: {
+          info?: {
+            mint?: string;
+            tokenAmount?: { amount?: string; decimals?: number };
+          };
+        };
+      };
+    };
+  }[];
+}
+
+async function solanaRpc<T>(url: string, method: string, params: unknown[]): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Solana RPC answered ${res.status}`);
+  const payload = (await res.json()) as { result?: T; error?: { message?: string } };
+  if (payload.error) throw new Error(payload.error.message ?? "Solana RPC error");
+  if (payload.result === undefined) throw new Error(`Solana RPC returned no ${method} result`);
+  return payload.result;
+}
+
+// Standard-RPC fallback for Solana holdings when the metered Data API cannot
+// answer. Helius is already the primary standard-RPC upstream and supports
+// jsonParsed token accounts, so the wallet's SOL and SPL balances survive an
+// indexed-provider outage. The allowlist and pricing below still decide what
+// is shown, exactly as with the Data API rows.
+async function solanaRpcHoldings(address: string): Promise<LambdaHolding[]> {
+  let lastError: unknown = null;
+  for (const url of solanaRpcUpstreams()) {
+    try {
+      const [native, spl, token2022] = await Promise.all([
+        solanaRpc<{ value?: number }>(url, "getBalance", [address, { commitment: "confirmed" }]),
+        solanaRpc<SolanaTokenAccounts>(url, "getTokenAccountsByOwner", [
+          address,
+          { programId: SOLANA_TOKEN_PROGRAM_ID },
+          { encoding: "jsonParsed", commitment: "confirmed" },
+        ]),
+        solanaRpc<SolanaTokenAccounts>(url, "getTokenAccountsByOwner", [
+          address,
+          { programId: SOLANA_TOKEN_2022_PROGRAM_ID },
+          { encoding: "jsonParsed", commitment: "confirmed" },
+        ]).catch(() => ({ value: [] })),
+      ]);
+      const holdings: LambdaHolding[] = [];
+      if (typeof native.value === "number" && Number.isFinite(native.value) && native.value >= 0) {
+        holdings.push({
+          network: "solana-mainnet",
+          contractAddress: null,
+          symbol: null,
+          name: null,
+          decimals: 9,
+          amountRaw: BigInt(native.value).toString(),
+          priceUsd: 0,
+          iconUrl: null,
+        });
+      }
+      const totals = new Map<string, { amount: bigint; decimals: number }>();
+      for (const accounts of [spl, token2022]) {
+        for (const tokenAccount of accounts.value ?? []) {
+          const info = tokenAccount.account?.data?.parsed?.info;
+          const mint = info?.mint?.toLowerCase();
+          const raw = info?.tokenAmount?.amount;
+          const decimals = info?.tokenAmount?.decimals;
+          if (!mint || typeof raw !== "string" || !/^\d+$/.test(raw)) continue;
+          const current = totals.get(mint);
+          const amount = (current?.amount ?? 0n) + BigInt(raw);
+          totals.set(mint, {
+            amount,
+            decimals:
+              typeof decimals === "number" && Number.isFinite(decimals)
+                ? decimals
+                : (current?.decimals ?? 0),
+          });
+        }
+      }
+      for (const [mint, { amount, decimals }] of totals) {
+        if (amount <= 0n) continue;
+        holdings.push({
+          network: "solana-mainnet",
+          contractAddress: mint,
+          symbol: null,
+          name: null,
+          decimals,
+          amountRaw: amount.toString(),
+          priceUsd: 0,
+          iconUrl: null,
+        });
+      }
+      return holdings;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError ?? new Error("No Solana RPC upstream available");
+}
+
 /** The same read for a Solana wallet (dRPC's Data API serves it at v1). */
 export async function solanaHoldings(address: string): Promise<LambdaHolding[] | null> {
   const key = apiKey();
   if (!key) return null;
   const url = `https://lb.drpc.live/solana/${key}/lambda/v1/wallets/${address}/balances?asset_type=TOKEN`;
-  const body = await get(url);
-  const reverse = reverseChains();
-  const holdings: LambdaHolding[] = [];
-  for (const asset of body?.data?.assets ?? []) {
-    const holding = decode(asset, reverse);
-    if (holding && holding.network === "solana-mainnet") holdings.push(holding);
+  let body: LambdaBalances | null = null;
+  try {
+    body = await get(url);
+  } catch (error) {
+    console.warn("dRPC Data API Solana read failed; trying standard Solana RPC", error);
   }
-  return holdings;
+  if (body) {
+    const reverse = reverseChains();
+    const holdings: LambdaHolding[] = [];
+    for (const asset of body.data?.assets ?? []) {
+      const holding = decode(asset, reverse);
+      if (holding && holding.network === "solana-mainnet") holdings.push(holding);
+    }
+    return holdings;
+  }
+  return solanaRpcHoldings(address);
 }
 
 /**

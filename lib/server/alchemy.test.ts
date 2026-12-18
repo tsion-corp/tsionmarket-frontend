@@ -225,6 +225,45 @@ describe("fetchPortfolio upstreams", () => {
     expect(lambda.every((u) => !u.includes("solana"))).toBe(true);
   });
 
+  it("falls back to the on-chain Base allowlist read when the indexed provider fails", async () => {
+    vi.stubEnv("DRPC_API_KEY", "drpc-key");
+    const seen: string[] = [];
+    const ok = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    const empty = encodeAbiParameters(
+      [{ type: "tuple[]", components: [{ type: "bool" }, { type: "bytes" }] }],
+      [[]]
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : (input as URL).href;
+        seen.push(url);
+        if (url.includes("lb.drpc.live/base/")) {
+          return new Response('{"message":"User balance exceeded","code":10}', { status: 403 });
+        }
+        if (url.includes("rpc.zerodev.app")) {
+          return ok([
+            { jsonrpc: "2.0", id: 1, result: "0x0" },
+            { jsonrpc: "2.0", id: 2, result: empty },
+          ]);
+        }
+        if (url.includes("/tokens/by-symbol")) return ok({ data: [] });
+        return ok({});
+      })
+    );
+    const { fetchPortfolio } = await import("./alchemy");
+    const portfolio = await fetchPortfolio(WALLET, undefined, null, "base");
+
+    expect(seen.some((u) => u.includes("rpc.zerodev.app") && u.includes("/chain/8453"))).toBe(
+      true
+    );
+    expect(portfolio.missing ?? []).not.toContain("base-mainnet");
+  });
+
   // A trade on Base must not re-read the 27 other networks or re-page the
   // Solana Portfolio API: a scoped fresh read skips the snapshot cache and
   // re-reads only the networks in scope, everything else comes from cache.

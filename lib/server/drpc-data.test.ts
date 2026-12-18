@@ -96,3 +96,81 @@ describe("dRPC Data API holdings", () => {
     expect(read?.holdings).toEqual([]);
   });
 });
+
+describe("Solana holdings fallback", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("reads SOL and SPL balances through standard Solana RPC when the Data API is over quota", async () => {
+    vi.stubEnv("DRPC_API_KEY", "drpc-key");
+    vi.stubEnv("HELIUS_API_KEY", "helius-key");
+    vi.stubEnv("HELIUS_API_KEY_FALLBACK", "");
+    const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : (input as URL).href;
+        const ok = (body: unknown) =>
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        if (url.includes("/lambda/v1/")) {
+          return new Response('{"message":"User balance exceeded","code":10}', { status: 403 });
+        }
+        const body = JSON.parse(String(init?.body)) as {
+          method: string;
+          params: unknown[];
+        };
+        if (body.method === "getBalance") {
+          return ok({ jsonrpc: "2.0", id: 1, result: { context: { slot: 1 }, value: 2_000_000_000 } });
+        }
+        if (body.method === "getTokenAccountsByOwner") {
+          const filter = body.params[1] as { programId?: string };
+          if (filter.programId === "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA") {
+            return ok({
+              jsonrpc: "2.0",
+              id: 1,
+              result: {
+                value: [
+                  {
+                    account: {
+                      data: {
+                        parsed: {
+                          info: {
+                            mint: USDC_MINT,
+                            tokenAmount: { amount: "1066552", decimals: 6 },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            });
+          }
+          return ok({ jsonrpc: "2.0", id: 1, result: { value: [] } });
+        }
+        return ok({});
+      })
+    );
+    const { solanaHoldings } = await import("./drpc-data");
+    const holdings = await solanaHoldings("So1anaWa11etAddress111111111111111111111111");
+    expect(holdings).toEqual([
+      expect.objectContaining({
+        network: "solana-mainnet",
+        contractAddress: null,
+        amountRaw: "2000000000",
+        decimals: 9,
+      }),
+      expect.objectContaining({
+        network: "solana-mainnet",
+        contractAddress: USDC_MINT.toLowerCase(),
+        amountRaw: "1066552",
+        decimals: 6,
+      }),
+    ]);
+  });
+});

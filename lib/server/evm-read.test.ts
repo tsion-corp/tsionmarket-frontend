@@ -189,6 +189,28 @@ describe("readEvm provider order", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(urlOf(vi.mocked(fetch).mock.calls[2])).toContain("lb.drpc.live/apechain/");
   });
+
+  // 2026-12-18: ZeroDev plan payment failed (402), dRPC account balance
+  // exceeded (403), and every Alchemy key was at monthly capacity (429).
+  // Reads must still reach a public node instead of returning an empty
+  // portfolio that renders as $0.00.
+  it("backs off ZeroDev and dRPC on quota errors and falls through to public RPC", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(json(402, { error: "Plan payment failed." }))
+      .mockResolvedValueOnce(json(403, { error: { message: "User balance exceeded", code: 10 } }))
+      .mockResolvedValueOnce(json(200, [{ jsonrpc: "2.0", id: 1, result: "0x99" }]))
+      .mockResolvedValueOnce(json(200, [{ jsonrpc: "2.0", id: 1, result: "0x9a" }]));
+    const { readEvm } = await import("./evm-read");
+
+    expect((await readEvm("base-mainnet", 8453, CALLS))[0].result).toBe("0x99");
+    expect(urlOf(vi.mocked(fetch).mock.calls[2])).toContain("base-rpc.publicnode.com");
+
+    // Both metered providers are in cooldown: the next read goes straight to
+    // the public fallback instead of paying for the same 402/403 again.
+    expect((await readEvm("eth-mainnet", 1, CALLS))[0].result).toBe("0x9a");
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(urlOf(vi.mocked(fetch).mock.calls[3])).toContain("ethereum-rpc.publicnode.com");
+  });
 });
 
 describe("a dead pooled HTTP/2 connection", () => {

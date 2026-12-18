@@ -31,14 +31,42 @@ export interface RpcEnvelope {
 
 const ZERODEV_TIMEOUT_MS = 8_000;
 const DRPC_TIMEOUT_MS = 12_000;
+const PUBLIC_RPC_TIMEOUT_MS = 8_000;
 export const UNSUPPORTED_COOLDOWN_MS = 10 * 60_000;
 export const RATE_LIMIT_BACKOFF_MS = 60_000;
+export const QUOTA_BACKOFF_MS = 60_000;
 const FAILURE_BACKOFF_MS = 2_000;
 
 // Per chain: ZeroDev has no provider, or its provider lacks a method we need.
 const zeroDevSkipUntil = new Map<number, number>();
-// Whole provider: rate limited or failing.
+// Whole provider: rate limited, plan lapsed or account quota spent.
 let zeroDevBackoffUntil = 0;
+let drpcBackoffUntil = 0;
+
+// Public endpoints are the last resort, used only when both metered providers
+// fail. They keep basic reads (native balances, Multicall3 allowance checks)
+// available during an outage instead of returning an empty portfolio that the
+// UI renders as $0.00. Base has the official endpoint plus two public nodes.
+export const PUBLIC_RPC_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
+  "base-mainnet": [
+    "https://base-rpc.publicnode.com",
+    "https://mainnet.base.org",
+    "https://1rpc.io/base",
+  ],
+  "eth-mainnet": ["https://ethereum-rpc.publicnode.com", "https://1rpc.io/eth"],
+  "arb-mainnet": ["https://arbitrum-one-rpc.publicnode.com", "https://1rpc.io/arb"],
+  "opt-mainnet": ["https://optimism-rpc.publicnode.com", "https://1rpc.io/op"],
+  "polygon-mainnet": ["https://polygon-bor-rpc.publicnode.com", "https://1rpc.io/matic"],
+  "bnb-mainnet": ["https://bsc-rpc.publicnode.com", "https://1rpc.io/bnb"],
+  "avax-mainnet": ["https://avalanche-c-chain-rpc.publicnode.com"],
+  "gnosis-mainnet": ["https://gnosis-rpc.publicnode.com"],
+  "celo-mainnet": ["https://celo-rpc.publicnode.com"],
+  "berachain-mainnet": ["https://berachain-rpc.publicnode.com"],
+  "unichain-mainnet": ["https://unichain-rpc.publicnode.com"],
+  "soneium-mainnet": ["https://soneium-rpc.publicnode.com"],
+  "ink-mainnet": ["https://ink-rpc.publicnode.com"],
+  "worldchain-mainnet": ["https://worldchain-mainnet.g.alchemy.com/public"],
+};
 
 const NOT_SERVED = /method not found|does not exist|not whitelisted|not supported/i;
 // ZeroDev's own answers for a chain it does not serve, as seen live:
@@ -144,6 +172,15 @@ async function fromZeroDev(
     console.warn(`evm-read: ZeroDev rate limited; dRPC for ${RATE_LIMIT_BACKOFF_MS / 1000}s`);
     return null;
   }
+  if (response.status === 402 || response.status === 403 || response.status === 401) {
+    // Plan lapsed or credentials rejected: every chain will get the same
+    // answer, so stop paying for one failed request per chain per refresh.
+    zeroDevBackoffUntil = Date.now() + QUOTA_BACKOFF_MS;
+    console.warn(
+      `evm-read: ZeroDev answered ${response.status} (plan/account); backing off for ${QUOTA_BACKOFF_MS / 1000}s`
+    );
+    return null;
+  }
   if (!response.ok) {
     const body = (await response.text()).slice(0, 200);
     if (response.status === 400 && NO_PROVIDER.test(body)) {
@@ -183,6 +220,95 @@ async function fromZeroDev(
   return envelopes;
 }
 
+async function fromDrpc(
+  network: string,
+  batch: ReturnType<typeof toBatch>
+): Promise<RpcEnvelope[] | null> {
+  if (drpcBackoffUntil > Date.now()) return null;
+  const url = drpcUrl(network);
+  if (!url) return null;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(batch),
+      signal: AbortSignal.timeout(DRPC_TIMEOUT_MS),
+      cache: "no-store",
+    });
+  } catch (error) {
+    console.warn(`evm-read: dRPC unreachable for ${network}; trying public RPC`, error);
+    return null;
+  }
+  if (!response.ok) {
+    if (
+      response.status === 401 ||
+      response.status === 402 ||
+      response.status === 403 ||
+      response.status === 429
+    ) {
+      drpcBackoffUntil = Date.now() + QUOTA_BACKOFF_MS;
+      console.warn(
+        `evm-read: dRPC answered ${response.status} for ${network}; backing off for ${QUOTA_BACKOFF_MS / 1000}s`
+      );
+    } else {
+      console.warn(`evm-read: dRPC answered ${response.status} for ${network}; trying public RPC`);
+    }
+    return null;
+  }
+  try {
+    const payload: unknown = await response.json();
+    if (
+      !Array.isArray(payload) &&
+      !(payload && typeof payload === "object" && "jsonrpc" in payload)
+    ) {
+      console.warn(`evm-read: dRPC returned a non-JSON-RPC body for ${network}; trying public RPC`);
+      return null;
+    }
+    return inCallOrder(payload, batch);
+  } catch (error) {
+    console.warn(`evm-read: dRPC response unreadable for ${network}; trying public RPC`, error);
+    return null;
+  }
+}
+
+async function fromPublic(
+  network: string,
+  batch: ReturnType<typeof toBatch>
+): Promise<RpcEnvelope[] | null> {
+  const urls = PUBLIC_RPC_FALLBACKS[network];
+  if (!urls?.length) return null;
+  let lastError: unknown = null;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(batch),
+        signal: AbortSignal.timeout(PUBLIC_RPC_TIMEOUT_MS),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        lastError = new Error(`${url} answered ${response.status}`);
+        continue;
+      }
+      const payload: unknown = await response.json();
+      if (
+        !Array.isArray(payload) &&
+        !(payload && typeof payload === "object" && "jsonrpc" in payload)
+      ) {
+        lastError = new Error(`${url} returned a non-JSON-RPC body`);
+        continue;
+      }
+      return inCallOrder(payload, batch);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  console.warn(`evm-read: all public RPC fallbacks failed for ${network}`, lastError);
+  return null;
+}
+
 /** Envelopes in the order of `calls`, whichever provider answered. */
 export async function readEvm(
   network: string,
@@ -193,21 +319,18 @@ export async function readEvm(
   const zeroDev = await fromZeroDev(chainId, batch);
   if (zeroDev) return zeroDev;
 
-  const url = drpcUrl(network);
-  if (!url) throw new Error(`No read provider can serve ${network}`);
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(batch),
-    signal: AbortSignal.timeout(DRPC_TIMEOUT_MS),
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error(`dRPC request failed for ${network}: ${response.status}`);
-  return inCallOrder(await response.json(), batch);
+  const drpc = await fromDrpc(network, batch);
+  if (drpc) return drpc;
+
+  const publicRpc = await fromPublic(network, batch);
+  if (publicRpc) return publicRpc;
+
+  throw new Error(`No read provider can serve ${network}`);
 }
 
 /** Test seam: the module keeps process-wide provider state. */
 export function resetEvmReadState(): void {
   zeroDevSkipUntil.clear();
   zeroDevBackoffUntil = 0;
+  drpcBackoffUntil = 0;
 }

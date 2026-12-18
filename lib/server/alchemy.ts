@@ -852,9 +852,24 @@ export async function fetchPortfolio(
           evmNetworks,
           includeSolana ? true : false
         );
-        if (read) {
+        // The Base-only read is entirely covered by the on-chain allowlist
+        // path. If the indexed provider failed or left Base incomplete, read
+        // the chain directly rather than handing back an empty Base snapshot
+        // (or falling through to a second metered portfolio provider).
+        const baseNeedsChainRead =
+          scope === "base" && Boolean(evm) && (!read || read.missing.includes(DISCOVERY_NETWORK));
+        if (read && !baseNeedsChainRead) {
           tokensFromBatches = read.tokens;
           missing = [...new Set([...missing, ...read.missing])];
+        } else if (scope === "base" && evm) {
+          const sweep = await readEvmPortfolioTokens(
+            evm,
+            evmNetworks,
+            (network) => allowedContracts(network, rwa, registries.buyable),
+            fresh
+          );
+          tokensFromBatches = sweep.tokens;
+          missing = sweep.missing;
         } else if (!evm && !includeSolana) {
           tokensFromBatches = [];
         } else {
