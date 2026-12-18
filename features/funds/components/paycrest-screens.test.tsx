@@ -16,10 +16,16 @@ const RECEIVE = "0x2222222222222222222222222222222222222222";
 const apiFetch = vi.hoisted(() => vi.fn());
 const sendToken = vi.hoisted(() => vi.fn());
 const portfolio = vi.hoisted(() => ({ rawBalance: "100000000" }));
+const auth = vi.hoisted(() => ({ userId: null as string | null }));
 
 vi.mock("@/lib/api", () => ({ apiFetch }));
 vi.mock("@/hooks/use-auth-session", () => ({
-  useAuthSession: () => ({ authenticated: true, evmAddress: WALLET, solanaAddress: null }),
+  useAuthSession: () => ({
+    authenticated: true,
+    evmAddress: WALLET,
+    solanaAddress: null,
+    userId: auth.userId,
+  }),
 }));
 vi.mock("@/hooks/use-portfolio", () => ({
   usePortfolio: () => ({
@@ -84,6 +90,18 @@ const offrampOrder = {
   },
 };
 
+const USER_ID = "user-1";
+const PROFILE_PATH = `/api/user-management/users/${USER_ID}/paycrest/profile`;
+const savedProfile = {
+  currency: "NGN",
+  institution: "GTBINGLA",
+  accountIdentifierMasked: "••••••6789",
+  accountName: "ADA OBI",
+  idType: "BVN",
+  idNumberMasked: "•••••••5678",
+  updatedAt: "2026-12-18T12:00:00.000Z",
+};
+
 const onrampOrder = {
   id: "on-1",
   status: "initiated",
@@ -104,8 +122,23 @@ const onrampOrder = {
 };
 
 let orderStatus = "validated";
+let savedProfileFixture: typeof savedProfile | null = null;
+let savedProfileErrorStatus: number | null = null;
 
 function routes(path: string, init?: RequestInit) {
+  if (path === PROFILE_PATH) {
+    if (init?.method === "DELETE") return ok({ deleted: true });
+    if (savedProfileErrorStatus !== null) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: "NOT_CONFIGURED", message: "not configured" },
+        }),
+        { status: savedProfileErrorStatus }
+      );
+    }
+    return ok(savedProfileFixture);
+  }
   if (path === "/api/paycrest/institutions/NGN") {
     return ok([
       { code: "GTBINGLA", name: "Guaranty Trust Bank", type: "bank" },
@@ -166,6 +199,9 @@ beforeEach(() => {
   sendToken.mockResolvedValue("0xhash");
   portfolio.rawBalance = "100000000";
   orderStatus = "validated";
+  auth.userId = null;
+  savedProfileFixture = null;
+  savedProfileErrorStatus = null;
 });
 
 afterEach(cleanup);
@@ -404,5 +440,173 @@ describe("PaycrestDepositScreen", () => {
     fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2015-01-01" } });
     expect(screen.getByText("You must be 18 or over.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("never writes raw bank, DOB or ID details to sessionStorage during the manual flow", async () => {
+    await fillForm();
+    const stored = window.sessionStorage.getItem("wsws.paycrest.deposit.v1") ?? "";
+    const draft = JSON.parse(stored) as Record<string, unknown>;
+    expect(draft).not.toHaveProperty("account");
+    expect(draft).not.toHaveProperty("birthDate");
+    expect(draft).not.toHaveProperty("idNumber");
+    expect(stored).not.toContain("0123456789");
+    expect(stored).not.toContain("1990-04-12");
+    expect(stored).not.toContain("22212345678");
+  });
+
+  it("strips raw fields from a legacy sessionStorage draft and keeps the non-PII state", () => {
+    window.sessionStorage.setItem(
+      "wsws.paycrest.deposit.v1",
+      JSON.stringify({
+        step: 3,
+        amountInput: "50000",
+        account: {
+          institution: "GTBINGLA",
+          accountIdentifier: "0123456789",
+          accountName: "ADA OBI",
+        },
+        birthDate: "1990-04-12",
+        idType: "BVN",
+        idNumber: "22212345678",
+        order: null,
+      })
+    );
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    const stored = window.sessionStorage.getItem("wsws.paycrest.deposit.v1") ?? "";
+    expect(JSON.parse(stored)).toEqual({
+      step: 3,
+      amountInput: "50000",
+      idType: "BVN",
+      order: null,
+    });
+    expect(stored).not.toContain("0123456789");
+    expect(stored).not.toContain("1990-04-12");
+    expect(stored).not.toContain("22212345678");
+  });
+
+  it("shows the saved masked profile and asks the server to reuse it without raw KYC", async () => {
+    auth.userId = USER_ID;
+    savedProfileFixture = savedProfile;
+    orderStatus = "initiated";
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    await screen.findByLabelText("Step 1 of 2");
+
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Your saved details")).toBeInTheDocument();
+    expect(await screen.findByText("Guaranty Trust Bank")).toBeInTheDocument();
+    expect(screen.getByText("ADA OBI · ••••••6789")).toBeInTheDocument();
+    expect(screen.getByText(/BVN •••••••5678/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
+    expect(await screen.findByText("9988776655")).toBeInTheDocument();
+    const body = bodyOf("/api/paycrest/orders/onramp");
+    expect(body).toMatchObject({
+      amount: "50000",
+      token: "USDC",
+      currency: "NGN",
+      useSavedProfile: true,
+    });
+    expect(body).not.toHaveProperty("refundAccount");
+    expect(body).not.toHaveProperty("kyc");
+    const call = apiFetch.mock.calls.find(([path]) => path === PROFILE_PATH);
+    expect(call?.[1]).toEqual({});
+    const stored = window.sessionStorage.getItem("wsws.paycrest.deposit.v1") ?? "";
+    expect(stored).not.toContain("22212345678");
+    expect(stored).not.toContain("0123456789");
+  });
+
+  it("lets the user replace saved details with freshly entered ones", async () => {
+    auth.userId = USER_ID;
+    savedProfileFixture = savedProfile;
+    orderStatus = "initiated";
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    await screen.findByLabelText("Step 1 of 2");
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Your saved details");
+
+    fireEvent.click(screen.getByRole("button", { name: "Change details" }));
+    expect(await screen.findByLabelText("Step 2 of 4")).toBeInTheDocument();
+    await pickVerifiedAccount();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "1990-04-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(screen.getByLabelText("11-digit BVN"), { target: { value: "22212345678" } });
+    fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
+    expect(await screen.findByText("9988776655")).toBeInTheDocument();
+
+    const body = bodyOf("/api/paycrest/orders/onramp");
+    expect(body).not.toHaveProperty("useSavedProfile");
+    expect(body).toMatchObject({
+      refundAccount: {
+        institution: "GTBINGLA",
+        accountIdentifier: "0123456789",
+        accountName: "ADA OBI",
+      },
+      kyc: {
+        fullName: "ADA OBI",
+        birthDate: "1990-04-12",
+        idType: "BVN",
+        idNumber: "22212345678",
+      },
+    });
+  });
+
+  it("removes saved details on request and returns to the manual form", async () => {
+    auth.userId = USER_ID;
+    savedProfileFixture = savedProfile;
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    await screen.findByLabelText("Step 1 of 2");
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Your saved details");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove saved details" }));
+    expect(await screen.findByLabelText("Step 2 of 4")).toBeInTheDocument();
+    const deleteCall = apiFetch.mock.calls.find(
+      ([path, init]) =>
+        path === PROFILE_PATH && (init as RequestInit | undefined)?.method === "DELETE"
+    );
+    expect(deleteCall).toBeDefined();
+    expect(screen.queryByText("Your saved details")).not.toBeInTheDocument();
+  });
+
+  it("falls back to manual details when the server says the saved profile is missing", async () => {
+    auth.userId = USER_ID;
+    savedProfileFixture = savedProfile;
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    await screen.findByLabelText("Step 1 of 2");
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Your saved details");
+
+    apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/paycrest/orders/onramp") {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: {
+              code: "SAVED_PROFILE_REQUIRED",
+              message: "Enter your deposit details to continue.",
+            },
+          }),
+          { status: 409 }
+        );
+      }
+      return routes(path, init);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Get payment details" }));
+    expect(await screen.findByLabelText("Step 2 of 4")).toBeInTheDocument();
+  });
+
+  it("keeps the manual form when the profile service is not configured", async () => {
+    auth.userId = USER_ID;
+    savedProfileErrorStatus = 503;
+    renderWith(<PaycrestDepositScreen onBack={vi.fn()} />);
+    expect(await screen.findByLabelText("Step 1 of 4")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Amount (NGN)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByLabelText("Step 2 of 4")).toBeInTheDocument();
   });
 });

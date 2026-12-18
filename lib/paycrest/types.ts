@@ -117,26 +117,57 @@ export interface OfframpOrderRequest {
 
 export type PaycrestIdType = "BVN" | "nationalID";
 
-/** Body the browser posts to /api/paycrest/orders/onramp. */
+export interface PaycrestRefundAccount {
+  institution: string;
+  accountIdentifier: string;
+  accountName: string;
+}
+
+export interface PaycrestKyc {
+  fullName: string;
+  /** YYYY-MM-DD */
+  birthDate: string;
+  idType: PaycrestIdType;
+  idNumber: string;
+}
+
+/** Body the browser posts to /api/paycrest/orders/onramp with fresh details. */
 export interface OnrampOrderRequest {
   /** Fiat amount the user pays, decimal string. */
   amount: string;
   token: PaycrestToken;
   currency: string;
   /** The customer's own account; fiat refunds go back here. */
-  refundAccount: {
-    institution: string;
-    accountIdentifier: string;
-    accountName: string;
-  };
-  kyc: {
-    fullName: string;
-    /** YYYY-MM-DD */
-    birthDate: string;
-    idType: PaycrestIdType;
-    idNumber: string;
-  };
+  refundAccount: PaycrestRefundAccount;
+  kyc: PaycrestKyc;
   reference: string;
+}
+
+/**
+ * Body the browser posts when it wants the server to reuse the saved profile
+ * instead of sending raw KYC it does not hold. Never carries PII itself.
+ */
+export interface SavedOnrampOrderRequest {
+  /** Fiat amount the user pays, decimal string. */
+  amount: string;
+  token: PaycrestToken;
+  currency: string;
+  reference: string;
+  useSavedProfile: true;
+}
+
+export type CreatePaycrestOnrampRequest = OnrampOrderRequest | SavedOnrampOrderRequest;
+
+/** The masked saved deposit profile the browser may see. */
+export interface PaycrestSavedProfile {
+  currency: string;
+  /** Institution code (e.g. GTBINGLA), never the full account number. */
+  institution: string;
+  accountIdentifierMasked: string;
+  accountName: string;
+  idType: PaycrestIdType;
+  idNumberMasked: string;
+  updatedAt: string;
 }
 
 /** What the user is waiting on, reduced from the order's status for display. */

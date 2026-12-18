@@ -1,17 +1,18 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { unwrap } from "@/lib/api/envelope";
 import {
   isTerminalProgress,
   paycrestProgress,
+  type CreatePaycrestOnrampRequest,
   type OfframpOrderRequest,
-  type OnrampOrderRequest,
   type PaycrestDirection,
   type PaycrestInstitution,
   type PaycrestOrder,
   type PaycrestQuote,
+  type PaycrestSavedProfile,
   type PaycrestToken,
 } from "@/lib/paycrest/types";
 import { isDecimalString } from "@/lib/paycrest/amounts";
@@ -126,7 +127,53 @@ function useCreateOrder<T>(direction: PaycrestDirection) {
 }
 
 export const useCreatePaycrestOfframp = () => useCreateOrder<OfframpOrderRequest>("offramp");
-export const useCreatePaycrestOnramp = () => useCreateOrder<OnrampOrderRequest>("onramp");
+export const useCreatePaycrestOnramp = () => useCreateOrder<CreatePaycrestOnrampRequest>("onramp");
+
+/** The query key for one account's masked saved deposit profile. */
+export function paycrestSavedProfileKey(userId: string | null) {
+  return ["paycrest-saved-profile", userId] as const;
+}
+
+function savedProfilePath(userId: string): string {
+  return `/api/user-management/users/${encodeURIComponent(userId)}/paycrest/profile`;
+}
+
+/**
+ * The returning user's masked bank/ID summary through the same-origin proxy.
+ * Null means no profile has been saved yet; an error (including 503 when the
+ * service has no encryption key) leaves the deposit flow on manual details.
+ */
+export function usePaycrestSavedProfile(userId: string | null) {
+  return useQuery<PaycrestSavedProfile | null>({
+    queryKey: paycrestSavedProfileKey(userId),
+    enabled: Boolean(userId),
+    retry: false,
+    queryFn: async () => {
+      if (!userId) throw new Error("No signed-in account");
+      return unwrap<PaycrestSavedProfile | null>(
+        await apiFetch(savedProfilePath(userId), {}, { requireAuth: true }),
+        "Could not load saved deposit details"
+      );
+    },
+  });
+}
+
+/** Explicitly forget the saved deposit profile. */
+export function useDeletePaycrestSavedProfile(userId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation<{ deleted: boolean }, Error, void>({
+    mutationFn: async () => {
+      if (!userId) throw new Error("No signed-in account");
+      return unwrap<{ deleted: boolean }>(
+        await apiFetch(savedProfilePath(userId), { method: "DELETE" }, { requireAuth: true }),
+        "Could not remove saved deposit details"
+      );
+    },
+    onSuccess: () => {
+      queryClient.setQueryData(paycrestSavedProfileKey(userId), null);
+    },
+  });
+}
 
 /** Poll one order until it reaches an end state. */
 export function usePaycrestOrder(id: string | null, direction: PaycrestDirection) {

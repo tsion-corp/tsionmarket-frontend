@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  deletedPaycrestProfileSchema,
   inboxPageSchema,
+  paycrestProfileResponseSchema,
   readResultSchema,
+  savedPaycrestProfileSchema,
   subscribeResultSchema,
   userBalanceSchema,
   userManagementSchemaFor,
@@ -233,6 +236,49 @@ describe("userBalanceSchema", () => {
   });
 });
 
+describe("the saved Paycrest profile schemas", () => {
+  const PROFILE = {
+    currency: "NGN",
+    institution: "GTBINGLA",
+    accountIdentifierMasked: "••••••6789",
+    accountName: "ADA OBI",
+    idType: "BVN",
+    idNumberMasked: "•••••••5678",
+    updatedAt: "2026-12-18T12:00:00.000Z",
+  };
+
+  it("accepts a masked saved profile or an explicit null", () => {
+    expect(savedPaycrestProfileSchema.parse(PROFILE)).toEqual(PROFILE);
+    expect(paycrestProfileResponseSchema.parse(PROFILE)).toEqual(PROFILE);
+    expect(paycrestProfileResponseSchema.parse(null)).toBeNull();
+  });
+
+  it("refuses a profile missing a masked field or with an unknown ID type", () => {
+    for (const field of [
+      "currency",
+      "institution",
+      "accountIdentifierMasked",
+      "accountName",
+      "idType",
+      "idNumberMasked",
+      "updatedAt",
+    ]) {
+      const body: Record<string, unknown> = { ...PROFILE };
+      delete body[field];
+      expect(savedPaycrestProfileSchema.safeParse(body).success, field).toBe(false);
+    }
+    expect(savedPaycrestProfileSchema.safeParse({ ...PROFILE, idType: "passport" }).success).toBe(
+      false
+    );
+    expect(paycrestProfileResponseSchema.safeParse(undefined).success).toBe(false);
+  });
+
+  it("reads the delete result as a boolean", () => {
+    expect(deletedPaycrestProfileSchema.parse({ deleted: true }).deleted).toBe(true);
+    expect(deletedPaycrestProfileSchema.safeParse({ deleted: "true" }).success).toBe(false);
+  });
+});
+
 describe("userManagementSchemaFor", () => {
   it("judges each route by its own shape", () => {
     expect(userManagementSchemaFor(`users/${ENCODED_DID}/notifications`, "GET")).toBe(
@@ -251,6 +297,13 @@ describe("userManagementSchemaFor", () => {
       subscribeResultSchema
     );
     expect(userManagementSchemaFor(`users/${ENCODED_DID}/balance`, "GET")).toBe(userBalanceSchema);
+    expect(userManagementSchemaFor(`users/${ENCODED_DID}/paycrest/profile`, "GET")).toBe(
+      paycrestProfileResponseSchema
+    );
+    expect(userManagementSchemaFor(`users/${ENCODED_DID}/paycrest/profile`, "DELETE")).toBe(
+      deletedPaycrestProfileSchema
+    );
+    expect(userManagementSchemaFor(`users/${ENCODED_DID}/paycrest/profile`, "POST")).toBeNull();
   });
 
   // checkUpstream (lib/server/validate-upstream.ts) treats a null schema as a

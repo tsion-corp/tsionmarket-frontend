@@ -7,11 +7,12 @@ import { NextRequest } from "next/server";
 // the Privy DID, the caller's token and the push endpoint, which is a
 // capability URL anybody holding it can push to.
 
-const { verifyRequest, fetchMock } = vi.hoisted(() => ({
+const { verifyRequest, extractAccessToken, fetchMock } = vi.hoisted(() => ({
   verifyRequest: vi.fn(),
+  extractAccessToken: vi.fn(),
   fetchMock: vi.fn(),
 }));
-vi.mock("@/lib/server/auth", () => ({ verifyRequest }));
+vi.mock("@/lib/server/auth", () => ({ verifyRequest, extractAccessToken }));
 
 const DID = "did:privy:cm1abcdef0000000000000000";
 const ENCODED = encodeURIComponent(DID);
@@ -97,6 +98,16 @@ beforeEach(async () => {
   fetchMock.mockResolvedValue(upstream({ success: true, data: INBOX_PAGE }));
   verifyRequest.mockReset();
   verifyRequest.mockResolvedValue({ userId: DID, sessionId: "s-1" });
+  extractAccessToken.mockReset();
+  extractAccessToken.mockImplementation((req: NextRequest) => {
+    const header = req.headers.get("authorization");
+    if (header?.startsWith("Bearer ")) return header.slice("Bearer ".length);
+    for (const name of ["clerk-token", "decane-token", "privy-token", "__session"]) {
+      const value = req.cookies.get(name)?.value;
+      if (value) return value;
+    }
+    return null;
+  });
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   route = await import("./route");
 });
@@ -190,6 +201,76 @@ describe("the allowed routes", () => {
     await expect(res.json()).resolves.toEqual({ success: true, data: BALANCE });
     expect(fetchMock.mock.calls[0][0]).toBe(`${BASE}/users/${ENCODED}/balance`);
     expect(res.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("relays the masked saved profile and its explicit delete", async () => {
+    const profile = {
+      currency: "NGN",
+      institution: "GTBINGLA",
+      accountIdentifierMasked: "••••••6789",
+      accountName: "ADA OBI",
+      idType: "BVN",
+      idNumberMasked: "•••••••5678",
+      updatedAt: "2026-12-18T12:00:00.000Z",
+    };
+    const path = ["users", DID, "paycrest", "profile"];
+    fetchMock.mockResolvedValueOnce(upstream({ success: true, data: profile }));
+    const revealReq = new NextRequest(
+      `http://app.test/api/user-management/${path.map(encodeURIComponent).join("/")}`,
+      {
+        headers: {
+          authorization: "Bearer caller-token",
+          "x-paycrest-profile-reveal": "full",
+        },
+      }
+    );
+    const get = await route.GET(revealReq, ctx(path));
+    expect(get.status).toBe(200);
+    await expect(get.json()).resolves.toEqual({ success: true, data: profile });
+    expect(fetchMock.mock.calls[0][0]).toBe(`${BASE}/users/${ENCODED}/paycrest/profile`);
+    expect(fetchMock.mock.calls[0][1].headers.authorization).toBe("Bearer caller-token");
+    expect(fetchMock.mock.calls[0][1].headers["x-paycrest-profile-reveal"]).toBeUndefined();
+
+    fetchMock.mockResolvedValueOnce(upstream({ success: true, data: { deleted: true } }));
+    const del = await route.DELETE(request(path, { method: "DELETE" }), ctx(path));
+    expect(del.status).toBe(200);
+    await expect(del.json()).resolves.toEqual({ success: true, data: { deleted: true } });
+    expect(fetchMock.mock.calls[1][0]).toBe(`${BASE}/users/${ENCODED}/paycrest/profile`);
+    expect(fetchMock.mock.calls[1][1].method).toBe("DELETE");
+  });
+
+  it("accepts null as the explicit no-saved-profile answer", async () => {
+    const path = ["users", DID, "paycrest", "profile"];
+    fetchMock.mockResolvedValue(upstream({ success: true, data: null }));
+    const res = await route.GET(request(path), ctx(path));
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ success: true, data: null });
+  });
+
+  it("judges the saved profile against its masked contract", async () => {
+    const path = ["users", DID, "paycrest", "profile"];
+    fetchMock.mockResolvedValue(upstream({ success: true, data: { idNumber: "22212345678" } }));
+    const res = await route.GET(request(path), ctx(path));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error.code).toBe("BAD_RESPONSE");
+  });
+
+  it("forwards the shared access token from Decane, Clerk and Privy cookies", async () => {
+    const path = ["users", DID, "paycrest", "profile"];
+    fetchMock.mockImplementation(() => upstream({ success: true, data: null }));
+    for (const cookie of ["decane-token", "clerk-token", "privy-token", "__session"]) {
+      extractAccessToken.mockReset();
+      extractAccessToken.mockImplementation(
+        (req: NextRequest) => req.cookies.get(cookie)?.value ?? null
+      );
+      const url = `http://app.test/api/user-management/${path.map(encodeURIComponent).join("/")}`;
+      const req = new NextRequest(url, { headers: { cookie: `${cookie}=caller-token` } });
+      const res = await route.GET(req, ctx(path));
+      expect(res.status, cookie).toBe(200);
+      expect(fetchMock.mock.calls.at(-1)![1].headers.authorization, cookie).toBe(
+        "Bearer caller-token"
+      );
+    }
   });
 
   // The allowlist admitted it; the schema has to judge it. A balance that
@@ -293,10 +374,12 @@ describe("what the proxy refuses", () => {
     const cases = [
       { method: "GET" as const, path: ["users", DID, "notifications"] },
       { method: "GET" as const, path: ["users", DID, "balance"] },
+      { method: "GET" as const, path: ["users", DID, "paycrest", "profile"] },
       { method: "GET" as const, path: ["users", DID, "push", "vapid-public-key"] },
       { method: "POST" as const, path: ["users", DID, "notifications", "read"] },
       { method: "POST" as const, path: ["users", DID, "push", "subscriptions"] },
       { method: "DELETE" as const, path: ["users", DID, "push", "subscriptions"] },
+      { method: "DELETE" as const, path: ["users", DID, "paycrest", "profile"] },
     ];
     for (const { method, path } of cases) {
       const body = method === "GET" ? undefined : "{}";

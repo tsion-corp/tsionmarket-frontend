@@ -118,6 +118,26 @@ export const userBalanceSchema = z.object({
   wallets: z.array(walletBalanceSchema),
 });
 
+// The returning-user deposit summary. The service masks both the account
+// number and the BVN/NIN, and this contract only accepts those masked fields:
+// a raw account or ID field would be stripped from the schema's view anyway
+// and is never opened by the UI. Non-strict like the rest of this file so a
+// field added later does not break the deposit screen.
+export const savedPaycrestProfileSchema = z.object({
+  currency: z.string(),
+  institution: z.string(),
+  accountIdentifierMasked: z.string(),
+  accountName: z.string(),
+  idType: z.enum(["BVN", "nationalID"]),
+  idNumberMasked: z.string(),
+  updatedAt: z.string(),
+});
+
+// `null` is the service's explicit "no saved profile" answer, not a failure.
+export const paycrestProfileResponseSchema = savedPaycrestProfileSchema.nullable();
+
+export const deletedPaycrestProfileSchema = z.object({ deleted: z.boolean() });
+
 /**
  * The schema for a relayed path, or null when nothing models it.
  *
@@ -137,5 +157,9 @@ export function userManagementSchemaFor(path: string, method: ProxyMethod): z.Zo
     return subscribeResultSchema;
   }
   if (/^users\/[^/]+\/balance$/u.test(path) && method === "GET") return userBalanceSchema;
+  if (/^users\/[^/]+\/paycrest\/profile$/u.test(path)) {
+    if (method === "GET") return paycrestProfileResponseSchema;
+    if (method === "DELETE") return deletedPaycrestProfileSchema;
+  }
   return null;
 }

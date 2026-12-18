@@ -7,11 +7,12 @@ import { NextRequest } from "next/server";
 
 vi.mock("server-only", () => ({}));
 
-const { verifyRequest, getRequestIdentity } = vi.hoisted(() => ({
+const { verifyRequest, getRequestIdentity, extractAccessToken } = vi.hoisted(() => ({
   verifyRequest: vi.fn(),
   getRequestIdentity: vi.fn(),
+  extractAccessToken: vi.fn(),
 }));
-vi.mock("@/lib/server/auth", () => ({ verifyRequest, getRequestIdentity }));
+vi.mock("@/lib/server/auth", () => ({ verifyRequest, getRequestIdentity, extractAccessToken }));
 
 import { GET, POST } from "./route";
 
@@ -34,7 +35,8 @@ function upstream(body: unknown, status = 200) {
 }
 
 function signedIn(address: string | null = WALLET) {
-  verifyRequest.mockResolvedValue({ sub: "user" });
+  verifyRequest.mockResolvedValue({ provider: "decane", userId: "user", sessionId: "s-1" });
+  extractAccessToken.mockReturnValue("caller-token");
   getRequestIdentity.mockResolvedValue({
     userId: "user",
     evmAddress: address,
@@ -43,7 +45,10 @@ function signedIn(address: string | null = WALLET) {
 }
 
 function sentBody() {
-  const init = vi.mocked(fetch).mock.calls.at(-1)![1] as RequestInit;
+  const call = [...vi.mocked(fetch).mock.calls]
+    .reverse()
+    .find(([input]) => String(input).startsWith("https://api.paycrest.io/"));
+  const init = call![1] as RequestInit;
   return JSON.parse(String(init.body));
 }
 
@@ -75,6 +80,87 @@ const onramp = {
   reference: "onramp-0f1e2d3c",
 };
 
+const USER_MANAGEMENT = "http://users.test";
+const fullSavedProfile = {
+  currency: "NGN",
+  refundAccount: {
+    institution: "GTBINGLA",
+    accountIdentifier: "0123456789",
+    accountName: "Ada Obi",
+  },
+  kyc: { fullName: "Ada Obi", birthDate: "1990-04-12", idType: "BVN", idNumber: "22212345678" },
+  updatedAt: "2026-12-18T12:00:00.000Z",
+};
+
+const savedOnramp = {
+  amount: "50000",
+  token: "USDC",
+  currency: "NGN",
+  reference: "onramp-saved-0f1e2d",
+  useSavedProfile: true,
+};
+
+const createdOnrampEnvelope = {
+  status: "success",
+  data: {
+    id: "660e8400-e29b-41d4-a716-446655440000",
+    status: "initiated",
+    amount: "34.2",
+    providerAccount: {
+      institution: "Guaranty Trust Bank",
+      accountIdentifier: "9988776655",
+      accountName: "Provider / Ada Obi",
+      amountToTransfer: "50000",
+      currency: "NGN",
+      validUntil: "2026-11-24T10:05:00Z",
+    },
+  },
+};
+
+function paycrestOnrampTransport(
+  overrides: {
+    order?: () => Promise<Response> | Response;
+    profileGet?: () => Promise<Response> | Response;
+    profilePut?: () => Promise<Response> | Response;
+  } = {}
+) {
+  vi.mocked(fetch).mockImplementation((input, init) => {
+    const url = String(input);
+    const method = (init as RequestInit | undefined)?.method ?? "GET";
+    if (url.startsWith(USER_MANAGEMENT)) {
+      if (method === "PUT") {
+        return Promise.resolve(overrides.profilePut?.() ?? upstream({ success: true, data: {} }));
+      }
+      return Promise.resolve(
+        overrides.profileGet?.() ?? upstream({ success: true, data: fullSavedProfile })
+      );
+    }
+    if (url.includes("/settings/ramp-fees")) {
+      return upstream({ success: true, data: { paycrestSenderFeePercent: "2" } });
+    }
+    if (url.endsWith("/v2/tokens")) {
+      return upstream({
+        status: "success",
+        data: [{ symbol: "USDC", network: "base", decimals: 6, networkFee: "0.02" }],
+      });
+    }
+    if (url.includes("/v2/rates/")) {
+      return upstream({
+        status: "success",
+        data: { buy: { rate: "1517.59", providerIds: ["etoMCRIY"] }, sell: null },
+      });
+    }
+    return Promise.resolve(overrides.order?.() ?? upstream(createdOnrampEnvelope, 201));
+  });
+}
+
+function callsTo(url: string, method?: string) {
+  return vi.mocked(fetch).mock.calls.filter(([input, init]) => {
+    if (String(input) !== url) return false;
+    return method ? ((init as RequestInit | undefined)?.method ?? "GET") === method : true;
+  });
+}
+
 const createdOfframp = {
   id: "550e8400-e29b-41d4-a716-446655440000",
   status: "initiated",
@@ -91,8 +177,10 @@ const createdOfframp = {
 beforeEach(() => {
   verifyRequest.mockReset();
   getRequestIdentity.mockReset();
+  extractAccessToken.mockReset();
   vi.stubGlobal("fetch", vi.fn());
   vi.stubEnv("PAYCREST_API_KEY", "test-key");
+  vi.stubEnv("USER_MANAGEMENT_API_URL", "http://users.test");
 });
 
 describe("public reads", () => {
@@ -259,6 +347,164 @@ describe("orders and account checks", () => {
     const text = await res.text();
     expect(text).toContain("kyc.idNumber");
     expect(text).not.toContain('123"');
+  });
+
+  it("reuses the saved profile server-side and saves it again only after acceptance", async () => {
+    signedIn();
+    paycrestOnrampTransport();
+
+    const res = await POST(post("orders/onramp", savedOnramp), ctx("orders/onramp"));
+    expect(res.status).toBe(200);
+
+    const profileUrl = `${USER_MANAGEMENT}/users/user/paycrest/profile`;
+    const calls = vi.mocked(fetch).mock.calls;
+    const profileGetIndex = calls.findIndex(
+      ([input, init]) => String(input) === profileUrl && (init as RequestInit).method === "GET"
+    );
+    const orderIndex = calls.findIndex(([input, init]) => {
+      const body = (init as RequestInit | undefined)?.body;
+      return (
+        String(input).endsWith("/sender/orders") &&
+        (init as RequestInit).method === "POST" &&
+        String(body).includes('"buy"') === false &&
+        String(body).includes('"amountIn":"fiat"')
+      );
+    });
+    const profilePutIndex = calls.findIndex(
+      ([input, init]) => String(input) === profileUrl && (init as RequestInit).method === "PUT"
+    );
+    expect(profileGetIndex).toBeGreaterThanOrEqual(0);
+    expect(orderIndex).toBeGreaterThan(profileGetIndex);
+    expect(profilePutIndex).toBeGreaterThan(orderIndex);
+
+    const getInit = calls[profileGetIndex][1] as RequestInit;
+    expect(getInit.headers).toMatchObject({
+      accept: "application/json",
+      authorization: "Bearer caller-token",
+      "x-paycrest-profile-reveal": "full",
+    });
+    expect(getInit.cache).toBe("no-store");
+
+    const sent = JSON.parse(String((calls[orderIndex][1] as RequestInit).body));
+    expect(sent.amount).toBe("48989.89");
+    expect(sent.source.refundAccount).toEqual(fullSavedProfile.refundAccount);
+    expect(sent.source.kyc.personDetails).toMatchObject({
+      fullName: "Ada Obi",
+      birthDate: "1990-04-12",
+      idDocument: { type: "BVN", number: "22212345678" },
+    });
+    expect(sent.destination.recipient).toEqual({ address: WALLET, network: "base" });
+
+    const putInit = calls[profilePutIndex][1] as RequestInit;
+    expect(JSON.parse(String(putInit.body))).toEqual({
+      currency: "NGN",
+      refundAccount: fullSavedProfile.refundAccount,
+      kyc: fullSavedProfile.kyc,
+    });
+    expect((putInit.headers as Record<string, string>).authorization).toBe("Bearer caller-token");
+    expect(
+      (putInit.headers as Record<string, string>)["x-paycrest-profile-reveal"]
+    ).toBeUndefined();
+  });
+
+  it("refuses saved-profile mode with no saved profile before calling Paycrest", async () => {
+    signedIn();
+    paycrestOnrampTransport({ profileGet: () => upstream({ success: true, data: null }) });
+
+    const res = await POST(post("orders/onramp", savedOnramp), ctx("orders/onramp"));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("SAVED_PROFILE_REQUIRED");
+    expect(callsTo(`${USER_MANAGEMENT}/users/user/paycrest/profile`)).toHaveLength(1);
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(1);
+  });
+
+  it("refuses a saved profile for another currency", async () => {
+    signedIn();
+    paycrestOnrampTransport({
+      profileGet: () => upstream({ success: true, data: { ...fullSavedProfile, currency: "KES" } }),
+    });
+
+    const res = await POST(post("orders/onramp", savedOnramp), ctx("orders/onramp"));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("SAVED_PROFILE_REQUIRED");
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(1);
+  });
+
+  it("answers unconfigured saved profiles with 503 rather than a fake order", async () => {
+    signedIn();
+    paycrestOnrampTransport({
+      profileGet: () =>
+        upstream(
+          { success: false, error: { code: "NOT_CONFIGURED", message: "not configured" } },
+          503
+        ),
+    });
+
+    const res = await POST(post("orders/onramp", savedOnramp), ctx("orders/onramp"));
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("NOT_CONFIGURED");
+  });
+
+  it("rejects saved-profile mode carrying any raw KYC body field", async () => {
+    signedIn();
+    const res = await POST(
+      post("orders/onramp", { ...savedOnramp, refundAccount: onramp.refundAccount }),
+      ctx("orders/onramp")
+    );
+    expect(res.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("saves a manual onramp profile after Paycrest accepts the order", async () => {
+    signedIn();
+    paycrestOnrampTransport();
+
+    const res = await POST(post("orders/onramp", onramp), ctx("orders/onramp"));
+    expect(res.status).toBe(200);
+    const profileUrl = `${USER_MANAGEMENT}/users/user/paycrest/profile`;
+    const calls = vi.mocked(fetch).mock.calls;
+    const orderIndex = calls.findIndex(
+      ([input, init]) =>
+        String(input).endsWith("/sender/orders") && (init as RequestInit).method === "POST"
+    );
+    const putIndex = calls.findIndex(
+      ([input, init]) => String(input) === profileUrl && (init as RequestInit).method === "PUT"
+    );
+    expect(putIndex).toBeGreaterThan(orderIndex);
+    expect(JSON.parse(String((calls[putIndex][1] as RequestInit).body))).toEqual({
+      currency: "NGN",
+      refundAccount: onramp.refundAccount,
+      kyc: onramp.kyc,
+    });
+  });
+
+  it("does not save a manual profile Paycrest refused", async () => {
+    signedIn();
+    paycrestOnrampTransport({
+      order: () => upstream({ status: "error", message: "Invalid account", data: null }, 400),
+    });
+
+    const res = await POST(post("orders/onramp", onramp), ctx("orders/onramp"));
+    expect(res.status).toBe(400);
+    expect(callsTo(`${USER_MANAGEMENT}/users/user/paycrest/profile`, "PUT")).toHaveLength(0);
+  });
+
+  it("still returns the accepted order when saving the profile fails", async () => {
+    signedIn();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    paycrestOnrampTransport({
+      profilePut: () =>
+        upstream({ success: false, error: { code: "PROFILE_UNREADABLE", message: "x" } }, 500),
+    });
+
+    const res = await POST(post("orders/onramp", onramp), ctx("orders/onramp"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.id).toBe("660e8400-e29b-41d4-a716-446655440000");
+    expect(errorSpy).toHaveBeenCalledWith("Saved Paycrest profile update failed:", 500);
+    const logged = errorSpy.mock.calls.flat().join(" ");
+    expect(logged).not.toContain("22212345678");
+    expect(logged).not.toContain("Ada Obi");
+    errorSpy.mockRestore();
   });
 
   it("refuses when the account has no wallet yet", async () => {

@@ -494,7 +494,8 @@ export async function createPaycrestOfframpOrder(
 /**
  * Create a fiat → stablecoin order. The tokens go to `recipientAddress`, the
  * caller's own wallet, set by the server. `kyc` identifies the customer paying
- * in, which Paycrest requires on every onramp; it is forwarded, never stored.
+ * in, which Paycrest requires on every onramp; it is forwarded, never stored
+ * here (the proxy's saved-profile store handles persistence after acceptance).
  */
 export async function createPaycrestOnrampOrder(
   input: OnrampOrderRequest,

@@ -3018,7 +3018,16 @@
     "withdrawTitle": "Withdraw to bank",
     "youReceive": "You receive about {amount}",
     "newDetails": "Get new payment details",
-    "newDetailsPending": "Getting new payment details…"
+    "newDetailsPending": "Getting new payment details…",
+    "savedProfileTitle": "Os seus dados guardados",
+    "savedProfileBody": "Vamos usar esta conta bancária e este documento para o seu depósito. Pode alterá-los ou removê-los.",
+    "savedProfileBank": "Banco",
+    "savedProfileAccount": "Conta",
+    "savedProfileId": "Documento",
+    "savedProfileChange": "Alterar dados",
+    "savedProfileDelete": "Remover dados guardados",
+    "savedProfileDeleting": "A remover…",
+    "savedProfileDeleteFailed": "Não foi possível remover os seus dados guardados."
   },
   "kash": {
     "bannerTitle": "Pegue Kash+ e comece a ganhar dinheiro extra com o que você faz!",

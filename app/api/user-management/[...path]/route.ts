@@ -3,7 +3,7 @@ import { checkUpstream } from "@/lib/server/validate-upstream";
 import { isSafeProxyPath } from "@/lib/server/proxy-path";
 import { userManagementProxyPath, type ProxyMethod } from "@/lib/api/user-management-proxy-paths";
 import { userManagementSchemaFor } from "@/lib/api/schemas/user-management";
-import { verifyRequest } from "@/lib/server/auth";
+import { extractAccessToken, verifyRequest } from "@/lib/server/auth";
 import { wsapiService } from "@/lib/wsapi-base";
 
 // Server-side proxy for the user-management service: the notification inbox,
@@ -50,13 +50,12 @@ function routeLabel(segments: string[]): string {
   return segments.map((segment, index) => (index === 1 ? ":user" : segment)).join("/");
 }
 
-// The caller's bearer token. The browser sends it on our own origin, and the
-// cookie is the fallback for a same-origin call that carried no header.
+// The caller's access token, handled by the shared extractor so Decane, Clerk
+// and legacy Privy bearer headers and cookies all reach the service the same
+// way they do on every other auth-gated route.
 function bearerOf(req: NextRequest): string | null {
-  const header = req.headers.get("authorization");
-  if (header?.startsWith("Bearer ")) return header;
-  const cookie = req.cookies.get("privy-token")?.value;
-  return cookie ? `Bearer ${cookie}` : null;
+  const token = extractAccessToken(req);
+  return token ? `Bearer ${token}` : null;
 }
 
 function clientIpOf(req: NextRequest): string | undefined {

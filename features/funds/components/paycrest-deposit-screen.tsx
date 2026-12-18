@@ -2,14 +2,24 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useQueryClient } from "@tanstack/react-query";
 import { SheetNav } from "@/components/ui/sheet-nav";
 import { useModalScreen } from "@/components/ui/modal-shell";
 import { CheckIcon, CopyIcon } from "@/components/ui/icons";
 import { FormFeedback, asError, type Feedback } from "@/components/ui/form-feedback";
 import { useAuthSession } from "@/hooks/use-auth-session";
 import { usePortfolio } from "@/hooks/use-portfolio";
-import { paycrestReference, useCreatePaycrestOnramp, usePaycrestOrder } from "@/hooks/use-paycrest";
+import {
+  paycrestReference,
+  paycrestSavedProfileKey,
+  useCreatePaycrestOnramp,
+  useDeletePaycrestSavedProfile,
+  usePaycrestInstitutions,
+  usePaycrestOrder,
+  usePaycrestSavedProfile,
+} from "@/hooks/use-paycrest";
 import { copyText } from "@/lib/clipboard";
+import { errorCode } from "@/lib/api/envelope";
 import { friendlyError } from "@/lib/errors";
 import { formatUnits, groupDecimal, parseUnits } from "@/lib/paycrest/amounts";
 import {
@@ -59,18 +69,29 @@ const EMPTY_DRAFT: DepositDraft = {
   order: null,
 };
 
+// What is safe to keep across a refresh in sessionStorage. The raw account,
+// date of birth and BVN/NIN live only in component state (or on the server in
+// the encrypted saved profile) and are deliberately never part of this shape.
+interface StoredDepositDraft {
+  step: DepositStep;
+  amountInput: string;
+  idType: PaycrestIdType;
+  order: PaycrestOrder | null;
+}
+
 function readDraft(): DepositDraft {
   if (typeof window === "undefined") return EMPTY_DRAFT;
   try {
     const raw = window.sessionStorage.getItem(DRAFT_KEY);
     if (!raw) return EMPTY_DRAFT;
-    const parsed = JSON.parse(raw) as Partial<DepositDraft>;
+    const parsed = JSON.parse(raw) as Partial<StoredDepositDraft & DepositDraft>;
+    // Fields from the old draft shape (`account`, `birthDate`, `idNumber`)
+    // are ignored here and dropped by the next writeDraft.
     return {
       ...EMPTY_DRAFT,
-      ...parsed,
       step: parsed.step && parsed.step >= 1 && parsed.step <= 4 ? parsed.step : 1,
+      amountInput: typeof parsed.amountInput === "string" ? parsed.amountInput : "",
       idType: parsed.idType === "nationalID" ? "nationalID" : "BVN",
-      account: parsed.account ?? null,
       order: parsed.order ?? null,
     };
   } catch {
@@ -78,9 +99,15 @@ function readDraft(): DepositDraft {
   }
 }
 
-function writeDraft(draft: DepositDraft): void {
+function writeDraft(draft: StoredDepositDraft): void {
   try {
-    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    const safe: StoredDepositDraft = {
+      step: draft.step,
+      amountInput: draft.amountInput,
+      idType: draft.idType,
+      order: draft.order,
+    };
+    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(safe));
   } catch {
     // Private browsing or a full storage quota should not block funding.
   }
@@ -93,18 +120,23 @@ function naira(text: string): string {
 // Add USDC on Base from a Nigerian bank over Paycrest. Paycrest requires the
 // customer's KYC on every deposit: the verified name on their own refund
 // account is the KYC full name (Paycrest rejects a mismatch anyway), plus date
-// of birth and BVN or NIN. They are sent with the order and kept in the
-// browser draft so a refresh does not erase an in-progress funding flow.
-// The order returns a virtual account; the user pays the exact amount into it
-// and the USDC arrives in their wallet.
+// of birth and BVN or NIN. A returning user's verified details are stored
+// encrypted server-side after a successful order; the browser only sees the
+// masked summary and asks the server to reuse them. Raw KYC is never written
+// to sessionStorage. The order returns a virtual account; the user pays the
+// exact amount into it and the USDC arrives in their wallet.
 export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
   const t = useTranslations("paycrest");
   useModalScreen({ back: onBack, fullScreen: true });
-  const { evmAddress } = useAuthSession();
+  const { evmAddress, userId } = useAuthSession();
   const { refetch: refetchPortfolio } = usePortfolio();
+  const queryClient = useQueryClient();
   const create = useCreatePaycrestOnramp();
+  const savedQuery = usePaycrestSavedProfile(userId ?? null);
+  const deleteProfile = useDeletePaycrestSavedProfile(userId ?? null);
   const [draft, setDraft] = useState<DepositDraft>(readDraft);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [editingDetails, setEditingDetails] = useState(false);
 
   useEffect(() => writeDraft(draft), [draft]);
 
@@ -118,48 +150,79 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
 
   const status = usePaycrestOrder(draft.order?.id ?? null, "onramp");
   const live = status.data ?? draft.order;
+  const savedProfile = savedQuery.data ?? null;
+  const usingSaved = Boolean(savedProfile && !editingDetails);
+  const totalSteps = usingSaved ? 2 : 4;
+  const currentStep = (usingSaved ? Math.min(draft.step, 2) : draft.step) as DepositStep;
+  const savedInstitutions = usePaycrestInstitutions(FIAT, usingSaved);
 
   const amountUnits = parseUnits(draft.amountInput || "0", FIAT_DECIMALS) ?? 0n;
   const adult = isAdult(draft.birthDate);
   const idValid = draft.idNumber.length === ID_DIGITS;
-  const ready =
+  const manualReady =
     amountUnits > 0n &&
     Boolean(draft.account) &&
     adult &&
     idValid &&
     Boolean(evmAddress) &&
     !create.isPending;
+  const savedReady =
+    amountUnits > 0n && Boolean(savedProfile) && Boolean(evmAddress) && !create.isPending;
+  const ready = usingSaved ? savedReady : manualReady;
 
   const createOrder = async () => {
-    if (!draft.account || amountUnits <= 0n) {
+    if (amountUnits <= 0n) {
+      setFeedback(asError(t("createFailed")));
+      return;
+    }
+    if (usingSaved ? !savedProfile : !draft.account) {
+      setFeedback(asError(t("createFailed")));
+      return;
+    }
+    if (!usingSaved && (!adult || !idValid)) {
       setFeedback(asError(t("createFailed")));
       return;
     }
     setFeedback(null);
     try {
-      const created = await create.mutateAsync({
+      const base = {
         amount: formatUnits(amountUnits, FIAT_DECIMALS),
-        token: "USDC",
+        token: "USDC" as const,
         currency: FIAT,
-        refundAccount: {
-          institution: draft.account.institution,
-          accountIdentifier: draft.account.accountIdentifier,
-          accountName: draft.account.accountName,
-        },
-        kyc: {
-          fullName: draft.account.accountName,
-          birthDate: draft.birthDate,
-          idType: draft.idType,
-          idNumber: draft.idNumber,
-        },
         reference: paycrestReference("onramp"),
-      });
+      };
+      const created = usingSaved
+        ? await create.mutateAsync({ ...base, useSavedProfile: true })
+        : await create.mutateAsync({
+            ...base,
+            refundAccount: {
+              institution: draft.account!.institution,
+              accountIdentifier: draft.account!.accountIdentifier,
+              accountName: draft.account!.accountName,
+            },
+            kyc: {
+              fullName: draft.account!.accountName,
+              birthDate: draft.birthDate,
+              idType: draft.idType,
+              idNumber: draft.idNumber,
+            },
+          });
       if (created.deposit?.kind !== "fiat") {
         setFeedback(asError(t("unexpectedDeposit")));
         return;
       }
       update({ order: created });
+      if (userId) {
+        void queryClient.invalidateQueries({ queryKey: paycrestSavedProfileKey(userId) });
+      }
     } catch (e) {
+      if (errorCode(e) === "SAVED_PROFILE_REQUIRED") {
+        update({ order: null, step: 2 });
+        setEditingDetails(true);
+        if (userId) {
+          void queryClient.invalidateQueries({ queryKey: paycrestSavedProfileKey(userId) });
+        }
+      }
       setFeedback(asError(friendlyError(e, t("createFailed"))));
     }
   };
@@ -170,6 +233,23 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
       return;
     }
     await createOrder();
+  };
+
+  const changeDetails = () => {
+    setFeedback(null);
+    setEditingDetails(true);
+    update({ step: 2 });
+  };
+
+  const removeSaved = async () => {
+    setFeedback(null);
+    try {
+      await deleteProfile.mutateAsync();
+      setEditingDetails(true);
+      update({ step: 2 });
+    } catch (e) {
+      setFeedback(asError(friendlyError(e, t("savedProfileDeleteFailed"))));
+    }
   };
 
   // The deposit instructions stay on screen for the life of the order. The
@@ -196,36 +276,48 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
     );
   }
 
-  const goBack = () => update({ step: draft.step === 1 ? 1 : ((draft.step - 1) as DepositStep) });
-  const continueStep = () => update({ step: (draft.step + 1) as DepositStep });
+  const goBack = () => update({ step: currentStep === 1 ? 1 : ((currentStep - 1) as DepositStep) });
+  const continueStep = () => update({ step: (currentStep + 1) as DepositStep });
   const canContinue =
-    draft.step === 1
+    currentStep === 1
       ? amountUnits > 0n
-      : draft.step === 2
-        ? Boolean(draft.account)
-        : draft.step === 3
-          ? adult
-          : idValid;
+      : usingSaved
+        ? Boolean(savedProfile)
+        : currentStep === 2
+          ? Boolean(draft.account)
+          : currentStep === 3
+            ? adult
+            : idValid;
+  const finalStep = currentStep === totalSteps;
+  const savedBankName = savedProfile
+    ? (savedInstitutions.data?.find((i) => i.code === savedProfile.institution)?.name ??
+      savedProfile.institution)
+    : "";
 
   return (
     <div className="pb-2">
       <SheetNav
         title={t("depositTitle")}
         subtitle="Add money from your bank account."
-        onBack={draft.step === 1 ? onBack : goBack}
+        onBack={currentStep === 1 ? onBack : goBack}
       />
-      <div className="mb-6 flex items-center gap-2" aria-label={`Step ${draft.step} of 4`}>
-        {[1, 2, 3, 4].map((step) => (
+      <div
+        className="mb-6 flex items-center gap-2"
+        aria-label={`Step ${currentStep} of ${totalSteps}`}
+      >
+        {Array.from({ length: totalSteps }, (_, i) => i + 1).map((step) => (
           <span
             key={step}
             className="h-1.5 flex-1 rounded-full transition-colors"
-            style={{ backgroundColor: step <= draft.step ? STEP_ACCENT : "rgba(255,255,255,.14)" }}
+            style={{ backgroundColor: step <= currentStep ? STEP_ACCENT : "rgba(255,255,255,.14)" }}
           />
         ))}
-        <span className="ml-1 text-[12px] font-medium text-white/55">{draft.step} of 4</span>
+        <span className="ml-1 text-[12px] font-medium text-white/55">
+          {currentStep} of {totalSteps}
+        </span>
       </div>
 
-      {draft.step === 1 ? (
+      {currentStep === 1 ? (
         <Step
           title="How much do you want to add?"
           body="Enter the total amount you will pay from your bank account. Fees are included."
@@ -249,7 +341,49 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
             />
           </div>
         </Step>
-      ) : draft.step === 2 ? (
+      ) : usingSaved ? (
+        <Step title={t("savedProfileTitle")} body={t("savedProfileBody")}>
+          <div className="rounded-2xl border border-white/12 bg-[#1b1b1b] p-4">
+            <dl className="flex flex-col gap-3">
+              <div>
+                <dt className="text-[12px] text-white/45">{t("savedProfileBank")}</dt>
+                <dd className="mt-0.5 text-[14px] font-medium text-white">{savedBankName}</dd>
+              </div>
+              <div>
+                <dt className="text-[12px] text-white/45">{t("savedProfileAccount")}</dt>
+                <dd className="tnum mt-0.5 text-[14px] font-medium text-white">
+                  {savedProfile!.accountName} · {savedProfile!.accountIdentifierMasked}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[12px] text-white/45">{t("savedProfileId")}</dt>
+                <dd className="tnum mt-0.5 text-[14px] font-medium text-white">
+                  {savedProfile!.idType === "nationalID" ? "NIN" : "BVN"}{" "}
+                  {savedProfile!.idNumberMasked}
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <div className="mt-4 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={changeDetails}
+              disabled={create.isPending || deleteProfile.isPending}
+              className="flex h-11 w-full cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/5 font-sans text-[14px] font-semibold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {t("savedProfileChange")}
+            </button>
+            <button
+              type="button"
+              onClick={removeSaved}
+              disabled={create.isPending || deleteProfile.isPending}
+              className="flex h-11 w-full cursor-pointer items-center justify-center rounded-full border border-white/10 bg-transparent font-sans text-[13.5px] font-medium text-white/65 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {deleteProfile.isPending ? t("savedProfileDeleting") : t("savedProfileDelete")}
+            </button>
+          </div>
+        </Step>
+      ) : currentStep === 2 ? (
         <Step
           title="Your bank account"
           body="Use an account that belongs to you so your payment can be matched safely."
@@ -267,7 +401,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
             </p>
           </div>
         </Step>
-      ) : draft.step === 3 ? (
+      ) : currentStep === 3 ? (
         <Step title="Your date of birth" body="Enter your date of birth to continue.">
           <DateField
             label="Date of birth"
@@ -323,8 +457,8 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
 
       <FormFeedback feedback={feedback} />
       <button
-        onClick={draft.step === 4 ? submit : continueStep}
-        disabled={!canContinue || (draft.step === 4 && (!ready || create.isPending))}
+        onClick={finalStep ? submit : continueStep}
+        disabled={!canContinue || (finalStep && (!ready || create.isPending))}
         className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-black font-sans text-[15px] font-semibold text-[#FEE067] ring-1 ring-[#FEE067]/35 hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-40"
       >
         {create.isPending ? (
@@ -332,7 +466,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-[#FEE067]" />
             Getting payment details…
           </>
-        ) : draft.step === 4 ? (
+        ) : finalStep ? (
           "Get payment details"
         ) : (
           "Continue"

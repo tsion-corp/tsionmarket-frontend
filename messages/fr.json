@@ -3018,7 +3018,16 @@
     "withdrawTitle": "Withdraw to bank",
     "youReceive": "You receive about {amount}",
     "newDetails": "Get new payment details",
-    "newDetailsPending": "Getting new payment details…"
+    "newDetailsPending": "Getting new payment details…",
+    "savedProfileTitle": "Vos coordonnées enregistrées",
+    "savedProfileBody": "Nous utiliserons ce compte bancaire et cette pièce d'identité pour votre dépôt. Vous pouvez les modifier ou les supprimer.",
+    "savedProfileBank": "Banque",
+    "savedProfileAccount": "Compte",
+    "savedProfileId": "Pièce d'identité",
+    "savedProfileChange": "Modifier les coordonnées",
+    "savedProfileDelete": "Supprimer les coordonnées enregistrées",
+    "savedProfileDeleting": "Suppression…",
+    "savedProfileDeleteFailed": "Nous n'avons pas pu supprimer vos coordonnées enregistrées."
   },
   "kash": {
     "bannerTitle": "Prenez du Kash+ et gagnez de l'argent en plus avec ce que vous faites !",

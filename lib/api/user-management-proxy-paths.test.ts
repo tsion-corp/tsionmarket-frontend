@@ -32,6 +32,16 @@ const ALLOWED = [
     path: `users/${ENCODED}/push/subscriptions`,
   },
   { method: "GET" as const, tail: ["balance"], path: `users/${ENCODED}/balance` },
+  {
+    method: "GET" as const,
+    tail: ["paycrest", "profile"],
+    path: `users/${ENCODED}/paycrest/profile`,
+  },
+  {
+    method: "DELETE" as const,
+    tail: ["paycrest", "profile"],
+    path: `users/${ENCODED}/paycrest/profile`,
+  },
 ];
 
 describe("user management proxy allowlist", () => {
@@ -55,11 +65,17 @@ describe("user management proxy allowlist", () => {
       // write would be admitting it AS the caller.
       { method: "POST" as const, tail: ["balance"] },
       { method: "DELETE" as const, tail: ["balance"] },
+      // Saving a profile is server-side only; the browser may read the masked
+      // summary and delete it, never write raw KYC through this proxy.
+      { method: "POST" as const, tail: ["paycrest", "profile"] },
     ];
     for (const { method, tail } of wrong) {
       const result = userManagementProxyPath(["users", DID, ...tail], method);
       expect(result.ok, `${method} ${tail.join("/")} must be refused`).toBe(false);
     }
+    expect(userManagementProxyPath(["users", DID, "paycrest", "profile"], "PUT" as never).ok).toBe(
+      false
+    );
   });
 
   // The admin broadcast surface needs x-admin-api-key, a secret this app must
@@ -128,6 +144,9 @@ describe("user management proxy allowlist", () => {
       ["users"],
       ["users", DID],
       ["users", DID, "profile"],
+      ["users", DID, "paycrest"],
+      ["users", DID, "paycrest", "profile", "extra"],
+      ["users", DID, "paycrest", "profile", "reveal"],
       ["users", DID, "notifications", "read", "extra"],
       ["users", DID, "push"],
       ["users", DID, "push", "subscriptions", "extra"],
