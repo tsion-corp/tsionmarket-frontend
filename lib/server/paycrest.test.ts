@@ -8,6 +8,7 @@ import {
   getPaycrestOrder,
   getPaycrestQuote,
   PaycrestError,
+  planOnrampOrderAmount,
   quotePaycrestOfframpFees,
   verifyPaycrestAccount,
 } from "./paycrest";
@@ -94,6 +95,29 @@ describe("public reads", () => {
       status: 502,
       code: "BAD_RESPONSE",
     });
+  });
+});
+
+describe("onramp total-inclusive amount", () => {
+  it("keeps the customer's total at the amount they entered after fees", () => {
+    expect(
+      planOnrampOrderAmount({
+        totalFiat: "1000",
+        rate: "1515.88",
+        senderFeePercent: "2",
+        networkFee: "0.02",
+        decimals: 6,
+      })
+    ).toEqual({ orderAmount: "950.73", totalFiat: "1000" });
+    expect(
+      planOnrampOrderAmount({
+        totalFiat: "50000",
+        rate: "1517.59",
+        senderFeePercent: "2",
+        networkFee: "0.02",
+        decimals: 6,
+      })
+    ).toEqual({ orderAmount: "48989.89", totalFiat: "50000" });
   });
 });
 
@@ -253,13 +277,30 @@ describe("onramp orders", () => {
   };
 
   it("posts fiat-denominated v2 onramp with person KYC and the server's wallet", async () => {
-    vi.mocked(fetch).mockImplementation(() =>
-      respond({ status: "success", data: onrampOrder }, 201)
-    );
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/settings/ramp-fees")) {
+        return respond({ success: true, data: { paycrestSenderFeePercent: "2" } });
+      }
+      if (url.endsWith("/v2/tokens")) {
+        return respond({
+          status: "success",
+          data: [{ symbol: "USDC", network: "base", decimals: 6, networkFee: "0.02" }],
+        });
+      }
+      if (url.includes("/v2/rates/")) {
+        return respond({
+          status: "success",
+          data: { buy: { rate: "1517.59", providerIds: ["etoMCRIY"] }, sell: null },
+        });
+      }
+      return respond({ status: "success", data: onrampOrder }, 201);
+    });
     const order = await createPaycrestOnrampOrder(request, WALLET);
     expect(lastCall().body).toEqual({
-      amount: "50000",
+      amount: "48989.89",
       amountIn: "fiat",
+      rate: "1517.59",
       senderFeePercent: "2",
       transactionFeePayer: "customer",
       reference: "onramp-abc12345",

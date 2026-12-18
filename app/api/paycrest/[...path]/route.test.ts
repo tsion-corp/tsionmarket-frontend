@@ -206,8 +206,24 @@ describe("orders and account checks", () => {
 
   it("sends the onramp's tokens to the session wallet only", async () => {
     signedIn();
-    vi.mocked(fetch).mockImplementation(() =>
-      upstream(
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/settings/ramp-fees")) {
+        return upstream({ success: true, data: { paycrestSenderFeePercent: "2" } });
+      }
+      if (url.endsWith("/v2/tokens")) {
+        return upstream({
+          status: "success",
+          data: [{ symbol: "USDC", network: "base", decimals: 6, networkFee: "0.02" }],
+        });
+      }
+      if (url.includes("/v2/rates/")) {
+        return upstream({
+          status: "success",
+          data: { buy: { rate: "1517.59", providerIds: ["etoMCRIY"] }, sell: null },
+        });
+      }
+      return upstream(
         {
           status: "success",
           data: {
@@ -225,11 +241,12 @@ describe("orders and account checks", () => {
           },
         },
         201
-      )
-    );
+      );
+    });
     const res = await POST(post("orders/onramp", onramp), ctx("orders/onramp"));
     expect(res.status).toBe(200);
     expect(sentBody().destination.recipient).toEqual({ address: WALLET, network: "base" });
+    expect(sentBody().amount).toBe("48989.89");
   });
 
   it("rejects bad KYC without echoing the values back", async () => {

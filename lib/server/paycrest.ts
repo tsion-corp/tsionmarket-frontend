@@ -221,6 +221,86 @@ async function getPaycrestToken(token: string): Promise<z.infer<typeof tokenSche
   return found;
 }
 
+export interface OnrampAmountPlan {
+  /** Fiat amount to request from Paycrest so fees bring the total to the target. */
+  orderAmount: string;
+  /** Actual total Paycrest will ask the customer to transfer. */
+  totalFiat: string;
+}
+
+function roundHalfUp(numerator: bigint, denominator: bigint): bigint {
+  return (numerator * 2n + denominator) / (2n * denominator);
+}
+
+/**
+ * Paycrest adds the sender fee and network fee on top of an on-ramp order's
+ * fiat amount. Customers pay the round amount they typed, not the larger
+ * amountToTransfer, so the order is never funded and expires. Solve for the
+ * largest fiat order amount whose total (with Paycrest's fee rounding) fits
+ * inside the amount the customer chose to pay.
+ */
+export function planOnrampOrderAmount({
+  totalFiat,
+  rate,
+  senderFeePercent,
+  networkFee,
+  decimals,
+}: {
+  totalFiat: string;
+  rate: string;
+  senderFeePercent: string;
+  networkFee: string;
+  decimals: number;
+}): OnrampAmountPlan {
+  const target = parseUnits(totalFiat, 2);
+  const percentUnits = parseUnits(senderFeePercent, 2);
+  const networkFeeUnits = parseUnits(networkFee, decimals);
+  const trimmedRate = rate.trim();
+  const [rateWhole, rateFrac = ""] = trimmedRate.split(".");
+  if (
+    target === null ||
+    target <= 0n ||
+    percentUnits === null ||
+    networkFeeUnits === null ||
+    !decimal.safeParse(trimmedRate).success
+  ) {
+    throw new PaycrestError("Unexpected Paycrest fee response", 502, "BAD_RESPONSE");
+  }
+  const rateNumerator = BigInt(rateWhole + rateFrac);
+  if (rateNumerator <= 0n) {
+    throw new PaycrestError("Unexpected Paycrest rate response", 502, "BAD_RESPONSE");
+  }
+  const rateScale = 10n ** BigInt(rateFrac.length);
+  const tokenScale = 10n ** BigInt(decimals);
+  const feeQuantum = decimals >= 4 ? 10n ** BigInt(decimals - 4) : 1n;
+  const totalFor = (orderUnits: bigint): bigint => {
+    const cryptoUnits = roundHalfUp(
+      orderUnits * 100n * rateScale * tokenScale,
+      10000n * rateNumerator
+    );
+    const senderFeeUnits =
+      roundHalfUp(cryptoUnits * percentUnits, 10000n * feeQuantum) * feeQuantum;
+    return roundHalfUp(
+      (cryptoUnits + senderFeeUnits + networkFeeUnits) * rateNumerator * 100n,
+      tokenScale * rateScale
+    );
+  };
+  let low = 1n;
+  let high = target;
+  if (totalFor(low) > target) {
+    throw new PaycrestError("Deposit amount is too small to cover fees", 400, "UPSTREAM");
+  }
+  while (low < high) {
+    const mid = (low + high + 1n) / 2n;
+    if (totalFor(mid) <= target) low = mid;
+    else high = mid - 1n;
+  }
+  return {
+    orderAmount: formatUnits(low, 2),
+    totalFiat: formatUnits(totalFor(low), 2),
+  };
+}
+
 export interface PaycrestOfframpFees {
   senderFeePercent: string;
   senderFee: string;
@@ -424,10 +504,26 @@ export async function createPaycrestOnrampOrder(
   if (!issuerCountry) {
     throw new PaycrestError(`Deposits in ${input.currency} are not supported`, 400, "UPSTREAM");
   }
-  const senderFeePercent = await getPaycrestSenderFeePercent();
+  const [senderFeePercent, quote, tokenInfo] = await Promise.all([
+    getPaycrestSenderFeePercent(),
+    getPaycrestQuote(input.token, "1", input.currency),
+    getPaycrestToken(input.token),
+  ]);
+  const buy = quote.buy;
+  if (!buy) {
+    throw new PaycrestError(`${input.token} deposits are unavailable right now`, 502, "UPSTREAM");
+  }
+  const plan = planOnrampOrderAmount({
+    totalFiat: input.amount,
+    rate: buy.rate,
+    senderFeePercent,
+    networkFee: tokenInfo.networkFee,
+    decimals: tokenInfo.decimals,
+  });
   const body = {
-    amount: input.amount,
+    amount: plan.orderAmount,
     amountIn: "fiat",
+    rate: buy.rate,
     senderFeePercent,
     transactionFeePayer: PAYCREST_TRANSACTION_FEE_PAYER,
     reference: input.reference,

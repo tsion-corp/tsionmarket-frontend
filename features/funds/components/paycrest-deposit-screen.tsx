@@ -228,7 +228,7 @@ export function PaycrestDepositScreen({ onBack }: { onBack: () => void }) {
       {draft.step === 1 ? (
         <Step
           title="How much do you want to add?"
-          body="Choose the amount you want to send from your bank account."
+          body="Enter the total amount you will pay from your bank account. Fees are included."
         >
           <div className="rounded-2xl border border-white/15 bg-[#1b1b1b] px-5 pt-4 pb-5">
             <div className="mb-3 text-[13.5px] font-medium text-white/50">Amount (NGN)</div>
