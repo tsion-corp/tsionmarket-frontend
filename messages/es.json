@@ -3718,8 +3718,8 @@
     "matchdayTitle": "<strong>{fight}</strong>"
   },
   "walletSecurity": {
-    "lockedTitle": "Tu nueva billetera está bloqueada",
-    "lockedCta": "Desbloquéala",
+    "lockedTitle": "Tu billetera está protegida",
+    "lockedCta": "Desbloquéala para operar",
     "modalTitle": "Desbloquea tu billetera",
     "modalBody": "Tus claves están cifradas de forma segura en este dispositivo. Desbloquea tu billetera para aprobar transacciones.",
     "unlockButton": "Desbloquear billetera",

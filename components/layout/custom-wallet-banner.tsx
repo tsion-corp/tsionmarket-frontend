@@ -44,7 +44,7 @@ export function CustomWalletBanner() {
         role="status"
         className="fixed inset-x-0 top-0 z-[60] flex items-center justify-center gap-3 bg-amber-300 px-4 py-2 text-[13px] font-medium text-black"
       >
-        Your new wallet is locked.
+        Your wallet is Protected.
         <button
           type="button"
           className="rounded-full bg-black px-3 py-1 text-amber-200"
@@ -53,7 +53,7 @@ export function CustomWalletBanner() {
             setOpen(true);
           }}
         >
-          Unlock it
+          unlock to transact
         </button>
       </div>
       {mounted && userId ? (

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -6,6 +6,55 @@ const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api", () => ({ apiFetch }));
 const { useAuthSession } = vi.hoisted(() => ({ useAuthSession: vi.fn() }));
 vi.mock("@/hooks/use-auth-session", () => ({ useAuthSession }));
+
+const { resolveAuthTokens } = vi.hoisted(() => ({ resolveAuthTokens: vi.fn() }));
+vi.mock("@/lib/auth-token", () => ({ resolveAuthTokens }));
+
+class FakeSocket {
+  static OPEN = 1;
+  static instances: FakeSocket[] = [];
+  readyState = 0;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeSocket.instances.push(this);
+  }
+  send(data: string) {
+    this.sent.push(data);
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  emit(data: string) {
+    this.onmessage?.({ data } as MessageEvent);
+  }
+  close() {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+}
+
+type WorkerListener = (event: MessageEvent) => void;
+const workerListeners = new Set<WorkerListener>();
+
+function installServiceWorkerStub() {
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: {
+      addEventListener: (_type: string, listener: WorkerListener) => workerListeners.add(listener),
+      removeEventListener: (_type: string, listener: WorkerListener) =>
+        workerListeners.delete(listener),
+    },
+  });
+}
+
+function postFromWorker(data: unknown) {
+  for (const listener of [...workerListeners]) listener({ data } as MessageEvent);
+}
 
 import { useServiceNotifications } from "./use-service-notifications";
 
@@ -32,8 +81,18 @@ function page(items: unknown[], unread = 1, nextCursor: string | null = null) {
   } as Response);
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 beforeEach(() => {
   apiFetch.mockReset();
+  workerListeners.clear();
+  installServiceWorkerStub();
+  resolveAuthTokens.mockReset();
+  resolveAuthTokens.mockResolvedValue({ accessToken: null, idToken: null });
+  FakeSocket.instances = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
   useAuthSession.mockReturnValue({ userId: "did:test" });
 });
 
@@ -101,5 +160,39 @@ describe("useServiceNotifications", () => {
       await result.current.markAllRead();
     });
     expect(apiFetch.mock.calls[0][0]).toBe("/api/notification/notifications/read-all");
+  });
+
+  it("refetches when the worker says a push landed", async () => {
+    apiFetch.mockReturnValue(page([WIN]));
+    const { result } = renderHook(() => useServiceNotifications(), { wrapper });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      postFromWorker({ type: "notification", notificationId: "n1" });
+    });
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2));
+  });
+
+  it("subscribes to the realtime notification topics and refetches on a notification frame", async () => {
+    apiFetch.mockReturnValue(page([WIN]));
+    resolveAuthTokens.mockResolvedValue({ accessToken: "access-token", idToken: null });
+    const { result } = renderHook(() => useServiceNotifications(), { wrapper });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+
+    const socket = FakeSocket.instances[0]!;
+    expect(socket.url).toContain("wss://");
+    expect(socket.url).toContain("token=access-token");
+    act(() => socket.open());
+    expect(JSON.parse(socket.sent[0]!)).toEqual({
+      type: "subscribe",
+      topics: ["user:did:test", "notification:feed"],
+    });
+
+    await act(async () => {
+      socket.emit(JSON.stringify({ type: "notification", data: { notificationId: "n2" } }));
+    });
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2));
   });
 });

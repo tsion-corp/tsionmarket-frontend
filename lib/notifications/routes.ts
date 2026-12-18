@@ -15,3 +15,12 @@ export const NOTIFICATION_ROUTES = {
   vapidKey: (userId: string) => `${USERS}/${encodeURIComponent(userId)}/push/vapid-public-key`,
   subscriptions: (userId: string) => `${USERS}/${encodeURIComponent(userId)}/push/subscriptions`,
 } as const;
+
+// The notification service's own read/push routes. The service is a separate
+// store from user-management, reached through its own session-verified proxy.
+export const SERVICE_NOTIFICATION_ROUTES = {
+  inbox: "/api/notification/notifications",
+  read: (id: string) => `/api/notification/notifications/${encodeURIComponent(id)}/read`,
+  readAll: "/api/notification/notifications/read-all",
+  subscriptions: "/api/notification/push/subscriptions",
+} as const;

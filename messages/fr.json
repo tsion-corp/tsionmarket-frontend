@@ -3718,8 +3718,8 @@
     "matchdayTitle": "<strong>{fight}</strong>"
   },
   "walletSecurity": {
-    "lockedTitle": "Votre nouveau portefeuille est verrouillé",
-    "lockedCta": "Le déverrouiller",
+    "lockedTitle": "Votre portefeuille est protégé",
+    "lockedCta": "Déverrouillez-le pour effectuer des transactions",
     "modalTitle": "Déverrouiller votre portefeuille",
     "modalBody": "Vos clés sont chiffrées en toute sécurité sur cet appareil. Déverrouillez votre portefeuille pour approuver les transactions.",
     "unlockButton": "Déverrouiller",

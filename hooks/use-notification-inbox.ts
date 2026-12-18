@@ -6,6 +6,7 @@ import { useAuthSession } from "@/hooks/use-auth-session";
 import { apiFetch } from "@/lib/api";
 import { unwrap } from "@/lib/api/envelope";
 import { NOTIFICATION_ROUTES } from "@/lib/notifications/routes";
+import { NOTIFICATION_INBOX_KEY } from "@/lib/notifications/keys";
 import type { InboxNotification, InboxPage } from "@/lib/notifications/types";
 
 // The bell mounts in the app shell, so this hook is in the first-load payload
@@ -28,7 +29,7 @@ async function parsers(): Promise<typeof import("@/lib/notifications/schema")> {
 // from PERSISTED_PREFIXES (lib/query-persist): this is private mail, and it
 // has no business in a localStorage snapshot that outlives the session.
 
-const INBOX_KEY = "notification-inbox";
+const INBOX_KEY = NOTIFICATION_INBOX_KEY;
 
 // The service's default, and its maximum is 100.
 const PAGE_LIMIT = 50;

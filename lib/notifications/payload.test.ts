@@ -81,4 +81,24 @@ describe("readPushPayload", () => {
   it("ignores extra fields the service may add later", () => {
     expect(readPushPayload({ ...REAL, sentAt: "2026-09-21T10:00:00.000Z" })).toEqual(REAL);
   });
+
+  it("reads a notification-service payload with its id and image alias", () => {
+    expect(
+      readPushPayload({
+        notificationId: "n-1",
+        title: "You won",
+        body: "0.5 USDC",
+        url: "/casino/last-standing/244",
+        image: "https://cdn.example.com/win.png",
+      })
+    ).toEqual({
+      campaignId: "",
+      notificationId: "n-1",
+      title: "You won",
+      body: "0.5 USDC",
+      url: "/casino/last-standing/244",
+      imageUrl: "https://cdn.example.com/win.png",
+      tag: "notification:n-1",
+    });
+  });
 });

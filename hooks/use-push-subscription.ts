@@ -5,7 +5,7 @@ import { useAuthSession } from "@/hooks/use-auth-session";
 import { useTranslations } from "next-intl";
 import { apiFetch } from "@/lib/api";
 import { errorCode, errorStatus, unwrap } from "@/lib/api/envelope";
-import { NOTIFICATION_ROUTES } from "@/lib/notifications/routes";
+import { NOTIFICATION_ROUTES, SERVICE_NOTIFICATION_ROUTES } from "@/lib/notifications/routes";
 import { applicationServerKey, pushSupport, toSubscriptionDto } from "@/lib/notifications/push";
 
 // The bell mounts in the app shell, so this hook is in the first-load payload
@@ -168,6 +168,42 @@ async function deleteSubscription(userId: string, endpoint: string): Promise<voi
   (await parsers()).subscribeResultSchema.parse(body);
 }
 
+// Both services send to the same browser subscription and are configured with
+// the same VAPID key pair. Registering the endpoint with only user-management
+// would leave the notification service with no device to push a vault win to,
+// so every subscribe/reconcile/unsubscribe goes to both stores.
+async function postServiceSubscription(subscription: PushSubscription): Promise<void> {
+  const res = await apiFetch(
+    SERVICE_NOTIFICATION_ROUTES.subscriptions,
+    {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(toSubscriptionDto(subscription)),
+    },
+    { requireAuth: true }
+  );
+  const body = await unwrap<unknown>(res, "Could not turn notifications on");
+  (await parsers()).subscribeResultSchema.parse(body);
+}
+
+async function deleteServiceSubscription(endpoint: string): Promise<void> {
+  const res = await apiFetch(
+    SERVICE_NOTIFICATION_ROUTES.subscriptions,
+    { method: "DELETE", headers: JSON_HEADERS, body: JSON.stringify({ endpoint }) },
+    { requireAuth: true }
+  );
+  const body = await unwrap<unknown>(res, "Could not turn notifications off");
+  (await parsers()).serviceUnsubscribeResultSchema.parse(body);
+}
+
+async function registerWithBoth(userId: string, subscription: PushSubscription): Promise<void> {
+  await Promise.all([postSubscription(userId, subscription), postServiceSubscription(subscription)]);
+}
+
+async function unregisterFromBoth(userId: string, endpoint: string): Promise<void> {
+  await Promise.all([deleteSubscription(userId, endpoint), deleteServiceSubscription(endpoint)]);
+}
+
 export function usePushSubscription(): PushSubscriptionControls {
   const t = useTranslations("notifications");
   const { userId } = useAuthSession();
@@ -257,7 +293,7 @@ export function usePushSubscription(): PushSubscriptionControls {
       const registration = await workerRegistration();
       const existing = await registration.pushManager.getSubscription();
       if (existing) {
-        await postSubscription(userId, existing);
+        await registerWithBoth(userId, existing);
         settle("enabled");
         return;
       }
@@ -328,7 +364,7 @@ export function usePushSubscription(): PushSubscriptionControls {
           userVisibleOnly: true,
           applicationServerKey: applicationServerKey(key),
         }));
-      await postSubscription(userId, subscription);
+      await registerWithBoth(userId, subscription);
       settle("enabled");
     } catch (cause) {
       fail(cause);
@@ -348,7 +384,7 @@ export function usePushSubscription(): PushSubscriptionControls {
       // first makes the order obvious. It is never logged.
       const endpoint = existing.endpoint;
       await existing.unsubscribe();
-      await deleteSubscription(userId, endpoint);
+      await unregisterFromBoth(userId, endpoint);
       settle("prompt");
     } catch {
       // Both sides have to agree. Saying "off" while the server still holds
@@ -366,7 +402,7 @@ export function usePushSubscription(): PushSubscriptionControls {
       const registration = await workerRegistration();
       const existing = await registration.pushManager.getSubscription();
       if (existing) {
-        await postSubscription(userId, existing);
+        await registerWithBoth(userId, existing);
         settle("enabled");
         return;
       }
@@ -383,7 +419,7 @@ export function usePushSubscription(): PushSubscriptionControls {
         userVisibleOnly: true,
         applicationServerKey: applicationServerKey(key),
       });
-      await postSubscription(userId, created);
+      await registerWithBoth(userId, created);
       settle("enabled");
     } catch (cause) {
       fail(cause);

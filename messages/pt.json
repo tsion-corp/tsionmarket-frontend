@@ -3718,8 +3718,8 @@
     "matchdayTitle": "<strong>{fight}</strong>"
   },
   "walletSecurity": {
-    "lockedTitle": "A sua nova carteira está bloqueada",
-    "lockedCta": "Desbloquear",
+    "lockedTitle": "A sua carteira está protegida",
+    "lockedCta": "Desbloqueie para transacionar",
     "modalTitle": "Desbloqueie a sua carteira",
     "modalBody": "As suas chaves estão encriptadas com segurança neste dispositivo. Desbloqueie a sua carteira para aprovar transações.",
     "unlockButton": "Desbloquear carteira",

@@ -86,6 +86,18 @@ describe("the notification proxy", () => {
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer t");
   });
 
+  it("forwards the Privy identity token so wallet-addressed notifications can link the wallet", async () => {
+    verifyRequest.mockResolvedValue({ sub: "u" });
+    vi.mocked(fetch).mockReturnValue(upstream({ success: true }));
+    const request = new NextRequest("http://app.test/api/notification/notifications", {
+      method: "GET",
+      headers: { authorization: "Bearer t", "privy-id-token": "identity-token" },
+    });
+    await GET(request, ctx("notifications"));
+    const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)["privy-id-token"]).toBe("identity-token");
+  });
+
   it("never caches: this is one person's mail", async () => {
     verifyRequest.mockResolvedValue({ sub: "u" });
     vi.mocked(fetch).mockReturnValue(upstream({ success: true }));

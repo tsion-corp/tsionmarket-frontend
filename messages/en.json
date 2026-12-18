@@ -3718,8 +3718,8 @@
     "matchdayTitle": "<strong>{fight}</strong>"
   },
   "walletSecurity": {
-    "lockedTitle": "Your new wallet is locked",
-    "lockedCta": "Unlock it",
+    "lockedTitle": "Your wallet is Protected",
+    "lockedCta": "unlock to transact",
     "modalTitle": "Unlock your wallet",
     "modalBody": "Your keys are encrypted securely on this device. Unlock your wallet to approve transactions.",
     "unlockButton": "Unlock wallet",

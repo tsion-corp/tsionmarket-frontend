@@ -223,8 +223,8 @@ export function friendlyError(
   if (/your session (?:expired|ended)|session (?:has )?expired/.test(m)) {
     return "Your session expired. Sign in again.";
   }
-  if (/new wallet is locked|wallet is locked/.test(m)) {
-    return "Your new wallet is locked. Unlock it to continue.";
+  if (/wallet is locked|wallet is protected/.test(m)) {
+    return "Your wallet is Protected. unlock to transact";
   }
   if (/new wallet isn't ready|wallet isn't ready/.test(m)) {
     return "Your new wallet isn't ready yet. Try again in a moment.";

@@ -39,7 +39,7 @@ export interface WalletSigner {
 /** The wallet exists but is locked: the person has to unlock it, which only they can do. */
 export class WalletLockedError extends Error {
   constructor() {
-    super("Your new wallet is locked. Unlock it to continue.");
+    super("Your wallet is Protected. unlock to transact");
     this.name = "WalletLockedError";
   }
 }

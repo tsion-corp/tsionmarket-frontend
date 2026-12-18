@@ -57,6 +57,9 @@ async function proxy(
   // no wallet is ever linked, which is what silently drops a payout notice.
   const authorization = req.headers.get("authorization");
   if (authorization) headers.authorization = authorization;
+  // Legacy Privy sessions link their wallet to this identity from the signed
+  // identity token, which is what makes wallet-addressed notifications
+  // deliverable later. Forward it when the browser sent one.
   const idToken = req.headers.get("privy-id-token");
   if (idToken) headers["privy-id-token"] = idToken;
 

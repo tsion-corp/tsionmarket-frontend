@@ -5,8 +5,8 @@ import { WalletSecurityPrompt } from "./wallet-security-prompt";
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) =>
     ({
-      lockedTitle: "Your new wallet is locked",
-      lockedCta: "Unlock it",
+      lockedTitle: "Your wallet is Protected",
+      lockedCta: "unlock to transact",
       modalTitle: "Unlock your wallet",
       modalBody: "Your keys are encrypted securely on this device.",
       unlockButton: "Unlock wallet",
@@ -22,7 +22,7 @@ describe("WalletSecurityPrompt", () => {
     const onUnlock = vi.fn().mockResolvedValue(undefined);
     render(<WalletSecurityPrompt onUnlock={onUnlock} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /your new wallet is locked/i }));
+    fireEvent.click(screen.getByRole("button", { name: /your wallet is protected/i }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Unlock wallet" }));
@@ -33,7 +33,7 @@ describe("WalletSecurityPrompt", () => {
     const onUnlock = vi.fn();
     render(<WalletSecurityPrompt onUnlock={onUnlock} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /your new wallet is locked/i }));
+    fireEvent.click(screen.getByRole("button", { name: /your wallet is protected/i }));
     const buttons = screen.getByRole("dialog").querySelectorAll("button");
     fireEvent.click(buttons[2]!);
 

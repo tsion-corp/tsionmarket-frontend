@@ -323,6 +323,37 @@ describe("push-service-worker", () => {
     });
   });
 
+
+    it("shows a notification-service payload with its id, image alias and tag", async () => {
+      const tab = makeClient(`${ORIGIN}/portfolio`);
+      const worker = loadWorker([tab]);
+
+      await worker.dispatch(
+        "push",
+        pushEvent({
+          notificationId: "n-1",
+          title: "You won",
+          body: "0.5 USDC",
+          url: "/casino/last-standing/244",
+          image: "https://cdn.ark.test/win.png",
+        })
+      );
+
+      expect(worker.shown).toHaveLength(1);
+      expect(worker.shown[0].options.tag).toBe("notification:n-1");
+      expect(worker.shown[0].options.image).toBe("https://cdn.ark.test/win.png");
+      expect(worker.shown[0].options.data).toEqual({
+        url: "/casino/last-standing/244",
+        campaignId: "",
+        notificationId: "n-1",
+      });
+      expect(tab.postMessage).toHaveBeenCalledWith({
+        type: "notification",
+        campaignId: "",
+        notificationId: "n-1",
+      });
+    });
+
   // The worker cannot import from the bundle, so its readPushPayload and
   // notificationDestination are hand copies of lib/notifications/*. These two
   // run the same inputs through both copies. If one side is edited without the
@@ -345,6 +376,13 @@ describe("push-service-worker", () => {
       { ...VALID_PAYLOAD, title: "  " },
       { ...VALID_PAYLOAD, body: 7, url: null },
       { title: "Only a title" },
+      {
+        notificationId: "n-1",
+        title: "You won",
+        body: "0.5 USDC",
+        url: "/casino/last-standing/244",
+        image: "https://cdn.ark.test/win.png",
+      },
       { hello: "from somewhere else" },
       [VALID_PAYLOAD],
       null,

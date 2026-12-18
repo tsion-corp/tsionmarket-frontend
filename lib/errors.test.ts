@@ -99,8 +99,8 @@ describe("friendlyError", () => {
   });
 
   it("explains a locked or not-yet-loaded self-custody wallet", () => {
-    expect(friendlyError(new Error("Your new wallet is locked. Unlock it to continue."))).toBe(
-      "Your new wallet is locked. Unlock it to continue."
+    expect(friendlyError(new Error("Your wallet is Protected. unlock to transact"))).toBe(
+      "Your wallet is Protected. unlock to transact"
     );
     expect(
       friendlyError(new Error("Your new wallet isn't ready yet. Try again in a moment."))

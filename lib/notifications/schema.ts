@@ -60,8 +60,11 @@ export const readResultSchema = z.object({ updated: z.number().int() });
 /** null when the server has no VAPID keys, in which case subscribing 409s. */
 export const vapidKeySchema = z.object({ publicKey: z.string().nullable() });
 
-/** true from a subscribe, false from an unsubscribe. */
+/** true from a subscribe, false from a user-management unsubscribe. */
 export const subscribeResultSchema = z.object({ subscribed: z.boolean() });
+
+/** The notification service answers unsubscribe with `{ removed }`. */
+export const serviceUnsubscribeResultSchema = z.object({ removed: z.boolean() });
 
 export type ReadResult = z.infer<typeof readResultSchema>;
 export type VapidKeyResult = z.infer<typeof vapidKeySchema>;

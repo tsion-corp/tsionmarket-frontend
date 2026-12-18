@@ -23,6 +23,7 @@ import { usePushSubscription } from "@/hooks/use-push-subscription";
 
 const ALICE = "did:privy:alice";
 const SUBSCRIPTIONS = `/api/user-management/users/${encodeURIComponent(ALICE)}/push/subscriptions`;
+const SERVICE_SUBSCRIPTIONS = "/api/notification/push/subscriptions";
 const VAPID_KEY = `/api/user-management/users/${encodeURIComponent(ALICE)}/push/vapid-public-key`;
 const EARN_UNSUBSCRIBE = "/api/earn/notifications/unsubscribe";
 
@@ -88,11 +89,15 @@ function refusal(code: string, status: number) {
   });
 }
 
-function route(url: string): Response {
+function route(url: string, method = "GET"): Response {
   if (url === VAPID_KEY) return envelope({ publicKey: vapidKey });
   if (url === SUBSCRIPTIONS) {
     if (subscribeStatus !== 200) return refusal("CONFLICT", subscribeStatus);
-    return envelope({ subscribed: true });
+    return envelope(method === "DELETE" ? { subscribed: false } : { subscribed: true });
+  }
+  if (url === SERVICE_SUBSCRIPTIONS) {
+    if (subscribeStatus !== 200) return refusal("CONFLICT", subscribeStatus);
+    return envelope(method === "DELETE" ? { removed: true } : { subscribed: true }, method === "POST" ? 201 : 200);
   }
   if (url === EARN_UNSUBSCRIBE) return envelope({ ok: true });
   throw new Error(`unexpected request: ${url}`);
@@ -176,7 +181,7 @@ const requestsTo = (path: string) => apiFetch.mock.calls.filter((call) => String
 describe("usePushSubscription", () => {
   beforeEach(() => {
     apiFetch.mockReset();
-    apiFetch.mockImplementation(async (url: string) => route(url));
+    apiFetch.mockImplementation(async (url: string, init?: RequestInit) => route(url, init?.method));
     workerListeners.clear();
     window.localStorage.clear();
     session.ready = true;
@@ -229,6 +234,7 @@ describe("usePushSubscription", () => {
     expect(requestPermission).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
     expect(requestsTo(SUBSCRIPTIONS)).toHaveLength(0);
+    expect(requestsTo(SERVICE_SUBSCRIPTIONS)).toHaveLength(0);
   });
 
   it("re-posts an existing subscription on load without ever prompting", async () => {
@@ -240,6 +246,13 @@ describe("usePushSubscription", () => {
     expect(posts).toHaveLength(1);
     expect(posts[0][1]).toMatchObject({ method: "POST" });
     expect(JSON.parse(String(posts[0][1].body))).toEqual({
+      endpoint: ENDPOINT,
+      keys: { p256dh: "p256dh-value", auth: "auth-value" },
+    });
+    const servicePosts = requestsTo(SERVICE_SUBSCRIPTIONS);
+    expect(servicePosts).toHaveLength(1);
+    expect(servicePosts[0][1]).toMatchObject({ method: "POST" });
+    expect(JSON.parse(String(servicePosts[0][1].body))).toEqual({
       endpoint: ENDPOINT,
       keys: { p256dh: "p256dh-value", auth: "auth-value" },
     });
@@ -257,6 +270,7 @@ describe("usePushSubscription", () => {
     expect(register).toHaveBeenCalledWith("/push-service-worker.js");
     expect(subscribe).toHaveBeenCalledWith(expect.objectContaining({ userVisibleOnly: true }));
     expect(requestsTo(SUBSCRIPTIONS)).toHaveLength(1);
+    expect(requestsTo(SERVICE_SUBSCRIPTIONS)).toHaveLength(1);
     expect(result.current.state).toBe("enabled");
     expect(result.current.error).toBeNull();
   });
@@ -346,6 +360,11 @@ describe("usePushSubscription", () => {
     const deletes = requestsTo(SUBSCRIPTIONS).filter((call) => call[1]?.method === "DELETE");
     expect(deletes).toHaveLength(1);
     expect(JSON.parse(String(deletes[0][1].body))).toEqual({ endpoint: ENDPOINT });
+    const serviceDeletes = requestsTo(SERVICE_SUBSCRIPTIONS).filter(
+      (call) => call[1]?.method === "DELETE"
+    );
+    expect(serviceDeletes).toHaveLength(1);
+    expect(JSON.parse(String(serviceDeletes[0][1].body))).toEqual({ endpoint: ENDPOINT });
     expect(result.current.state).toBe("prompt");
   });
 
@@ -412,6 +431,7 @@ describe("usePushSubscription", () => {
     });
 
     await waitFor(() => expect(requestsTo(SUBSCRIPTIONS)).toHaveLength(2));
+    expect(requestsTo(SERVICE_SUBSCRIPTIONS)).toHaveLength(2);
     expect(JSON.parse(String(requestsTo(SUBSCRIPTIONS)[1][1].body)).endpoint).toBe(
       "https://push.example.com/replaced-endpoint"
     );

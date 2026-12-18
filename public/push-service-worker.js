@@ -14,7 +14,7 @@
 // Never log a push endpoint or a Privy DID from here. An endpoint is a
 // capability URL: anyone holding it can push to that device.
 
-const SW_VERSION = "2026-09-21.1";
+const SW_VERSION = "2026-12-17.1";
 
 // Both live under public/icons/ and are generated from app/icon.svg.
 const NOTIFICATION_ICON = "/icons/icon-192.png";
@@ -51,13 +51,22 @@ function readPushPayload(raw) {
   if (title.trim() === "") return null;
 
   const campaignId = text(raw.campaignId);
-  const imageUrl = text(raw.imageUrl);
-  // The sender always writes the tag, so an absent one is rebuilt the same way
-  // it would have been. Without a tag the worker cannot use renotify.
-  const tag = text(raw.tag) || (campaignId === "" ? "" : `admin:${campaignId}`);
+  const notificationId = text(raw.notificationId);
+  // user-management sends imageUrl; the notification service sends image.
+  const imageUrl = text(raw.imageUrl) || text(raw.image);
+  // The sender normally writes the tag, so an absent one is rebuilt the same
+  // way it would have been. Without a tag the worker cannot use renotify.
+  const tag =
+    text(raw.tag) ||
+    (campaignId !== ""
+      ? `admin:${campaignId}`
+      : notificationId !== ""
+        ? `notification:${notificationId}`
+        : "");
 
   return {
     campaignId,
+    ...(notificationId === "" ? {} : { notificationId }),
     title,
     body: text(raw.body),
     // Left exactly as sent. notificationDestination decides whether a click
@@ -140,7 +149,11 @@ async function deliver(notification) {
     // The service tags every campaign "admin:<campaignId>", so a re-send of the
     // same campaign replaces its own notification instead of stacking.
     tag: notification.tag,
-    data: { url: notification.url, campaignId: notification.campaignId },
+    data: {
+      url: notification.url,
+      campaignId: notification.campaignId,
+      ...(notification.notificationId ? { notificationId: notification.notificationId } : {}),
+    },
   };
   // renotify needs a tag to renotify about. Chrome throws a TypeError on
   // renotify with an empty tag, which would lose the notification entirely, so
@@ -153,7 +166,11 @@ async function deliver(notification) {
   // reaches waitUntil rather than being dropped.
   await Promise.all([
     self.registration.showNotification(notification.title, options),
-    messageClients({ type: "notification", campaignId: notification.campaignId }),
+    messageClients({
+      type: "notification",
+      campaignId: notification.campaignId,
+      ...(notification.notificationId ? { notificationId: notification.notificationId } : {}),
+    }),
   ]);
 }
 
